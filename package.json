@@ -1,0 +1,37 @@
+{
+  "name": "saad-safaqat-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SAAD — تطبيق القراءة والبودكاست الرسمي لدار صفقات كتابية",
+  "scripts": {
+    "build:native-web": "node scripts/build-native-bundle.mjs",
+    "android:configure": "node scripts/configure-android.mjs",
+    "android:sync": "npm run build:native-web && npx cap sync android && npm run android:configure"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^6.0.0",
+    "@capacitor-firebase/authentication": "^6.3.1",
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.2",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/filesystem": "^6.0.2",
+    "@capacitor/haptics": "^6.0.2",
+    "@capacitor/local-notifications": "^6.1.2",
+    "@capacitor/push-notifications": "^6.0.3",
+    "@capacitor/share": "^6.0.3",
+    "@capacitor/splash-screen": "^6.0.3",
+    "@capacitor/status-bar": "^6.0.2",
+    "@fontsource/amiri": "^5.1.0",
+    "@fontsource/ibm-plex-sans-arabic": "^5.1.0",
+    "@fontsource/tajawal": "^5.1.0",
+    "firebase": "^11.0.2",
+    "jszip": "3.10.1",
+    "lucide": "0.460.0",
+    "pdfjs-dist": "4.4.168"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.2.0",
+    "esbuild": "^0.24.2"
+  }
+}
