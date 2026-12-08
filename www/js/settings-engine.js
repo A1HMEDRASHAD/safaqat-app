@@ -1,0 +1,1127 @@
+/* ============================================================================
+ * منصة «ص» — مركز الإعدادات والحساب والملفات العائلية الكامل (#settings)
+ * تعديل الحساب ورفع الصورة عبر الجسر + ملفات نتفليكس العائلية بـ PIN ووضع الأطفال
+ * قفل البصمة الحقيقي + إدارة مساحة الجهاز + الدعم والتواصل + فحص التحديثات
+ * ========================================================================== */
+
+import {
+  auth,
+  APP_VERSION,
+  PUBLIC_SITE_URL,
+  BridgeClient,
+  logoutUser
+} from "./firebase-config.js";
+import {
+  Store,
+  LocalVault,
+  formatBytes,
+  getActiveProfile,
+  isKidsModeActive,
+  getMaxProfilesAllowed,
+  getUserDisplayName,
+  getUserAvatarUrl,
+  resolveMediaAssetUrl,
+  hashPin,
+  switchProfile,
+  saveFamilyProfile,
+  deleteFamilyProfile,
+  updatePreferences,
+  updateUserAccountProfile,
+  checkUpdateAvailable,
+  submitSupportTicket,
+  loadInitialCoreData
+} from "./core-sync.js";
+import {
+  haptic,
+  Biometrics,
+  ShareBridge
+} from "./native-bridge.js";
+
+const BRIDGE_ORIGIN = String(
+  BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
+).replace(/\/+$/, "");
+
+/* ============================================================================
+ * 1. أدوات مساعدة: ضغط ورفع صورة الحساب عبر الجسر وتنسيق التواريخ
+ * ========================================================================== */
+
+function formatExpiryArabic(expiresAt) {
+  if (!expiresAt) return "مفتوح";
+  const ms =
+    typeof expiresAt === "number"
+      ? expiresAt
+      : typeof expiresAt?.toMillis === "function"
+      ? expiresAt.toMillis()
+      : Date.parse(expiresAt);
+  if (!Number.isFinite(ms)) return "";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      day: "numeric",
+      month: "long",
+      year: "numeric"
+    }).format(new Date(ms));
+  } catch (_) {
+    return "";
+  }
+}
+
+async function compressAvatarFile(file, maxDim = 512) {
+  return await new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const c = canvas.getContext("2d", { alpha: false });
+        c.fillStyle = "#FFFFFF";
+        c.fillRect(0, 0, w, h);
+        c.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) reject(new Error("تعذرت معالجة الصورة."));
+            else resolve(new File([blob], `avatar_${Date.now()}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          0.86
+        );
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("تعذرت قراءة ملف الصورة."));
+    };
+    img.src = url;
+  });
+}
+
+async function uploadAvatarToBridge(file) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error("يرجى تسجيل الدخول أولاً.");
+
+  const token = await currentUser.getIdToken(true);
+  const preparedFile = await compressAvatarFile(file).catch(() => file);
+  const formData = new FormData();
+  formData.append("file", preparedFile);
+  formData.append("folder", "public/avatars");
+
+  const res = await fetch(`${BRIDGE_ORIGIN}/upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false || !data.url) {
+    throw new Error(data.message || "تعذر رفع الصورة الشخصية حالياً.");
+  }
+  return { url: data.url, key: data.key || "" };
+}
+
+/* ============================================================================
+ * 2. شرائح إدارة الحساب والملفات العائلية ورمز PIN والدعم الفني
+ * ========================================================================== */
+
+function openEditAccountSheet(ctx, onUpdated) {
+  if (!Store.user) {
+    ctx.promptLogin("سجّل دخولك لتعديل بيانات حسابك وصورتك الشخصية.");
+    return;
+  }
+
+  let uploadedUrl = getUserAvatarUrl();
+  let uploadedKey = Store.userDoc?.avatarKey || "";
+
+  const slot = ctx.openSheet({
+    title: "تعديل بيانات الحساب",
+    icon: "user-pen",
+    bodyHtml: `
+      <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+        <div class="author-avatar-overlap" id="acc-edit-avatar-box" style="margin-top:0;width:82px;height:82px;font-size:1.6rem;">
+          ${uploadedUrl ? `<img src="${ctx.escapeHtml(uploadedUrl)}" alt="" />` : `<i data-lucide="user-round"></i>`}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm btn-soft" id="btn-acc-pick-avatar">
+            <i data-lucide="camera"></i>
+            <span>تغيير الصورة</span>
+          </button>
+          ${
+            uploadedUrl
+              ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-acc-clear-avatar">إزالة</button>`
+              : ""
+          }
+        </div>
+        <input type="file" id="input-acc-avatar-file" accept="image/*" class="hidden" />
+      </div>
+
+      <form id="form-acc-edit" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field-group">
+          <label class="field-label" for="input-acc-name">الاسم الظاهر</label>
+          <input
+            type="text"
+            id="input-acc-name"
+            class="field-input"
+            value="${ctx.escapeHtml(Store.userDoc?.displayName || Store.user?.displayName || "")}"
+            placeholder="اكتب اسمك"
+            required
+          />
+        </div>
+        <div class="field-group">
+          <label class="field-label">البريد الإلكتروني</label>
+          <input type="email" class="field-input" dir="ltr" value="${ctx.escapeHtml(Store.user.email || "")}" disabled />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-acc-save">
+          <i data-lucide="check"></i>
+          <span>حفظ التعديلات</span>
+        </button>
+      </form>
+    `
+  });
+
+  if (!slot) return;
+
+  const avatarBox = slot.querySelector("#acc-edit-avatar-box");
+  const fileInput = slot.querySelector("#input-acc-avatar-file");
+  const pickBtn = slot.querySelector("#btn-acc-pick-avatar");
+
+  pickBtn?.addEventListener("click", () => fileInput?.click());
+
+  fileInput?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    pickBtn.disabled = true;
+    pickBtn.querySelector("span").textContent = "جاري الرفع...";
+    try {
+      const up = await uploadAvatarToBridge(file);
+      uploadedUrl = up.url;
+      uploadedKey = up.key;
+      avatarBox.innerHTML = `<img src="${ctx.escapeHtml(uploadedUrl)}" alt="" />`;
+      haptic("success");
+      ctx.showToast("تم رفع الصورة بنجاح، اضغط حفظ لتأكيد التغييرات.", "success", 2200);
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر رفع الصورة حالياً.", "danger");
+    } finally {
+      pickBtn.disabled = false;
+      pickBtn.querySelector("span").textContent = "تغيير الصورة";
+    }
+  });
+
+  slot.querySelector("#btn-acc-clear-avatar")?.addEventListener("click", () => {
+    uploadedUrl = "";
+    uploadedKey = "";
+    avatarBox.innerHTML = `<i data-lucide="user-round"></i>`;
+    ctx.refreshIcons(avatarBox);
+  });
+
+  slot.querySelector("#form-acc-edit")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = slot.querySelector("#input-acc-name").value.trim();
+    if (!name) return;
+    const btn = slot.querySelector("#btn-acc-save");
+    btn.disabled = true;
+
+    try {
+      await updateUserAccountProfile({
+        displayName: name,
+        avatarUrl: uploadedUrl,
+        avatarKey: uploadedKey
+      });
+      haptic("success");
+      ctx.closeSheet();
+      ctx.showToast("تم تحديث بيانات حسابك بنجاح.", "success");
+      onUpdated?.();
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر حفظ بيانات الحساب.", "danger");
+      btn.disabled = false;
+    }
+  });
+}
+
+function openPinVerifySheet(targetProfile, ctx, onVerified) {
+  const slot = ctx.openSheet({
+    title: `فتح ملف «${targetProfile.name}»`,
+    icon: "lock",
+    bodyHtml: `
+      <p style="font-size:0.88rem;color:var(--text-secondary);">
+        هذا الملف محمي برمز سري خاص. أدخل رمز PIN للمتابعة.
+      </p>
+      <form id="form-verify-profile-pin" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field-group">
+          <label class="field-label" for="input-verify-pin">الرمز السري (PIN)</label>
+          <input
+            type="password"
+            id="input-verify-pin"
+            class="field-input"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="8"
+            dir="ltr"
+            placeholder="••••"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">
+          <i data-lucide="unlock"></i>
+          <span>تأكيد والدخول للملف</span>
+        </button>
+      </form>
+    `
+  });
+
+  slot?.querySelector("#input-verify-pin")?.focus();
+  slot?.querySelector("#form-verify-profile-pin")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const entered = slot.querySelector("#input-verify-pin").value.trim();
+    const enteredHash = await hashPin(entered);
+    if (enteredHash !== targetProfile.pinHash) {
+      haptic("warning");
+      ctx.showToast("الرمز السري غير صحيح، حاول مرة أخرى.", "danger");
+      slot.querySelector("#input-verify-pin").value = "";
+      slot.querySelector("#input-verify-pin").focus();
+      return;
+    }
+    haptic("success");
+    ctx.closeSheet();
+    onVerified?.();
+  });
+}
+
+function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
+  const isEdit = Boolean(existingProfile);
+  const isMain = Boolean(existingProfile?.isDefault);
+  const hasPin = Boolean(existingProfile?.pinHash);
+  let kidsToggle = Boolean(existingProfile?.isKids);
+
+  const slot = ctx.openSheet({
+    title: isEdit ? `إعدادات ملف «${existingProfile.name}»` : "إنشاء ملف عائلي جديد",
+    icon: "users",
+    bodyHtml: `
+      <form id="form-family-profile" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="field-group">
+          <label class="field-label" for="fp-name">اسم الملف</label>
+          <input
+            type="text"
+            id="fp-name"
+            class="field-input"
+            placeholder="مثلاً: عبدالله، مكتبة الأطفال..."
+            value="${ctx.escapeHtml(existingProfile?.name || "")}"
+            required
+          />
+        </div>
+
+        ${
+          !isMain
+            ? `
+          <div class="reader-control-row" style="background:var(--bg-paper);">
+            <div>
+              <div class="reader-control-label">وضع الأطفال الآمن</div>
+              <small style="font-size:0.75rem;color:var(--text-muted);">يعرض كتب الأطفال فقط ويُخفي البودكاست وتفاعل الكبار</small>
+            </div>
+            <button type="button" class="saad-switch ${kidsToggle ? "on" : ""}" id="sw-fp-kids" aria-label="وضع الأطفال"></button>
+          </div>
+        `
+            : ""
+        }
+
+        <div class="field-group">
+          <label class="field-label" for="fp-pin">
+            ${hasPin ? "تغيير رمز PIN (اتركه فارغاً للإبقاء على الحالي)" : "رمز حماية PIN (اختياري — 4 أرقام أو أكثر)"}
+          </label>
+          <input
+            type="password"
+            id="fp-pin"
+            class="field-input"
+            inputmode="numeric"
+            maxlength="8"
+            dir="ltr"
+            placeholder="${hasPin ? "••••••••" : "مثال: 1234"}"
+            autocomplete="new-password"
+          />
+        </div>
+
+        ${
+          hasPin
+            ? `
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.84rem;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="chk-fp-remove-pin" />
+            <span>إزالة رمز الحماية (PIN) من هذا الملف</span>
+          </label>
+        `
+            : ""
+        }
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" style="flex:1;" id="btn-fp-save">
+            <i data-lucide="check"></i>
+            <span>${isEdit ? "حفظ التعديلات" : "إنشاء الملف"}</span>
+          </button>
+          ${
+            isEdit && !isMain
+              ? `
+            <button type="button" class="btn btn-danger-soft" id="btn-fp-delete">
+              <i data-lucide="trash-2"></i>
+              <span>حذف الملف</span>
+            </button>
+          `
+              : ""
+          }
+        </div>
+      </form>
+    `
+  });
+
+  if (!slot) return;
+
+  slot.querySelector("#sw-fp-kids")?.addEventListener("click", (e) => {
+    kidsToggle = !kidsToggle;
+    e.currentTarget.classList.toggle("on", kidsToggle);
+    haptic("light");
+  });
+
+  slot.querySelector("#form-family-profile")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = slot.querySelector("#fp-name").value.trim();
+    const rawPin = slot.querySelector("#fp-pin").value.trim();
+    const removePin = Boolean(slot.querySelector("#chk-fp-remove-pin")?.checked);
+
+    if (rawPin && rawPin.length < 4) {
+      ctx.showToast("يرجى اختيار رمز PIN من 4 أرقام على الأقل.", "warning");
+      return;
+    }
+
+    let pinParam = null;
+    if (removePin) pinParam = "";
+    else if (rawPin) pinParam = rawPin;
+
+    const btn = slot.querySelector("#btn-fp-save");
+    btn.disabled = true;
+
+    try {
+      const saved = await saveFamilyProfile({
+        id: existingProfile?.id || "",
+        name,
+        isKids: isMain ? false : kidsToggle,
+        pin: pinParam
+      });
+      haptic("success");
+      ctx.closeSheet();
+      ctx.showToast(isEdit ? "تم تحديث إعدادات الملف." : `تم إنشاء ملف «${saved.name}» بنجاح.`, "success");
+      onChanged?.();
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر حفظ الملف.", "danger");
+      btn.disabled = false;
+    }
+  });
+
+  slot.querySelector("#btn-fp-delete")?.addEventListener("click", async () => {
+    const ok = await ctx.confirmAction({
+      title: "حذف الملف الشخصي",
+      message: `هل أنت متأكد من حذف ملف «${existingProfile.name}» نهائياً؟\nسيتم مسح الكتب المحلية والمحفوظات المعزولة الخاصة بهذا الملف من هذا الجهاز.`,
+      confirmLabel: "نعم، احذف الملف",
+      cancelLabel: "إلغاء",
+      danger: true,
+      icon: "trash-2"
+    });
+    if (!ok) return;
+
+    try {
+      await deleteFamilyProfile(existingProfile.id);
+      ctx.closeSheet();
+      ctx.showToast("تم حذف الملف الشخصي.", "default");
+      onChanged?.();
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر حذف الملف.", "danger");
+    }
+  });
+}
+
+function openSupportSheet(ctx) {
+  if (!Store.user) {
+    ctx.promptLogin("سجّل دخولك لتتمكن من إرسال رسالتك ومتابعة رد إدارة دار صفقات كتابية.");
+    return;
+  }
+
+  const slot = ctx.openSheet({
+    title: "التواصل مع إدارة دار صفقات كتابية",
+    icon: "message-square-heart",
+    bodyHtml: `
+      <form id="form-saad-support" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field-group">
+          <label class="field-label" for="sup-cat">موضوع الرسالة</label>
+          <select id="sup-cat" class="field-select">
+            <option value="general">استفسار عام</option>
+            <option value="subscription">استفسار حول الاشتراك</option>
+            <option value="bug">الإبلاغ عن مشكلة تقنية</option>
+            <option value="suggestion">اقتراح ميزة جديدة</option>
+            <option value="author_request">انضمام كاتب أو ربط حساب مؤلف</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="sup-subject">عنوان مختصر</label>
+          <input type="text" id="sup-subject" class="field-input" placeholder="اكتب عنوان رسالتك..." required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="sup-message">التفاصيل</label>
+          <textarea id="sup-message" class="field-textarea" style="min-height:110px;" placeholder="اشرح طلبك أو ملاحظتك بوضوح..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-sup-send">
+          <i data-lucide="send"></i>
+          <span>إرسال إلى الإدارة</span>
+        </button>
+      </form>
+    `
+  });
+
+  slot?.querySelector("#form-saad-support")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = slot.querySelector("#btn-sup-send");
+    btn.disabled = true;
+    try {
+      await submitSupportTicket({
+        category: slot.querySelector("#sup-cat").value,
+        subject: slot.querySelector("#sup-subject").value.trim(),
+        message: slot.querySelector("#sup-message").value.trim()
+      });
+      haptic("success");
+      ctx.closeSheet();
+      ctx.showToast("وصلت رسالتك إلى فريق دار صفقات كتابية، شكراً لتواصلك.", "success");
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر إرسال الرسالة حالياً.", "danger");
+      btn.disabled = false;
+    }
+  });
+}
+
+/* ============================================================================
+ * 3. الشاشة الرئيسية لمركز الإعدادات والحساب (#settings)
+ * ========================================================================== */
+
+export async function renderSettings(container, ctx) {
+  const user = Store.user;
+  const activeProfile = getActiveProfile();
+  const maxProfiles = getMaxProfilesAllowed();
+  const avatar = getUserAvatarUrl();
+  const updateInfo = checkUpdateAvailable();
+  const storage = await LocalVault.getStorageUsage().catch(() => ({
+    localCount: 0,
+    cloudCount: 0,
+    episodeCount: 0,
+    localBytes: 0,
+    cloudBytes: 0,
+    episodeBytes: 0,
+    totalBytes: 0
+  }));
+
+  const bioSupported = Biometrics?.isSupported ? await Biometrics.isSupported().catch(() => false) : false;
+  const bioEnabled = Boolean(Store.prefs.appBiometricLock && Biometrics.hasCredential("app"));
+  const canAuthorPortal = Boolean(Store.roles.isAuthor || Store.roles.isAdmin || Store.roles.isDeveloper);
+
+  const totalBar = Math.max(1, storage.totalBytes);
+  const pctLocal = Math.round((storage.localBytes / totalBar) * 100);
+  const pctCloud = Math.round((storage.cloudBytes / totalBar) * 100);
+  const pctPod = Math.max(0, 100 - pctLocal - pctCloud);
+
+  const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
+
+  const refreshSettings = () => renderSettings(container, ctx);
+
+  container.innerHTML = `
+    <div class="page-stack">
+      <div class="section-head" style="margin-bottom:0;">
+        <div class="section-title-group">
+          <i data-lucide="settings-2" class="section-title-icon"></i>
+          <h1 class="section-title">الحساب والإعدادات</h1>
+        </div>
+        <button type="button" class="icon-btn" id="btn-set-back" aria-label="رجوع">
+          <i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+
+      ${
+        updateInfo.hasUpdate && updateInfo.latest
+          ? `
+        <section class="update-alert-card">
+          <div style="min-width:0;flex:1;">
+            <strong style="font-size:0.94rem;color:var(--crimson-deep);display:flex;align-items:center;gap:6px;">
+              <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
+              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latest.version || updateInfo.latest.tag)})</span>
+            </strong>
+            <small style="display:block;color:var(--text-secondary);font-size:0.8rem;margin-top:2px;">
+              ${ctx.escapeHtml(updateInfo.latest.notes || "تحسينات جديدة في الأداء واستقرار القارئ والبودكاست.")}
+            </small>
+          </div>
+          ${
+            updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl
+              ? `
+            <a
+              href="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-primary btn-sm"
+            >
+              <i data-lucide="download"></i>
+              <span>تحديث الآن</span>
+            </a>
+          `
+              : ""
+          }
+        </section>
+      `
+          : ""
+      }
+
+      <!-- بطاقة الحساب والعضوية -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div class="author-avatar-overlap" style="margin-top:0;width:66px;height:66px;font-size:1.35rem;">
+            ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<i data-lucide="user-round"></i>`}
+          </div>
+          <div style="flex:1;min-width:0;">
+            <h2 style="font-size:1.1rem;" class="dir-auto">${ctx.escapeHtml(getUserDisplayName())}</h2>
+            <p style="font-size:0.82rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;">
+              ${user ? ctx.escapeHtml(user.email) : "تتصفح حالياً كضيف (البيانات محلية على هذا الجهاز)"}
+            </p>
+            <div class="author-stats-pills" style="margin-top:6px;">
+              ${
+                Store.isVip
+                  ? `<span class="stat-pill"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط${subExpiryTxt ? ` • حتى ${subExpiryTxt}` : ""}</span></span>`
+                  : `<span class="stat-pill neutral">عضوية مجانية</span>`
+              }
+              ${
+                Store.roles.isAuthor
+                  ? `<span class="stat-pill"><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></span>`
+                  : ""
+              }
+              ${
+                isKidsModeActive()
+                  ? `<span class="stat-pill neutral"><i data-lucide="shield-check" style="width:14px;height:14px;"></i><span>وضع الأطفال</span></span>`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${
+            user
+              ? `
+            <button type="button" class="btn btn-soft btn-sm" style="flex:1;" id="btn-set-edit-account">
+              <i data-lucide="user-pen"></i>
+              <span>تعديل الاسم والصورة</span>
+            </button>
+            ${
+              canAuthorPortal
+                ? `
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" id="btn-set-author-portal">
+                <i data-lucide="feather"></i>
+                <span>بوابة «أعمالي»</span>
+              </button>
+            `
+                : ""
+            }
+          `
+              : `
+            <button type="button" class="btn btn-primary btn-block" id="btn-set-login">
+              <i data-lucide="log-in"></i>
+              <span>تسجيل الدخول ومزامنة مكتبتك</span>
+            </button>
+          `
+          }
+        </div>
+      </section>
+
+      <!-- شريط إنجازات القراءة والاستماع للملف النشط -->
+      <section class="reading-streak-banner">
+        <div class="streak-metric">
+          <strong>${Number(Store.stats?.streakDays || 0)}</strong>
+          <small>أيام الاستمرارية</small>
+        </div>
+        <div class="streak-metric">
+          <strong>${Number(Store.stats?.readingMinutes || 0)} د</strong>
+          <small>وقت القراءة</small>
+        </div>
+        <div class="streak-metric">
+          <strong>${Number(Store.stats?.listeningMinutes || 0)} د</strong>
+          <small>وقت البودكاست</small>
+        </div>
+      </section>
+
+      <!-- قسم الملفات العائلية المعزولة (أسلوب نتفليكس) -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="users" class="section-title-icon"></i>
+            <h2 class="section-title">الملفات الشخصية المعزولة</h2>
+          </div>
+          <span class="stat-pill neutral">${Store.profiles.length} / ${maxProfiles}</span>
+        </div>
+
+        <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.6;">
+          لكل ملف مكتبته المستقلة، رفوفه، إشاراته، وتقدم قراءته دون تداخل مع بقية أفراد العائلة.
+        </p>
+
+        <div class="profiles-netflix-grid">
+          ${Store.profiles
+            .map((prof) => {
+              const isActive = prof.id === activeProfile.id;
+              const pAvatar = prof.avatar ? resolveMediaAssetUrl(prof.avatar) : "";
+              return `
+                <div class="profile-tile-card ${isActive ? "is-active" : ""}" data-switch-profile="${ctx.escapeHtml(prof.id)}">
+                  <button
+                    type="button"
+                    class="profile-tile-edit-btn"
+                    data-edit-profile="${ctx.escapeHtml(prof.id)}"
+                    aria-label="تعديل الملف"
+                  >
+                    <i data-lucide="pencil"></i>
+                  </button>
+
+                  <div class="profile-tile-avatar ${prof.isKids ? "kids-tone" : ""}">
+                    ${
+                      pAvatar
+                        ? `<img src="${ctx.escapeHtml(pAvatar)}" alt="" />`
+                        : prof.isKids
+                        ? `<i data-lucide="smile"></i>`
+                        : `<span>${ctx.escapeHtml((prof.name || "ق").charAt(0))}</span>`
+                    }
+                  </div>
+
+                  <strong class="dir-auto" style="font-size:0.9rem;">${ctx.escapeHtml(prof.name)}</strong>
+
+                  <div class="profile-tile-badges">
+                    ${isActive ? `<span class="stat-pill" style="padding:2px 8px;font-size:0.68rem;">نشط الآن</span>` : ""}
+                    ${prof.isKids ? `<span class="stat-pill neutral" style="padding:2px 8px;font-size:0.68rem;">أطفال</span>` : ""}
+                    ${prof.pinHash ? `<i data-lucide="lock" style="width:13px;height:13px;color:var(--text-muted);"></i>` : ""}
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+
+          ${
+            Store.profiles.length < maxProfiles
+              ? `
+            <button type="button" class="profile-tile-card profile-add-tile" id="btn-add-family-profile">
+              <div class="profile-tile-avatar" style="background:var(--crimson-soft);color:var(--crimson-primary);">
+                <i data-lucide="plus"></i>
+              </div>
+              <strong style="font-size:0.88rem;">إضافة ملف</strong>
+              <small style="font-size:0.74rem;color:var(--text-muted);">عائلي أو للأطفال</small>
+            </button>
+          `
+              : ""
+          }
+        </div>
+      </section>
+
+      <!-- الأمان وتجربة الاستخدام -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="shield-check" class="section-title-icon"></i>
+            <h2 class="section-title">الأمان وتجربة القراءة</h2>
+          </div>
+        </div>
+
+        <div class="reader-control-row" style="background:var(--bg-paper);">
+          <div>
+            <div class="reader-control-label">قفل المنصة ببصمة الجهاز</div>
+            <small style="font-size:0.76rem;color:var(--text-muted);">
+              ${bioSupported ? "يطلب بصمة الإصبع أو الوجه عند فتح التطبيق" : "يتطلب جهازاً يدعم البصمة أو قفل الشاشة الحيوي"}
+            </small>
+          </div>
+          <button
+            type="button"
+            class="saad-switch ${bioEnabled ? "on" : ""}"
+            id="sw-set-biometric"
+            aria-label="قفل البصمة"
+          ></button>
+        </div>
+
+        <div class="reader-control-row" style="background:var(--bg-paper);">
+          <div>
+            <div class="reader-control-label">إبقاء الشاشة مضاءة أثناء القراءة</div>
+            <small style="font-size:0.76rem;color:var(--text-muted);">يمنع انطفاء الشاشة تلقائياً وأنت تقرأ</small>
+          </div>
+          <button
+            type="button"
+            class="saad-switch ${Store.prefs.readerKeepAwake !== false ? "on" : ""}"
+            id="sw-set-awake"
+            aria-label="إبقاء الشاشة مضاءة"
+          ></button>
+        </div>
+
+        <div class="reader-control-row" style="background:var(--bg-paper);">
+          <div>
+            <div class="reader-control-label">حذف حلقات البودكاست تلقائياً بعد سماعها</div>
+            <small style="font-size:0.76rem;color:var(--text-muted);">يحافظ على مساحة جهازك تلقائياً</small>
+          </div>
+          <button
+            type="button"
+            class="saad-switch ${Store.prefs.podcastAutoDeletePlayed ? "on" : ""}"
+            id="sw-set-auto-del-pod"
+            aria-label="حذف الحلقات تلقائياً"
+          ></button>
+        </div>
+      </section>
+
+      <!-- إدارة مساحة الجهاز والمحفوظات أوفلاين -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="hard-drive" class="section-title-icon"></i>
+            <h2 class="section-title">مساحة جهازك (${formatBytes(storage.totalBytes)})</h2>
+          </div>
+        </div>
+
+        ${
+          storage.totalBytes > 0
+            ? `
+          <div class="storage-bar-track" aria-hidden="true">
+            <div class="storage-seg-local" style="width:${pctLocal}%"></div>
+            <div class="storage-seg-cloud" style="width:${pctCloud}%"></div>
+            <div class="storage-seg-podcast" style="width:${pctPod}%"></div>
+          </div>
+        `
+            : ""
+        }
+
+        <div class="storage-legend">
+          <span class="storage-legend-item">
+            <span class="storage-dot storage-seg-local"></span>
+            <span>كتب محلية (${storage.localCount}): ${formatBytes(storage.localBytes)}</span>
+          </span>
+          <span class="storage-legend-item">
+            <span class="storage-dot storage-seg-cloud"></span>
+            <span>كتب أوفلاين (${storage.cloudCount}): ${formatBytes(storage.cloudBytes)}</span>
+          </span>
+          <span class="storage-legend-item">
+            <span class="storage-dot storage-seg-podcast"></span>
+            <span>حلقات بودكاست (${storage.episodeCount}): ${formatBytes(storage.episodeBytes)}</span>
+          </span>
+        </div>
+
+        ${
+          storage.cloudCount > 0 || storage.episodeCount > 0
+            ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            ${
+              storage.cloudCount > 0
+                ? `
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-offline-books">
+                <i data-lucide="trash-2"></i>
+                <span>تفريغ كتب الأوفلاين</span>
+              </button>
+            `
+                : ""
+            }
+            ${
+              storage.episodeCount > 0
+                ? `
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-offline-pods">
+                <i data-lucide="trash-2"></i>
+                <span>تفريغ حلقات البودكاست</span>
+              </button>
+            `
+                : ""
+            }
+          </div>
+        `
+            : ""
+        }
+      </section>
+
+      <!-- الدعم والتواصل والصفحات الرسمية وتسجيل الخروج -->
+      <section class="settings-list">
+        <button type="button" class="settings-row" id="btn-set-support">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="message-square-heart"></i></span>
+            <div class="settings-row-text">
+              <strong>تواصل مع إدارة الدار والدعم</strong>
+              <small>أرسل استفسارك، اقتراحك، أو طلب ربط حساب مؤلف</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        <button type="button" class="settings-row" id="btn-set-check-update">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="refresh-cw"></i></span>
+            <div class="settings-row-text">
+              <strong>التحقق من التحديثات ومزامنة المكتبة</strong>
+              <small>الإصدار الحالي ${ctx.escapeHtml(APP_VERSION)}</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        <button type="button" class="settings-row" id="btn-set-share-app">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="share-2"></i></span>
+            <div class="settings-row-text">
+              <strong>مشاركة منصة ص مع أصدقائك</strong>
+              <small>ادعُ محبي القراءة والبودكاست لاكتشاف الدار</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        <button type="button" class="settings-row" data-set-page="about">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="info"></i></span>
+            <div class="settings-row-text">
+              <strong>عن دار صفقات كتابية</strong>
+              <small>رسالة الدار ومنصة القراءة الرقمية</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        <button type="button" class="settings-row" data-set-page="privacy">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="shield"></i></span>
+            <div class="settings-row-text">
+              <strong>سياسة الخصوصية</strong>
+              <small>كيف نحمي بياناتك ومكتبتك الخاصة</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        <button type="button" class="settings-row" data-set-page="terms">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="file-check-2"></i></span>
+            <div class="settings-row-text">
+              <strong>شروط الاستخدام وحقوق الملكية</strong>
+              <small>القواعد الرسمية لحماية الكتّاب والقرّاء</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>
+
+        ${
+          user
+            ? `
+          <button type="button" class="settings-row" id="btn-set-logout">
+            <div class="settings-row-main">
+              <span class="settings-row-icon" style="background:var(--danger-soft);color:var(--danger);">
+                <i data-lucide="log-out"></i>
+              </span>
+              <div class="settings-row-text">
+                <strong style="color:var(--danger);">تسجيل الخروج</strong>
+                <small>الخروج من حسابك على هذا الجهاز</small>
+              </div>
+            </div>
+            <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+          </button>
+        `
+            : ""
+        }
+      </section>
+    </div>
+  `;
+
+  ctx.refreshIcons(container);
+
+  container.querySelector("#btn-set-back")?.addEventListener("click", () => ctx.goBack("discover"));
+  container.querySelector("#btn-set-login")?.addEventListener("click", () => ctx.promptLogin());
+  container.querySelector("#btn-set-edit-account")?.addEventListener("click", () => {
+    openEditAccountSheet(ctx, refreshSettings);
+  });
+  container.querySelector("#btn-set-author-portal")?.addEventListener("click", () => ctx.navigate("my-works"));
+
+  // التبديل بين الملفات العائلية مع التحقق من PIN
+  container.querySelectorAll("[data-switch-profile]").forEach((tile) => {
+    tile.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-edit-profile]")) return;
+      const targetId = tile.getAttribute("data-switch-profile");
+      if (targetId === activeProfile.id) return;
+      const target = Store.profiles.find((p) => p.id === targetId);
+      if (!target) return;
+
+      const doSwitch = async () => {
+        haptic("success");
+        await switchProfile(target.id);
+        ctx.showToast(`أصبحت تتصفح الآن بملف «${target.name}».`, "success");
+        refreshSettings();
+      };
+
+      if (target.pinHash) {
+        openPinVerifySheet(target, ctx, doSwitch);
+      } else {
+        await doSwitch();
+      }
+    });
+  });
+
+  // تعديل ملف عائلي
+  container.querySelectorAll("[data-edit-profile]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetId = btn.getAttribute("data-edit-profile");
+      const target = Store.profiles.find((p) => p.id === targetId);
+      if (!target) return;
+
+      const openEditor = () => openFamilyProfileEditorSheet(ctx, refreshSettings, target);
+      if (target.pinHash && target.id !== activeProfile.id) {
+        openPinVerifySheet(target, ctx, openEditor);
+      } else {
+        openEditor();
+      }
+    });
+  });
+
+  container.querySelector("#btn-add-family-profile")?.addEventListener("click", () => {
+    openFamilyProfileEditorSheet(ctx, refreshSettings, null);
+  });
+
+  // قفل التطبيق ببصمة الجهاز الحقيقية
+  container.querySelector("#sw-set-biometric")?.addEventListener("click", async (e) => {
+    const sw = e.currentTarget;
+    if (bioEnabled) {
+      const ok = await ctx.confirmAction({
+        title: "تعطيل قفل البصمة",
+        message: "هل تريد تعطيل قفل البصمة عند فتح منصة ص؟",
+        confirmLabel: "تعطيل القفل",
+        cancelLabel: "إبقاء",
+        danger: true,
+        icon: "fingerprint"
+      });
+      if (!ok) return;
+      await updatePreferences({ appBiometricLock: false });
+      Biometrics.removeCredential?.("app");
+      ctx.showToast("تم تعطيل قفل البصمة.", "default");
+      refreshSettings();
+      return;
+    }
+
+    if (!bioSupported) {
+      ctx.showToast("هذا المتصفح أو الجهاز لا يدعم التحقق بالبصمة الحيوية حالياً.", "warning", 3500);
+      return;
+    }
+
+    sw.disabled = true;
+    try {
+      if (!Biometrics.hasCredential("app")) {
+        await Biometrics.register("app", getUserDisplayName());
+      } else {
+        await Biometrics.authenticate("app", "تأكيد تفعيل قفل البصمة");
+      }
+      await updatePreferences({ appBiometricLock: true });
+      haptic("success");
+      ctx.showToast("تم تفعيل قفل المنصة ببصمة جهازك بنجاح.", "success");
+      refreshSettings();
+    } catch (_) {
+      ctx.showToast("لم يكتمل تسجيل البصمة الحيوية، يمكنك المحاولة مجدداً.", "warning");
+    } finally {
+      sw.disabled = false;
+    }
+  });
+
+  container.querySelector("#sw-set-awake")?.addEventListener("click", async (e) => {
+    const next = Store.prefs.readerKeepAwake === false;
+    await updatePreferences({ readerKeepAwake: next });
+    e.currentTarget.classList.toggle("on", next);
+    haptic("light");
+  });
+
+  container.querySelector("#sw-set-auto-del-pod")?.addEventListener("click", async (e) => {
+    const next = !Store.prefs.podcastAutoDeletePlayed;
+    await updatePreferences({ podcastAutoDeletePlayed: next });
+    e.currentTarget.classList.toggle("on", next);
+    haptic("light");
+  });
+
+  // تفريغ محفوظات الأوفلاين بتأكيد زجاجي (مع بقاء الكتب المحلية الخاصة محفوظة)
+  container.querySelector("#btn-clear-offline-books")?.addEventListener("click", async () => {
+    const ok = await ctx.confirmAction({
+      title: "تفريغ كتب الأوفلاين",
+      message: `هل تريد حذف جميع كتب الدار المحفوظة بدون إنترنت (${storage.cloudCount} كتاب • ${formatBytes(storage.cloudBytes)})؟\nلن تتأثر ملفاتك المحلية أو تقدمك في القراءة.`,
+      confirmLabel: "نعم، فرّغ المساحة",
+      cancelLabel: "إلغاء",
+      danger: true,
+      icon: "trash-2"
+    });
+    if (!ok) return;
+
+    const list = await LocalVault.listOfflineCloudBooks().catch(() => []);
+    for (const item of list) {
+      await LocalVault.deleteOfflineCloudBook(item.bookId).catch(() => {});
+    }
+    ctx.showToast("تم تفريغ مساحة كتب الأوفلاين بنجاح.", "success");
+    refreshSettings();
+  });
+
+  container.querySelector("#btn-clear-offline-pods")?.addEventListener("click", async () => {
+    const ok = await ctx.confirmAction({
+      title: "تفريغ حلقات البودكاست",
+      message: `هل تريد حذف جميع حلقات البودكاست المحفوظة أوفلاين (${storage.episodeCount} حلقة • ${formatBytes(storage.episodeBytes)})؟`,
+      confirmLabel: "نعم، فرّغ المساحة",
+      cancelLabel: "إلغاء",
+      danger: true,
+      icon: "trash-2"
+    });
+    if (!ok) return;
+
+    const list = await LocalVault.listOfflineEpisodes().catch(() => []);
+    for (const ep of list) {
+      await LocalVault.deleteOfflineEpisode(ep.episodeId).catch(() => {});
+    }
+    ctx.showToast("تم تفريغ مساحة حلقات البودكاست.", "success");
+    refreshSettings();
+  });
+
+  container.querySelector("#btn-set-support")?.addEventListener("click", () => openSupportSheet(ctx));
+
+  container.querySelector("#btn-set-check-update")?.addEventListener("click", async () => {
+    ctx.showToast("جاري المزامنة وفحص التحديثات...", "default", 1800);
+    await loadInitialCoreData().catch(() => {});
+    const info = checkUpdateAvailable();
+    if (info.hasUpdate) {
+      ctx.showToast(`يتوفر إصدار جديد (${info.latest?.version || ""})!`, "success", 3400);
+    } else {
+      ctx.showToast(`أنت على أحدث إصدار من منصة ص (${APP_VERSION}).`, "success");
+    }
+    refreshSettings();
+  });
+
+  container.querySelector("#btn-set-share-app")?.addEventListener("click", async () => {
+    const res = await ShareBridge.shareLink({
+      title: "منصة ص — دار صفقات كتابية",
+      text: "اكتشف منصة ص للقراءة الرقمية والبودكاست العربي من دار صفقات كتابية:",
+      url: PUBLIC_SITE_URL
+    });
+    if (res.method === "clipboard") ctx.showToast("تم نسخ رابط المنصة للمشاركة.", "success");
+  });
+
+  container.querySelectorAll("[data-set-page]").forEach((btn) => {
+    btn.addEventListener("click", () => ctx.openOfficialPage(btn.getAttribute("data-set-page")));
+  });
+
+  container.querySelector("#btn-set-logout")?.addEventListener("click", async () => {
+    const ok = await ctx.confirmAction({
+      title: "تسجيل الخروج",
+      message: "هل أنت متأكد من تسجيل الخروج من حسابك على هذا الجهاز؟",
+      confirmLabel: "تسجيل الخروج",
+      cancelLabel: "تراجع",
+      danger: true,
+      icon: "log-out"
+    });
+    if (!ok) return;
+    await logoutUser();
+    ctx.showToast("تم تسجيل الخروج بنجاح.", "success");
+    ctx.navigate("discover", { replace: true });
+  });
+}
+
+export const SettingsEngine = {
+  renderSettings
+};
