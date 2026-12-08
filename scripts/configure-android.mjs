@@ -429,6 +429,7 @@ function writeAndroidResources() {
   ensureDir(valuesDir);
   ensureDir(drawableDir);
 
+  // بدون ic_launcher_background لأن capacitor-assets ينشئه في ic_launcher_background.xml
   const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="saad_crimson">#9B1C1C</color>
@@ -437,7 +438,6 @@ function writeAndroidResources() {
     <color name="colorPrimary">#9B1C1C</color>
     <color name="colorPrimaryDark">#7A1414</color>
     <color name="colorAccent">#C62828</color>
-    <color name="ic_launcher_background">#9B1C1C</color>
 </resources>
 `;
   fs.writeFileSync(path.join(valuesDir, "colors.xml"), colorsXml, "utf8");
