@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#9B1C1C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>منصة ص — دار صفقات كتابية</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <link rel="stylesheet" href="./css/saad-app.css" />
+</head>
+<body class="saad-body">
+
+  <!-- شاشة الصيانة التلقائية (مربوطة بإعدادات الإدارة) -->
+  <section id="maintenance-screen" class="fullscreen-gate hidden" role="status" aria-live="polite">
+    <div class="gate-card glass-surface">
+      <div class="gate-icon-wrap">
+        <i data-lucide="sparkles"></i>
+      </div>
+      <h1 class="gate-title">نحدّث المنصة لتجربة أجمل</h1>
+      <p id="maintenance-message" class="gate-desc">نعمل حالياً على تحسينات سريعة وسنعود إليك خلال وقت قصير.</p>
+      <button type="button" id="btn-retry-maintenance" class="btn btn-primary">
+        <i data-lucide="refresh-cw"></i>
+        <span>إعادة المحاولة</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- شاشة قفل البصمة الحقيقية -->
+  <section id="biometric-lock-screen" class="fullscreen-gate hidden" role="dialog" aria-modal="true" aria-label="قفل الأمان">
+    <div class="gate-card glass-surface">
+      <div class="gate-icon-wrap lock-pulse">
+        <i data-lucide="fingerprint"></i>
+      </div>
+      <h1 class="gate-title">منصة ص محمية</h1>
+      <p id="biometric-lock-msg" class="gate-desc">تحقق ببصمة جهازك لفتح مكتبتك بخصوصية تامة.</p>
+      <button type="button" id="btn-biometric-unlock" class="btn btn-primary btn-lg">
+        <i data-lucide="scan-face"></i>
+        <span>فتح عبر البصمة</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- الهيكل الرئيسي للتطبيق -->
+  <div id="app-shell" class="app-shell">
+
+    <!-- شريط التنبيه العلوي (اختياري من لوحة التحكم) -->
+    <div id="announcement-bar" class="announcement-bar hidden">
+      <a id="announcement-link" href="#discover" class="announcement-inner">
+        <i data-lucide="megaphone"></i>
+        <span id="announcement-text"></span>
+      </a>
+      <button type="button" id="btn-close-announcement" class="announcement-close" aria-label="إغلاق التنبيه">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+
+    <!-- البانر القرمزي العلوي النظيف -->
+    <header id="app-header" class="saad-header">
+      <div class="header-inner">
+        <a id="banner-logo-link" href="#discover" class="header-brand" aria-label="الرئيسية">
+          <img id="banner-logo-img" class="header-logo-img hidden" src="" alt="دار صفقات كتابية" decoding="async" />
+          <span id="banner-logo-fallback" class="header-logo-fallback">
+            <span class="logo-mark-glyph">ص</span>
+            <span class="logo-mark-text">صفقات كتابية</span>
+          </span>
+        </a>
+
+        <div class="header-actions">
+          <button type="button" id="btn-open-smart-search" class="header-circle-btn" aria-label="بحث ذكي">
+            <i data-lucide="search"></i>
+          </button>
+
+          <button type="button" id="btn-account-hub" class="header-avatar-btn" aria-label="الحساب والإعدادات">
+            <img id="header-user-avatar" class="header-avatar-img hidden" src="" alt="حسابي" decoding="async" />
+            <span id="header-user-icon" class="header-avatar-placeholder">
+              <i data-lucide="user-round"></i>
+            </span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- تنبيه حالة عدم الاتصال الهادئ -->
+    <div id="offline-banner" class="offline-banner hidden" role="status">
+      <div class="offline-banner-info">
+        <i data-lucide="wifi-off"></i>
+        <span>أنت تتصفح الآن بدون إنترنت</span>
+      </div>
+      <button type="button" id="btn-go-offline-library" class="offline-banner-action">
+        <span>مكتبتي المحفوظة</span>
+        <i data-lucide="arrow-left"></i>
+      </button>
+    </div>
+
+    <!-- حاوية الصفحات المستقلة بملء الشاشة -->
+    <main id="app-view" class="saad-main" tabindex="-1"></main>
+
+    <!-- تذييل رسمي مختصر يظهر في الصفحات التصفحية -->
+    <footer id="app-footer" class="saad-footer">
+      <div class="footer-card glass-surface">
+        <div class="footer-links">
+          <button type="button" class="footer-link-btn" data-open-page="about">عن الدار</button>
+          <span class="footer-dot" aria-hidden="true"></span>
+          <button type="button" class="footer-link-btn" data-open-page="privacy">الخصوصية</button>
+          <span class="footer-dot" aria-hidden="true"></span>
+          <button type="button" class="footer-link-btn" data-open-page="terms">شروط الاستخدام</button>
+        </div>
+        <div id="dev-credit-wrap" class="dev-credit-wrap hidden"></div>
+        <p id="footer-copy" class="footer-copy"></p>
+      </div>
+    </footer>
+
+    <!-- شريط التنقل السفلي العائم المتحول (3 تبويبات صافية / شريط سياقي) -->
+    <nav id="morphing-dock" class="morphing-dock" aria-label="التنقل الرئيسي"></nav>
+  </div>
+
+  <!-- طبقة القارئ الاحترافي المستقلة بملء الشاشة -->
+  <section id="reader-root" class="reader-root hidden" aria-label="قارئ الكتب"></section>
+
+  <!-- الفقاعة الدائرية المغناطيسية العائمة للبودكاست -->
+  <div id="podcast-bubble-root" class="podcast-bubble-root hidden" aria-label="مشغل البودكاست المصغر"></div>
+
+  <!-- نافذة البحث الذكي الشامل -->
+  <div id="search-overlay" class="search-overlay hidden" role="dialog" aria-modal="true" aria-label="البحث الذكي">
+    <div class="search-panel glass-surface">
+      <div class="search-bar-row">
+        <i data-lucide="search" class="search-leading-icon"></i>
+        <input
+          type="search"
+          id="smart-global-search"
+          class="search-input"
+          placeholder="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي..."
+          autocomplete="off"
+          dir="auto"
+        />
+        <button type="button" id="btn-clear-search" class="search-icon-btn hidden" aria-label="مسح النص">
+          <i data-lucide="eraser"></i>
+        </button>
+        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="إغلاق البحث">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="smart-global-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- حاوية الشرائح الزجاجية والصفحات المنبثقة النظيفة -->
+  <div id="sheet-root" class="sheet-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- حاوية الإشعارات العائمة الهادئة -->
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
