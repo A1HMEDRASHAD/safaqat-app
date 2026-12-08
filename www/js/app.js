@@ -102,7 +102,7 @@ export function registerEngine(name, engineObj) {
 }
 
 /* ============================================================================
- * 2. أدوات الواجهة الموحّدة (الأيقونات، الإشعارات، الشرائح الزجاجية، البطاقات)
+ * 2. أدوات الواجهة الموحّدة (الأيقونات، الإشعارات، الشرائح، نافذة التأكيد)
  * ========================================================================== */
 
 export function escapeHtml(str) {
@@ -145,6 +145,87 @@ export function showToast(message, variant = "default", durationMs = 3200) {
     item.style.transition = "opacity 0.24s ease, transform 0.24s ease";
     setTimeout(() => item.remove(), 250);
   }, durationMs);
+}
+
+/**
+ * شريحة تأكيد زجاجية موحّدة تعمل فوق كامل التطبيق وحتى داخل القارئ أو أي نافذة مفتوحة
+ */
+export function confirmAction({
+  title = "تأكيد الإجراء",
+  message = "هل أنت متأكد من المتابعة؟",
+  confirmLabel = "تأكيد",
+  cancelLabel = "إلغاء",
+  danger = false,
+  icon = ""
+} = {}) {
+  return new Promise((resolve) => {
+    haptic(danger ? "warning" : "light");
+
+    const overlay = document.createElement("div");
+    overlay.className = "sheet-root";
+    overlay.style.zIndex = "480";
+    overlay.setAttribute("role", "alertdialog");
+    overlay.setAttribute("aria-modal", "true");
+
+    const iconName = icon || (danger ? "alert-triangle" : "help-circle");
+
+    overlay.innerHTML = `
+      <div class="sheet-panel" style="max-width:440px;" role="document">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <div class="sheet-title-wrap">
+            <span class="sheet-title-icon" style="${
+              danger ? "background:var(--danger-soft);color:var(--danger);" : ""
+            }">
+              <i data-lucide="${escapeHtml(iconName)}"></i>
+            </span>
+            <h2 class="sheet-title">${escapeHtml(title)}</h2>
+          </div>
+        </div>
+        <div class="sheet-body" style="gap:16px;">
+          <p style="font-size:0.93rem;line-height:1.8;color:var(--text-secondary);white-space:pre-line;">
+            ${escapeHtml(message)}
+          </p>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn btn-ghost" style="flex:1;" id="btn-saad-confirm-cancel">
+              <span>${escapeHtml(cancelLabel)}</span>
+            </button>
+            <button type="button" class="btn ${danger ? "btn-primary" : "btn-dark"}" style="flex:1;" id="btn-saad-confirm-ok">
+              <span>${escapeHtml(confirmLabel)}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    refreshIcons(overlay);
+
+    const backId = `confirm_dialog_${Date.now()}`;
+    let settled = false;
+
+    const finish = (accepted) => {
+      if (settled) return;
+      settled = true;
+      BackButton.remove(backId);
+      overlay.remove();
+      resolve(Boolean(accepted));
+    };
+
+    overlay.querySelector("#btn-saad-confirm-cancel")?.addEventListener("click", () => finish(false));
+    overlay.querySelector("#btn-saad-confirm-ok")?.addEventListener("click", () => {
+      haptic("light");
+      finish(true);
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) finish(false);
+    });
+
+    BackButton.push(backId, () => {
+      finish(false);
+      return true;
+    });
+  });
 }
 
 export function openSheet({ title = "", icon = "sparkles", bodyHtml = "", onClose = null } = {}) {
@@ -547,45 +628,52 @@ export async function openOfficialPage(pageId) {
  * 5. تطبيق الهوية البصرية الحية (الشعار الموحّد، البانر، التذييل، حالة الاتصال)
  * ========================================================================== */
 
+function bindImageWithFallback(imgEl, fallbackEl, srcUrl) {
+  if (!imgEl) return;
+  if (!srcUrl) {
+    imgEl.removeAttribute("src");
+    imgEl.classList.add("hidden");
+    fallbackEl?.classList.remove("hidden");
+    return;
+  }
+
+  const showImg = () => {
+    imgEl.classList.remove("hidden");
+    fallbackEl?.classList.add("hidden");
+  };
+
+  const showFallback = () => {
+    imgEl.classList.add("hidden");
+    fallbackEl?.classList.remove("hidden");
+  };
+
+  imgEl.onload = showImg;
+  imgEl.onerror = showFallback;
+
+  if (imgEl.getAttribute("src") !== srcUrl) {
+    imgEl.src = srcUrl;
+  }
+
+  // معالجة التحميل الفوري من كاش المتصفح حيث لا يُطلَق حدث onload
+  if (imgEl.complete) {
+    if (imgEl.naturalWidth > 0) showImg();
+    else showFallback();
+  }
+}
+
 function applyAppChrome() {
   const siteName = Store.labels?.siteName || "دار صفقات كتابية للنشر والتوزيع";
   const year = new Date().getFullYear();
 
   const logoSrc = getBrandLogoUrl();
-  if (logoSrc && els.bannerLogoImg) {
+  if (els.bannerLogoImg) {
     els.bannerLogoImg.alt = siteName;
-    els.bannerLogoImg.onload = () => {
-      els.bannerLogoImg.classList.remove("hidden");
-      els.bannerLogoFallback?.classList.add("hidden");
-    };
-    els.bannerLogoImg.onerror = () => {
-      els.bannerLogoImg.classList.add("hidden");
-      els.bannerLogoFallback?.classList.remove("hidden");
-    };
-    if (els.bannerLogoImg.getAttribute("src") !== logoSrc) {
-      els.bannerLogoImg.src = logoSrc;
-    }
-  } else {
-    els.bannerLogoImg?.classList.add("hidden");
-    els.bannerLogoFallback?.classList.remove("hidden");
+    bindImageWithFallback(els.bannerLogoImg, els.bannerLogoFallback, logoSrc);
   }
 
   const avatarSrc = getUserAvatarUrl();
-  if (avatarSrc && els.headerAvatar) {
-    els.headerAvatar.onload = () => {
-      els.headerAvatar.classList.remove("hidden");
-      els.headerUserIcon?.classList.add("hidden");
-    };
-    els.headerAvatar.onerror = () => {
-      els.headerAvatar.classList.add("hidden");
-      els.headerUserIcon?.classList.remove("hidden");
-    };
-    if (els.headerAvatar.getAttribute("src") !== avatarSrc) {
-      els.headerAvatar.src = avatarSrc;
-    }
-  } else {
-    els.headerAvatar?.classList.add("hidden");
-    els.headerUserIcon?.classList.remove("hidden");
+  if (els.headerAvatar) {
+    bindImageWithFallback(els.headerAvatar, els.headerUserIcon, avatarSrc);
   }
 
   const bar = Store.settings?.announcementBar;
@@ -861,6 +949,7 @@ export function getAppContext() {
     escapeHtml,
     refreshIcons,
     showToast,
+    confirmAction,
     openSheet,
     closeSheet,
     promptLogin,
@@ -1014,6 +1103,15 @@ function renderBaselineSettings(container) {
   container.querySelector("#btn-signin-account")?.addEventListener("click", () => promptLogin());
   container.querySelector("#btn-open-author-portal")?.addEventListener("click", () => navigate("my-works"));
   container.querySelector("#btn-signout-account")?.addEventListener("click", async () => {
+    const ok = await confirmAction({
+      title: "تسجيل الخروج",
+      message: "هل أنت متأكد من رغبتك في تسجيل الخروج من حسابك على هذا الجهاز؟",
+      confirmLabel: "تسجيل الخروج",
+      cancelLabel: "تراجع",
+      danger: true,
+      icon: "log-out"
+    });
+    if (!ok) return;
     await logoutUser();
     showToast("تم تسجيل الخروج بنجاح.", "success");
     navigate("discover", { replace: true });
