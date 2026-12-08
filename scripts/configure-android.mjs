@@ -735,9 +735,19 @@ function patchAndroidManifest() {
 }
 
 /* ============================================================================
- * 6. ضبط build.gradle بالمكتبات الموحّدة عبر Firebase BoM وإعداد التوقيع الدائم
+ * 6. ضبط variables.gradle وbuild.gradle (minSdk 23 + Firebase BoM + التوقيع)
  * ========================================================================== */
 function patchGradleFiles() {
+  const varsGradlePath = path.join(ANDROID_DIR, "variables.gradle");
+  if (fs.existsSync(varsGradlePath)) {
+    let varsGradle = fs.readFileSync(varsGradlePath, "utf8");
+    varsGradle = varsGradle.replace(/minSdkVersion\s*=\s*(\d+)/, (_, v) => {
+      const num = Number(v);
+      return `minSdkVersion = ${Number.isFinite(num) && num >= 23 ? num : 23}`;
+    });
+    fs.writeFileSync(varsGradlePath, varsGradle, "utf8");
+  }
+
   const rootGradlePath = path.join(ANDROID_DIR, "build.gradle");
   if (fs.existsSync(rootGradlePath)) {
     let rootGradle = fs.readFileSync(rootGradlePath, "utf8");
@@ -803,7 +813,7 @@ function patchGradleFiles() {
   }
 
   fs.writeFileSync(appGradlePath, gradle, "utf8");
-  console.log("[SAAD Android] Patched build.gradle with unified Firebase BoM and release signing.");
+  console.log("[SAAD Android] Patched variables.gradle (minSdk 23) & build.gradle.");
 }
 
 function main() {
