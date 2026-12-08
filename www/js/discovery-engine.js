@@ -17,6 +17,7 @@ import {
   isKidsModeActive,
   canReadBookFull,
   getBookCoverUrl,
+  getBookBackCoverUrl,
   getAuthorAvatarUrl,
   getAuthorBannerUrl,
   getVisibleBooks,
@@ -32,7 +33,8 @@ import {
   submitBookReview,
   fetchBookReviewsAndComments,
   addBookComment,
-  submitSupportTicket
+  submitSupportTicket,
+  refreshBookFromCloud
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 
@@ -73,7 +75,6 @@ function buildUserAffinityProfile(books) {
 
   const bookById = new Map(books.map((b) => [b.id, b]));
 
-  // وزن قوي للكتب التي يقرأها المستخدم أو أنهاها
   Object.entries(Store.readingProgress || {}).forEach(([bookId, prog]) => {
     const book = bookById.get(bookId);
     if (!book) return;
@@ -84,7 +85,6 @@ function buildUserAffinityProfile(books) {
     (book.tags || []).forEach((t) => bump(tagWeights, t, w * 0.7));
   });
 
-  // وزن للمفضلة والقراءة لاحقاً
   Store.favorites.forEach((bookId) => {
     const book = bookById.get(bookId);
     if (!book) return;
@@ -100,7 +100,6 @@ function buildUserAffinityProfile(books) {
     (book.tags || []).forEach((t) => bump(tagWeights, t, 2));
   });
 
-  // وزن للمؤلفين الذين يتابعهم المستخدم
   Store.followedAuthors.forEach((aid) => {
     const author = Store.authors.find((a) => a.id === aid);
     if (author) bump(authorWeights, author.name, 7);
@@ -121,16 +120,13 @@ function scoreBookForUser(book, affinity) {
     score += (affinity.tagWeights.get(normalizeArabic(t)) || 0) * 2;
   });
 
-  // تعزيز الجودة والتفاعل الفعلي
   score += Number(book.ratingAvg || 0) * 2.2;
   score += Math.min(8, Math.log10(1 + Number(book.readsCount || 0) + Number(book.favoritesCount || 0) * 2) * 3);
 
-  // تعزيز طفيف للإصدارات الحديثة
   const daysSince = book.createdMs ? Math.max(0, (Date.now() - book.createdMs) / 86400000) : 365;
   if (daysSince <= 30) score += 4;
   else if (daysSince <= 90) score += 2;
 
-  // خفض أولوية الكتب المكتملة بالفعل في صف الاقتراحات
   const pct = Number(Store.readingProgress?.[book.id]?.percent || 0);
   if (pct >= 95) score -= 12;
 
@@ -168,7 +164,6 @@ function buildPersonalizedRows(books) {
   const hasPersonalSignals =
     affinity.catWeights.size > 0 || affinity.authorWeights.size > 0 || affinity.tagWeights.size > 0;
 
-  // 1) مختارات لك
   const recommended = [...books]
     .sort((a, b) => scoreBookForUser(b, affinity) - scoreBookForUser(a, affinity))
     .slice(0, 10);
@@ -182,7 +177,6 @@ function buildPersonalizedRows(books) {
     });
   }
 
-  // 2) لأنك قرأت / أعجبك كتاب معيّن
   const activeIds = getReadOrActiveBookIds();
   const anchorId = activeIds[0] || Store.favorites[0] || "";
   const anchorBook = anchorId ? books.find((b) => b.id === anchorId) : null;
@@ -198,7 +192,6 @@ function buildPersonalizedRows(books) {
     }
   }
 
-  // 3) الأكثر تفاعلاً وتقييماً
   const mostEngaged = [...books]
     .sort((a, b) => {
       const scoreA =
@@ -224,7 +217,6 @@ function buildPersonalizedRows(books) {
     });
   }
 
-  // 4) إصدارات حديثة
   const newest = [...books].sort((a, b) => b.createdMs - a.createdMs).slice(0, 10);
   if (newest.length > 1) {
     rows.push({
@@ -418,7 +410,7 @@ function openSmartBookPickerSheet(books, ctx) {
 
   const categories = getDerivedCategories(books);
   let chosenCat = "all";
-  let chosenLen = "any"; // any | short | medium | long
+  let chosenLen = "any";
   let currentPick = null;
 
   const slot = ctx.openSheet({
@@ -494,7 +486,6 @@ function openSmartBookPickerSheet(books, ctx) {
       pool = pool.filter((b) => b.id !== currentPick.id);
     }
 
-    // ترجيح ذكي للكتب غير المكتملة والأعلى تقييماً
     const unreadPool = pool.filter((b) => Number(Store.readingProgress?.[b.id]?.percent || 0) < 90);
     const finalPool = unreadPool.length > 0 ? unreadPool : pool;
     currentPick = finalPool[Math.floor(Math.random() * finalPool.length)];
@@ -771,7 +762,6 @@ function renderResumeHeroHtml(books, ctx) {
     `;
   }
 
-  // إن لم يكن هناك كتاب قيد القراءة، نعرض آخر حلقة بودكاست قيد الاستماع (في الوضع العادي)
   if (!isKidsModeActive()) {
     const podProg = Object.values(Store.podcastProgress || {})
       .filter((p) => Number(p.currentTime || 0) > 10 && !p.completed)
@@ -937,7 +927,6 @@ export async function renderDiscover(container, ctx, params) {
 
   container.innerHTML = `
     <div class="page-stack">
-      <!-- التحية الترحيبية الدافئة وزر اختر لي كتاباً -->
       <section class="greeting-strip">
         <div style="min-width:0;">
           <h1 class="greeting-title">${ctx.escapeHtml(ctx.formatGreeting())}</h1>
@@ -966,10 +955,8 @@ export async function renderDiscover(container, ctx, params) {
         </div>
       </section>
 
-      <!-- بطاقة أكمل من حيث توقفت -->
       ${renderResumeHeroHtml(books, ctx)}
 
-      <!-- تصنيفات الكتب -->
       <section style="display:flex;flex-direction:column;gap:10px;">
         <div class="chips-scroll" role="tablist" aria-label="التصنيفات">
           <button type="button" class="filter-chip ${discoverState.category === "all" ? "active" : ""}" data-cat="all">
@@ -987,7 +974,6 @@ export async function renderDiscover(container, ctx, params) {
             .join("")}
         </div>
 
-        <!-- فلاتر ذكية بالأيقونات -->
         <div class="chips-scroll" aria-label="فلاتر سريعة">
           ${quickFilters
             .map(
@@ -1006,7 +992,6 @@ export async function renderDiscover(container, ctx, params) {
         !Store.coreLoaded && books.length === 0
           ? ctx.renderSkeletonGrid(4)
           : `
-        <!-- صفوف الاستكشاف الذكية عند التصفح غير المقيّد -->
         ${smartRows
           .map(
             (row) => `
@@ -1029,7 +1014,6 @@ export async function renderDiscover(container, ctx, params) {
           )
           .join("")}
 
-        <!-- الكتالوج الكامل مع شريط تبديل أسلوب العرض (شبكة / قائمة / رفوف) -->
         <section id="discover-catalog-section">
           <div class="toolbar-row" style="margin-bottom:14px;">
             <div class="section-title-group">
@@ -1080,7 +1064,6 @@ export async function renderDiscover(container, ctx, params) {
           }
         </section>
 
-        <!-- كتّاب الدار ونبض المقتطفات -->
         ${!isFiltered ? renderAuthorsPulseHtml(ctx) : ""}
       `
       }
@@ -1090,7 +1073,6 @@ export async function renderDiscover(container, ctx, params) {
   ctx.refreshIcons(container);
   bindCardDelegates(container, books, ctx);
 
-  // أحداث الشاشة الرئيسية
   container.querySelector("#btn-smart-picker")?.addEventListener("click", () => {
     openSmartBookPickerSheet(books, ctx);
   });
@@ -1160,7 +1142,7 @@ export async function renderDiscover(container, ctx, params) {
 
 /* ============================================================================
  * 5. صفحة الكتاب المستقلة (#book/:id)
- *    غلاف 3D قابل للتدوير 360°، تحميل أوفلاين، الرفوف، التقييم الموحّد، والتعليقات
+ *    غلاف 3D قابل للتدوير 360° (مع الغلاف الخلفي الحقيقي)، تحميل بتأكيد، التقييمات والتعليقات
  * ========================================================================== */
 
 function attach3DBookInteraction(stageEl) {
@@ -1179,6 +1161,7 @@ function attach3DBookInteraction(stageEl) {
   applyTransform();
 
   stageEl.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
     dragging = true;
     startX = e.clientX;
     startY = e.clientY;
@@ -1398,13 +1381,13 @@ export async function renderBookDetail(container, ctx, bookId) {
     return;
   }
 
-  // تسجيل مشاهدة حقيقية واحدة في الجلسة
   if (!viewedBooksSession.has(book.id)) {
     viewedBooksSession.add(book.id);
     incrementBookCounter(book.id, "viewsCount").catch(() => {});
   }
 
   const cover = getBookCoverUrl(book);
+  const backCover = getBookBackCoverUrl(book);
   const fullAccess = canReadBookFull(book);
   const isFav = Store.favorites.includes(book.id);
   const isLater = Store.readLater.includes(book.id);
@@ -1432,7 +1415,6 @@ export async function renderBookDetail(container, ctx, bookId) {
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب للمشاركة.", "success");
   };
 
-  // تحديث الكبسولة السفلية السياقية لصفحة الكتاب
   const syncContextualDock = (favActive) => {
     ctx.setContextualDock([
       { id: "back", icon: "arrow-right", label: "رجوع", onClick: () => ctx.goBack("discover") },
@@ -1463,7 +1445,6 @@ export async function renderBookDetail(container, ctx, bookId) {
 
   container.innerHTML = `
     <div class="page-stack">
-      <!-- مسرح الغلاف ثلاثي الأبعاد التفاعلي 360° -->
       <section class="book-3d-stage" id="book-3d-stage">
         <div class="book-3d-controls">
           <button type="button" class="icon-btn" id="btn-flip-3d" aria-label="قلب الغلاف">
@@ -1482,12 +1463,18 @@ export async function renderBookDetail(container, ctx, bookId) {
                 : `<div class="quick-peek-fallback" style="height:100%;">${ctx.escapeHtml(book.title)}</div>`
             }
           </div>
-          <div class="book-3d-face book-3d-back">
-            <div style="font-weight:800;font-size:0.86rem;">${ctx.escapeHtml(book.title)}</div>
-            <p style="overflow:hidden;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;">
-              ${ctx.escapeHtml(book.description || "إصدار من دار صفقات كتابية للنشر والتوزيع.")}
-            </p>
-            <div style="font-size:0.72rem;opacity:0.8;">${ctx.escapeHtml(book.authorName)}</div>
+          <div class="book-3d-face book-3d-back" style="${backCover ? "padding:0;" : ""}">
+            ${
+              backCover
+                ? `<img src="${ctx.escapeHtml(backCover)}" alt="الغلاف الخلفي" style="width:100%;height:100%;object-fit:cover;" />`
+                : `
+              <div style="font-weight:800;font-size:0.86rem;">${ctx.escapeHtml(book.title)}</div>
+              <p style="overflow:hidden;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;">
+                ${ctx.escapeHtml(book.description || "إصدار من دار صفقات كتابية للنشر والتوزيع.")}
+              </p>
+              <div style="font-size:0.72rem;opacity:0.8;">${ctx.escapeHtml(book.authorName)}</div>
+            `
+            }
           </div>
           <div class="book-3d-spine"><span>${ctx.escapeHtml(book.title)}</span></div>
           <div class="book-3d-pages"></div>
@@ -1499,7 +1486,6 @@ export async function renderBookDetail(container, ctx, bookId) {
         </span>
       </section>
 
-      <!-- بطاقة بيانات الكتاب والإجراءات الأساسية -->
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <span class="stat-pill">${ctx.escapeHtml(book.category || "إصدار")}</span>
@@ -1525,7 +1511,6 @@ export async function renderBookDetail(container, ctx, bookId) {
           ${progPct > 0 ? `<span class="stat-pill">تقدمك: ${progPct}%</span>` : ""}
         </div>
 
-        <!-- أزرار القراءة والتحميل الأوفلاين -->
         <div style="display:flex;flex-direction:column;gap:10px;">
           <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
             <i data-lucide="book-open"></i>
@@ -1562,7 +1547,6 @@ export async function renderBookDetail(container, ctx, bookId) {
           </div>
         </div>
 
-        <!-- شبكة بطاقات المواصفات -->
         <div class="meta-tiles-grid">
           <div class="meta-tile">
             <small>عدد الصفحات</small>
@@ -1583,7 +1567,6 @@ export async function renderBookDetail(container, ctx, bookId) {
         </div>
       </section>
 
-      <!-- نبذة عن الكتاب -->
       ${
         book.description
           ? `
@@ -1602,7 +1585,6 @@ export async function renderBookDetail(container, ctx, bookId) {
           : ""
       }
 
-      <!-- التقييمات والتعليقات الموحدة -->
       <section class="glass-card" style="padding:18px;" id="book-reviews-section">
         <div class="section-head">
           <div class="section-title-group">
@@ -1627,7 +1609,6 @@ export async function renderBookDetail(container, ctx, bookId) {
         </div>
       </section>
 
-      <!-- أعمال مشابهة -->
       ${
         similarBooks.length > 0
           ? `
@@ -1652,7 +1633,6 @@ export async function renderBookDetail(container, ctx, bookId) {
   attach3DBookInteraction(container.querySelector("#book-3d-stage"));
   bindCardDelegates(container, visibleBooks, ctx);
 
-  // ربط أزرار الصفحة
   container.querySelector("#btn-detail-author")?.addEventListener("click", () => {
     ctx.navigate(`author/${encodeURIComponent(authorRouteId)}`);
   });
@@ -1682,13 +1662,22 @@ export async function renderBookDetail(container, ctx, bookId) {
     openReportBookSheet(book, ctx);
   });
 
-  // تحميل الكتاب أوفلاين أو حذف النسخة المحفوظة
+  // تحميل الكتاب أوفلاين أو حذف النسخة المحفوظة — مع شريحة تأكيد زجاجية في الحالتين
   const offlineBtn = container.querySelector("#btn-detail-offline");
-  const offlineLabel = container.querySelector("#offline-btn-label");
   let currentOfflineRecord = offlineCopy;
 
   offlineBtn?.addEventListener("click", async () => {
     if (currentOfflineRecord) {
+      const okDel = await ctx.confirmAction({
+        title: "حذف النسخة المحفوظة",
+        message: `هل أنت متأكد من حذف النسخة المحفوظة من «${book.title}» (${formatBytes(currentOfflineRecord.sizeBytes)}) من هذا الجهاز؟\nسيبقى تقدمك وإشاراتك محفوظة.`,
+        confirmLabel: "نعم، احذف النسخة",
+        cancelLabel: "إبقاء",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!okDel) return;
+
       await LocalVault.deleteOfflineCloudBook(book.id);
       currentOfflineRecord = null;
       offlineBtn.className = "btn btn-ghost";
@@ -1699,20 +1688,25 @@ export async function renderBookDetail(container, ctx, bookId) {
     }
 
     if (!fullAccess) {
-      ctx.showToast("التنزيل للقراءة بدون إنترنت متاح للكتب المجانية والمشتركين.", "warning");
+      ctx.showToast("الحفظ للقراءة بدون إنترنت متاح للكتب المجانية والمشتركين.", "warning");
       return;
     }
 
-    if (!book.ebookKey) {
-      ctx.showToast("ملف هذا الكتاب غير مرفوع رقمياً بعد.", "warning");
-      return;
-    }
+    const okDownload = await ctx.confirmAction({
+      title: "حفظ للقراءة بدون إنترنت",
+      message: `هل تريد تحميل «${book.title}» وحفظه داخل جهازك لتتمكن من قراءته لاحقاً بدون اتصال بالإنترنت؟`,
+      confirmLabel: "نعم، ابدأ التحميل",
+      cancelLabel: "إلغاء",
+      danger: false,
+      icon: "download"
+    });
+    if (!okDownload) return;
 
     offlineBtn.disabled = true;
     try {
+      const freshBook = (await refreshBookFromCloud(book.id)) || book;
       const result = await BridgeClient.fetchProtectedBookBytes({
-        bookId: book.id,
-        key: book.ebookKey,
+        bookId: freshBook.id,
         preview: false,
         onProgress: (pct, loaded, total) => {
           const sizeTxt = total > 0 ? ` (${formatBytes(total)})` : "";
@@ -1723,11 +1717,11 @@ export async function renderBookDetail(container, ctx, bookId) {
 
       const blob = new Blob([result.buffer], { type: result.contentType || "application/pdf" });
       currentOfflineRecord = await LocalVault.saveOfflineCloudBook({
-        bookId: book.id,
+        bookId: freshBook.id,
         blob,
-        format: book.format || "pdf",
-        title: book.title,
-        authorName: book.authorName,
+        format: freshBook.format || "pdf",
+        title: freshBook.title,
+        authorName: freshBook.authorName,
         coverUrl: cover
       });
 
@@ -1738,13 +1732,13 @@ export async function renderBookDetail(container, ctx, bookId) {
       ctx.showToast("تم حفظ الكتاب في جهازك للقراءة بدون إنترنت.", "success");
     } catch (err) {
       ctx.showToast(err?.message || "تعذر تحميل الكتاب حالياً.", "danger");
-      if (offlineLabel) offlineLabel.textContent = "حفظ للقراءة بدون إنترنت";
+      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+      ctx.refreshIcons(offlineBtn);
     } finally {
       offlineBtn.disabled = false;
     }
   });
 
-  // جلب وعرض التقييمات والتعليقات الحقيقية
   loadAndRenderBookInteractions(book, container, ctx);
 }
 
@@ -1758,7 +1752,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
   const myUid = Store.user?.uid || "";
   const myReview = myUid ? reviews.find((r) => r.userId === myUid) : null;
 
-  // توزيع النجوم من 5 إلى 1
   const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
   reviews.forEach((r) => {
     const s = Math.min(5, Math.max(1, Math.round(Number(r.rating || 0))));
@@ -1785,7 +1778,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
           .join("")}
       </div>
 
-      <!-- نموذج التقييم (تقييم واحد ثابت لكل حساب) -->
       <div class="review-composer">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <strong style="font-size:0.9rem;">${myReview ? "عدّل تقييمك للكتاب" : "قيّم هذا الكتاب"}</strong>
@@ -1923,7 +1915,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
   ctx.refreshIcons(reviewsSlot);
   ctx.refreshIcons(commentsSlot);
 
-  // اختيار النجوم
   reviewsSlot.querySelectorAll("[data-star]").forEach((btn) => {
     btn.addEventListener("click", () => {
       haptic("light");
@@ -1934,7 +1925,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     });
   });
 
-  // حفظ التقييم
   reviewsSlot.querySelector("#btn-save-review")?.addEventListener("click", async (e) => {
     if (!Store.user) {
       ctx.promptLogin("سجّل دخولك لنشر تقييمك للكتاب.");
@@ -1958,7 +1948,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     }
   });
 
-  // الإعجاب بتقييم
   reviewsSlot.querySelectorAll("[data-like-review]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!Store.user) {
@@ -1976,9 +1965,17 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     });
   });
 
-  // حذف تقييم المستخدم نفسه
   reviewsSlot.querySelectorAll("[data-delete-review]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const ok = await ctx.confirmAction({
+        title: "حذف التقييم",
+        message: "هل أنت متأكد من حذف تقييمك ومراجعتك لهذا الكتاب؟",
+        confirmLabel: "حذف التقييم",
+        cancelLabel: "إلغاء",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!ok) return;
       const revId = btn.getAttribute("data-delete-review");
       await deleteOwnReviewTransaction(book.id, revId).catch(() => {});
       ctx.showToast("تم حذف تقييمك.", "default");
@@ -1986,7 +1983,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     });
   });
 
-  // نشر تعليق جديد
   commentsSlot.querySelector("#form-book-comment")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!Store.user) {
@@ -2009,7 +2005,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     }
   });
 
-  // الإعجاب بتعليق
   commentsSlot.querySelectorAll("[data-like-comment]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!Store.user) {
@@ -2027,9 +2022,17 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     });
   });
 
-  // حذف تعليق المستخدم نفسه
   commentsSlot.querySelectorAll("[data-delete-comment]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const ok = await ctx.confirmAction({
+        title: "حذف التعليق",
+        message: "هل أنت متأكد من حذف هذا التعليق نهائياً؟",
+        confirmLabel: "حذف التعليق",
+        cancelLabel: "إلغاء",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!ok) return;
       const cid = btn.getAttribute("data-delete-comment");
       await deleteDoc(doc(db, "comments", cid)).catch(() => {});
       ctx.showToast("تم حذف تعليقك.", "default");
@@ -2040,7 +2043,6 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
 
 /* ============================================================================
  * 6. صفحة الكاتب المستقلة (#author/:id)
- *    الغلاف والصورة المتداخلة، التوثيق، المتابعة، أعماله، ومقتطفاته من author_snippets
  * ========================================================================== */
 
 const SOCIAL_ICON_MAP = {
@@ -2226,7 +2228,6 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
         </div>
       </section>
 
-      <!-- تبويبا أعمال الكاتب ومقتطفاته -->
       <div class="chips-scroll" style="padding:0;">
         <button type="button" class="filter-chip ${discoverState.authorTab === "books" ? "active" : ""}" data-author-tab="books">
           <i data-lucide="book-open"></i>
