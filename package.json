@@ -9,7 +9,6 @@
     "android:sync": "npm run build:native-web && npx cap sync android && npm run android:configure"
   },
   "dependencies": {
-    "@capacitor-community/keep-awake": "^6.0.0",
     "@capacitor-firebase/authentication": "^6.3.1",
     "@capacitor/android": "^6.2.0",
     "@capacitor/app": "^6.0.2",
