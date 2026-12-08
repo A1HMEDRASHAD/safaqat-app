@@ -54,7 +54,10 @@ const DEFAULT_PREFS = {
   podcastVoiceBoost: false,
   podcastTrimSilence: false,
   podcastAutoDeletePlayed: false,
-  podcastBufferMinutes: 4,
+  podcastBufferMinutes: 5,
+  podcastSkipBackSec: 15,
+  podcastSkipFwdSec: 30,
+  podcastNotificationsEnabled: false,
   appBiometricLock: false,
   booksViewMode: "grid",
   tourCompleted: false
@@ -121,6 +124,10 @@ export const Store = {
   podcastSubscriptions: [],
   podcastProgress: {},
   podcastQueue: [],
+  podcastShowSettings: {}, // podcastId -> { skipIntroSec, speed }
+  podcastLastSeen: {}, // podcastId -> latestSeenPubDateMs
+  podcastInbox: [], // أحدث حلقات البرامج المشترك بها (في الذاكرة)
+  podcastUnseenCount: 0,
   stats: {
     readingMinutes: 0,
     listeningMinutes: 0,
@@ -233,7 +240,6 @@ export function resolveMediaAssetUrl(rawUrl, fallbackKey = "") {
   const primary = String(rawUrl || "").trim();
   const key = String(fallbackKey || "").trim();
 
-  // إذا كان لدينا مفتاح R2 صريح لملف عام، نضمن تمريره دائماً عبر الجسر السحابي الحالي
   if (key && !key.startsWith("books/") && !key.startsWith("protected/books/")) {
     if (!primary || primary.includes("workers.dev")) {
       return BridgeClient.resolvePublicUrl(key);
@@ -498,6 +504,8 @@ function saveGuestStateForActiveProfile() {
       podcastSubscriptions: Store.podcastSubscriptions,
       podcastProgress: Store.podcastProgress,
       podcastQueue: Store.podcastQueue,
+      podcastShowSettings: Store.podcastShowSettings,
+      podcastLastSeen: Store.podcastLastSeen,
       stats: Store.stats
     };
     localStorage.setItem(GUEST_STATE_KEY, JSON.stringify(all));
@@ -529,6 +537,10 @@ function loadGuestStateIntoStore() {
   Store.podcastProgress =
     bucket.podcastProgress && typeof bucket.podcastProgress === "object" ? bucket.podcastProgress : {};
   Store.podcastQueue = Array.isArray(bucket.podcastQueue) ? bucket.podcastQueue : [];
+  Store.podcastShowSettings =
+    bucket.podcastShowSettings && typeof bucket.podcastShowSettings === "object" ? bucket.podcastShowSettings : {};
+  Store.podcastLastSeen =
+    bucket.podcastLastSeen && typeof bucket.podcastLastSeen === "object" ? bucket.podcastLastSeen : {};
   Store.stats = {
     readingMinutes: 0,
     listeningMinutes: 0,
@@ -633,10 +645,6 @@ export async function loadInitialCoreData() {
   emitStore("core_loaded");
 }
 
-/**
- * جلب نسخة طازجة لمستند كتاب واحد من Firestore قبل فتحه في القارئ
- * لضمان الحصول على أحدث ebookKey وصيغة ونسبة معاينة بعد أي تعديل من لوحة التحكم
- */
 export async function refreshBookFromCloud(bookId) {
   const id = String(bookId || "").trim();
   if (!id) return null;
@@ -866,6 +874,14 @@ export async function hydrateActiveProfileCloudData() {
   Store.followedAuthors = Array.isArray(pData.followedAuthors) ? pData.followedAuthors : [];
   Store.shelves = Array.isArray(pData.shelves) ? pData.shelves : [];
   Store.podcastQueue = Array.isArray(pData.podcastQueue) ? pData.podcastQueue : [];
+  Store.podcastShowSettings =
+    pData.podcastShowSettings && typeof pData.podcastShowSettings === "object"
+      ? pData.podcastShowSettings
+      : {};
+  Store.podcastLastSeen =
+    pData.podcastLastSeen && typeof pData.podcastLastSeen === "object"
+      ? pData.podcastLastSeen
+      : {};
   Store.stats = {
     readingMinutes: 0,
     listeningMinutes: 0,
@@ -942,7 +958,7 @@ async function persistActiveProfileMeta(patch) {
 }
 
 /* ============================================================================
- * 5. عمليات المستخدم المتزامنة سحابياً (تفضيلات، تقدم، إشارات، رفوف، تقييمات)
+ * 5. عمليات المستخدم المتزامنة سحابياً (تفضيلات، تقدم، إشارات، رفوف، بودكاست)
  * ========================================================================== */
 
 export async function updatePreferences(partial) {
@@ -1189,7 +1205,6 @@ export async function saveCloudReadingProgress(bookId, progressData) {
     return;
   }
 
-  // الملفات المحلية تبقى على جهاز المستخدم فقط ولا تُرفع للسحابة
   if (id.startsWith("local_")) return;
 
   await setDoc(
@@ -1338,10 +1353,105 @@ export async function savePodcastEpisodeProgress(episodeId, progressData) {
   ).catch(() => {});
 }
 
+export async function removePodcastProgressEntry(episodeId) {
+  const id = String(episodeId || "").trim();
+  if (!id) return;
+  delete Store.podcastProgress[id];
+  emitStore("podcast_progress_updated");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return;
+  }
+  await deleteDoc(doc(db, "users", Store.user.uid, "podcast_progress", profileScopedKey(id))).catch(() => {});
+}
+
+export function getRecentPodcastHistory({ limitCount = 20, includeCompleted = true } = {}) {
+  return Object.values(Store.podcastProgress || {})
+    .filter((p) => {
+      if (!p || !p.episodeId) return false;
+      if (!includeCompleted && p.completed) return false;
+      return Number(p.currentTime || 0) >= 3 || Boolean(p.completed);
+    })
+    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))
+    .slice(0, limitCount);
+}
+
 export async function savePodcastQueue(queueItems) {
   Store.podcastQueue = Array.isArray(queueItems) ? queueItems : [];
   emitStore("podcast_queue_changed");
   await persistActiveProfileMeta({ podcastQueue: Store.podcastQueue });
+}
+
+export function getPodcastShowSettings(podcastId) {
+  const id = String(podcastId || "").trim();
+  const raw = (id && Store.podcastShowSettings?.[id]) || {};
+  return {
+    skipIntroSec: Math.max(0, Math.min(600, Number(raw.skipIntroSec || 0))),
+    speed: raw.speed ? Math.max(0.8, Math.min(2.5, Number(raw.speed))) : null
+  };
+}
+
+export async function savePodcastShowSettings(podcastId, patch) {
+  const id = String(podcastId || "").trim();
+  if (!id) return;
+  Store.podcastShowSettings = {
+    ...(Store.podcastShowSettings || {}),
+    [id]: {
+      ...(Store.podcastShowSettings?.[id] || {}),
+      ...patch,
+      updatedAtMs: Date.now()
+    }
+  };
+  emitStore("podcast_show_settings_changed");
+  await persistActiveProfileMeta({ podcastShowSettings: Store.podcastShowSettings });
+}
+
+export async function markPodcastSeen(podcastId, latestPubDateMs) {
+  const id = String(podcastId || "").trim();
+  if (!id) return;
+  const ts = Math.max(Number(latestPubDateMs || 0), Date.now());
+  Store.podcastLastSeen = {
+    ...(Store.podcastLastSeen || {}),
+    [id]: ts
+  };
+  recomputeInboxUnseenCount();
+  emitStore("podcast_inbox_updated");
+  await persistActiveProfileMeta({ podcastLastSeen: Store.podcastLastSeen });
+}
+
+export async function markAllPodcastsSeen() {
+  const now = Date.now();
+  const next = { ...(Store.podcastLastSeen || {}) };
+  for (const sub of Store.podcastSubscriptions) {
+    next[String(sub.id)] = now;
+  }
+  for (const ep of Store.podcastInbox || []) {
+    if (ep.podcastId) {
+      next[String(ep.podcastId)] = Math.max(Number(next[String(ep.podcastId)] || 0), Number(ep.pubDateMs || 0), now);
+    }
+  }
+  Store.podcastLastSeen = next;
+  recomputeInboxUnseenCount();
+  emitStore("podcast_inbox_updated");
+  await persistActiveProfileMeta({ podcastLastSeen: Store.podcastLastSeen });
+}
+
+function recomputeInboxUnseenCount() {
+  let unseen = 0;
+  for (const ep of Store.podcastInbox || []) {
+    const seenAt = Number(Store.podcastLastSeen?.[String(ep.podcastId)] || 0);
+    const isUnseen = ep.pubDateMs > seenAt;
+    ep.isNew = isUnseen;
+    if (isUnseen) unseen += 1;
+  }
+  Store.podcastUnseenCount = unseen;
+}
+
+export function setPodcastInbox(items) {
+  Store.podcastInbox = Array.isArray(items) ? items : [];
+  recomputeInboxUnseenCount();
+  emitStore("podcast_inbox_updated");
 }
 
 export async function incrementBookCounter(bookId, fieldName) {
@@ -1479,11 +1589,12 @@ export async function submitSupportTicket({ category = "general", subject, messa
 }
 
 /* ============================================================================
- * 7. خزنة الجهاز المعزولة لكل ملف شخصي (IndexedDB — LocalVault)
+ * 7. خزنة الجهاز المعزولة لكل ملف شخصي (IndexedDB v2 — LocalVault)
+ *    تشمل: الكتب المحلية + الكتب أوفلاين + حلقات أوفلاين + مخزن الكراتين القابل للاستئناف + كاش RSS الدائم
  * ========================================================================== */
 
 const VAULT_DB_NAME = "saad_vault_v3";
-const VAULT_DB_VERSION = 1;
+const VAULT_DB_VERSION = 2;
 
 function openVaultDb() {
   return new Promise((resolve, reject) => {
@@ -1502,6 +1613,21 @@ function openVaultDb() {
         const s = idb.createObjectStore("offline_episodes", { keyPath: "key" });
         s.createIndex("by_profile", "profileId", { unique: false });
       }
+      // مخزن بيانات التحميل المجزّأ («الطبلية»)
+      if (!idb.objectStoreNames.contains("episode_downloads")) {
+        const s = idb.createObjectStore("episode_downloads", { keyPath: "key" });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+      // مخزن القطع المحفوظة فوراً («الكراتين»)
+      if (!idb.objectStoreNames.contains("episode_chunks")) {
+        const s = idb.createObjectStore("episode_chunks", { keyPath: "chunkKey" });
+        s.createIndex("by_download", "downloadKey", { unique: false });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+      // كاش دائم لخلاصات وحلقات البودكاست (Cache-First)
+      if (!idb.objectStoreNames.contains("podcast_feed_cache")) {
+        idb.createObjectStore("podcast_feed_cache", { keyPath: "feedUrl" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -1512,6 +1638,14 @@ function txRequest(req) {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+  });
+}
+
+function txComplete(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
   });
 }
 
@@ -1662,19 +1796,157 @@ export const LocalVault = {
     emitStore("offline_episodes_changed");
   },
 
+  /* ==========================================================================
+   * مخزن التحميل المجزّأ القابل للاستئناف («الطبلية والكراتين»)
+   * ======================================================================== */
+
+  async saveDownloadMeta(meta) {
+    const profileId = meta.profileId || Store.activeProfileId;
+    const key = `${profileId}__${meta.episodeId}`;
+    const record = {
+      ...meta,
+      key,
+      profileId,
+      updatedAtMs: Date.now()
+    };
+    const idb = await openVaultDb();
+    const tx = idb.transaction("episode_downloads", "readwrite");
+    await txRequest(tx.objectStore("episode_downloads").put(record));
+    idb.close();
+    return record;
+  },
+
+  async getDownloadMeta(episodeId, profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("episode_downloads", "readonly");
+    const item = await txRequest(tx.objectStore("episode_downloads").get(`${profileId}__${episodeId}`));
+    idb.close();
+    return item || null;
+  },
+
+  async listDownloadMetas(profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("episode_downloads", "readonly");
+    const items = await txRequest(tx.objectStore("episode_downloads").index("by_profile").getAll(profileId));
+    idb.close();
+    return (items || []).sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
+  },
+
+  async saveDownloadChunk({ episodeId, index, startByte, endByte, blob, profileId = Store.activeProfileId }) {
+    const downloadKey = `${profileId}__${episodeId}`;
+    const chunkKey = `${downloadKey}::${index}`;
+    const record = {
+      chunkKey,
+      downloadKey,
+      profileId,
+      episodeId,
+      index: Number(index),
+      startByte: Number(startByte || 0),
+      endByte: Number(endByte || 0),
+      sizeBytes: blob?.size || 0,
+      blob
+    };
+    const idb = await openVaultDb();
+    const tx = idb.transaction("episode_chunks", "readwrite");
+    await txRequest(tx.objectStore("episode_chunks").put(record));
+    idb.close();
+    return record;
+  },
+
+  async getDownloadChunks(episodeId, profileId = Store.activeProfileId) {
+    const downloadKey = `${profileId}__${episodeId}`;
+    const idb = await openVaultDb();
+    const tx = idb.transaction("episode_chunks", "readonly");
+    const chunks = await txRequest(tx.objectStore("episode_chunks").index("by_download").getAll(downloadKey));
+    idb.close();
+    return (chunks || []).sort((a, b) => Number(a.index) - Number(b.index));
+  },
+
+  async deleteDownloadTask(episodeId, profileId = Store.activeProfileId) {
+    const downloadKey = `${profileId}__${episodeId}`;
+    const idb = await openVaultDb();
+    const tx = idb.transaction(["episode_downloads", "episode_chunks"], "readwrite");
+    tx.objectStore("episode_downloads").delete(downloadKey);
+    const chunkStore = tx.objectStore("episode_chunks");
+    const chunkKeys = await txRequest(chunkStore.index("by_download").getAllKeys(downloadKey));
+    for (const ck of chunkKeys || []) {
+      chunkStore.delete(ck);
+    }
+    await txComplete(tx);
+    idb.close();
+    emitStore("episode_downloads_changed");
+  },
+
+  async assembleDownloadToOffline(episodeId, profileId = Store.activeProfileId) {
+    const meta = await this.getDownloadMeta(episodeId, profileId);
+    if (!meta) throw new Error("بيانات التحميل غير موجودة.");
+    const chunks = await this.getDownloadChunks(episodeId, profileId);
+    if (chunks.length === 0) throw new Error("لا توجد أجزاء محفوظة لتجميع الحلقة.");
+
+    const mergedBlob = new Blob(
+      chunks.map((c) => c.blob),
+      { type: meta.contentType || "audio/mpeg" }
+    );
+
+    const saved = await this.saveOfflineEpisode({
+      episodeId: meta.episodeId,
+      podcastId: meta.podcastId || "",
+      title: meta.title || "حلقة بودكاست",
+      podcastTitle: meta.podcastTitle || "",
+      artwork: meta.artwork || "",
+      durationSec: meta.durationSec || 0,
+      blob: mergedBlob
+    });
+
+    await this.deleteDownloadTask(episodeId, profileId).catch(() => {});
+    return saved;
+  },
+
+  /* ==========================================================================
+   * الكاش الدائم لخلاصات وحلقات البودكاست (Cache-First)
+   * ======================================================================== */
+
+  async saveFeedCache(feedUrl, { show, episodes, fetchedAtMs = Date.now() }) {
+    if (!feedUrl) return;
+    const idb = await openVaultDb();
+    const tx = idb.transaction("podcast_feed_cache", "readwrite");
+    await txRequest(
+      tx.objectStore("podcast_feed_cache").put({
+        feedUrl,
+        podcastId: show?.id || "",
+        show,
+        episodes: Array.isArray(episodes) ? episodes : [],
+        fetchedAtMs
+      })
+    );
+    idb.close();
+  },
+
+  async getFeedCache(feedUrl) {
+    if (!feedUrl) return null;
+    const idb = await openVaultDb();
+    const tx = idb.transaction("podcast_feed_cache", "readonly");
+    const item = await txRequest(tx.objectStore("podcast_feed_cache").get(feedUrl));
+    idb.close();
+    return item || null;
+  },
+
   async getStorageUsage(profileId = Store.activeProfileId) {
-    const [locals, clouds, eps] = await Promise.all([
+    const [locals, clouds, eps, partialMetas] = await Promise.all([
       this.listLocalBooks(profileId),
       this.listOfflineCloudBooks(profileId),
-      this.listOfflineEpisodes(profileId)
+      this.listOfflineEpisodes(profileId),
+      this.listDownloadMetas(profileId)
     ]);
     const localBytes = locals.reduce((sum, x) => sum + Number(x.sizeBytes || x.fileBlob?.size || 0), 0);
     const cloudBytes = clouds.reduce((sum, x) => sum + Number(x.sizeBytes || 0), 0);
-    const episodeBytes = eps.reduce((sum, x) => sum + Number(x.sizeBytes || 0), 0);
+    const partialBytes = partialMetas.reduce((sum, x) => sum + Number(x.downloadedBytes || 0), 0);
+    const episodeBytes = eps.reduce((sum, x) => sum + Number(x.sizeBytes || 0), 0) + partialBytes;
     return {
       localCount: locals.length,
       cloudCount: clouds.length,
       episodeCount: eps.length,
+      partialDownloadsCount: partialMetas.length,
       localBytes,
       cloudBytes,
       episodeBytes,
@@ -1684,7 +1956,13 @@ export const LocalVault = {
 
   async clearProfileData(profileId) {
     const idb = await openVaultDb();
-    const stores = ["local_books", "offline_cloud_books", "offline_episodes"];
+    const stores = [
+      "local_books",
+      "offline_cloud_books",
+      "offline_episodes",
+      "episode_downloads",
+      "episode_chunks"
+    ];
     const tx = idb.transaction(stores, "readwrite");
 
     for (const storeName of stores) {
@@ -1694,6 +1972,7 @@ export const LocalVault = {
         store.delete(k);
       }
     }
+    await txComplete(tx);
     idb.close();
   }
 };
