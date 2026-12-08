@@ -94,6 +94,7 @@ async function bundleLocalVendors() {
   const vendorDir = path.join(DIST_DIR, "vendor");
   ensureDir(vendorDir);
 
+  // 2.1 Lucide UMD
   const lucideCandidates = [
     path.join(NODE_MODULES, "lucide", "dist", "umd", "lucide.min.js"),
     path.join(NODE_MODULES, "lucide", "dist", "umd", "lucide.js")
@@ -102,6 +103,7 @@ async function bundleLocalVendors() {
   if (!lucideSrc) throw new Error("lucide UMD bundle not found in node_modules/lucide.");
   fs.copyFileSync(lucideSrc, path.join(vendorDir, "lucide.min.js"));
 
+  // 2.2 PDF.js + Worker + Arabic CMaps + Standard Fonts
   const pdfSrcRoot = path.join(NODE_MODULES, "pdfjs-dist");
   const pdfDestRoot = path.join(vendorDir, "pdfjs");
   ensureDir(path.join(pdfDestRoot, "build"));
@@ -116,8 +118,18 @@ async function bundleLocalVendors() {
   copyDirRecursive(path.join(pdfSrcRoot, "cmaps"), path.join(pdfDestRoot, "cmaps"));
   copyDirRecursive(path.join(pdfSrcRoot, "standard_fonts"), path.join(pdfDestRoot, "standard_fonts"));
 
+  // 2.3 JSZip من نسخته الجاهزة للمتصفح (بدون أي اعتماد على Node stream)
+  const jszipDist = path.join(NODE_MODULES, "jszip", "dist", "jszip.min.js");
+  if (!fs.existsSync(jszipDist)) {
+    throw new Error(`Missing JSZip browser dist file: ${jszipDist}`);
+  }
+
   await esbuild.build({
-    entryPoints: [path.join(NODE_MODULES, "jszip", "lib", "index.js")],
+    stdin: {
+      contents: `import JSZip from "./node_modules/jszip/dist/jszip.min.js"; export default JSZip;`,
+      resolveDir: ROOT_DIR,
+      loader: "js"
+    },
     bundle: true,
     minify: true,
     format: "esm",
@@ -221,6 +233,7 @@ import "./www/js/app.js";
     format: "esm",
     platform: "browser",
     target: ["chrome100", "es2020"],
+    external: ["/vendor/*", "./vendor/*"],
     outfile: path.join(jsOutDir, "app.bundle.js"),
     plugins: [saadRewritePlugin],
     define: {
