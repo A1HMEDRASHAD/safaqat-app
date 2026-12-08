@@ -46,6 +46,10 @@ const DEFAULT_PREFS = {
   readerSlimFooter: true,
   readerAutoHideBars: true,
   readerKeepAwake: true,
+  readerFullBleed: false,
+  readerCropMargins: false,
+  readerShowZoomControls: false,
+  readerZoomScale: 1,
   podcastSpeed: 1,
   podcastVoiceBoost: false,
   podcastTrimSilence: false,
@@ -144,7 +148,7 @@ export function emitStore(reason = "update") {
 }
 
 /* ============================================================================
- * 2. أدوات المعالجة العربية الذكية والتنسيق العام
+ * 2. أدوات المعالجة العربية الذكية وتوحيد روابط الوسائط والكتب
  * ========================================================================== */
 
 export function normalizeArabic(text) {
@@ -225,24 +229,70 @@ export function canReadBookFull(book) {
   return false;
 }
 
+export function resolveMediaAssetUrl(rawUrl, fallbackKey = "") {
+  const primary = String(rawUrl || "").trim();
+  const key = String(fallbackKey || "").trim();
+
+  // إذا كان لدينا مفتاح R2 صريح لملف عام، نضمن تمريره دائماً عبر الجسر السحابي الحالي
+  if (key && !key.startsWith("books/") && !key.startsWith("protected/books/")) {
+    if (!primary || primary.includes("workers.dev")) {
+      return BridgeClient.resolvePublicUrl(key);
+    }
+  }
+
+  if (primary) {
+    return BridgeClient.resolvePublicUrl(primary);
+  }
+  if (key) {
+    return BridgeClient.resolvePublicUrl(key);
+  }
+  return "";
+}
+
 export function getBookCoverUrl(book) {
-  const raw = book?.coverUrl || book?.cover || book?.image || "";
-  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+  if (!book) return "";
+  return resolveMediaAssetUrl(book.coverUrl || book.cover || book.image || "", book.coverKey || "");
+}
+
+export function getBookBackCoverUrl(book) {
+  if (!book) return "";
+  return resolveMediaAssetUrl(book.backCoverUrl || book.backCover || "", book.backCoverKey || "");
 }
 
 export function getAuthorAvatarUrl(author) {
-  const raw = author?.avatarUrl || author?.avatar || author?.photoURL || "";
-  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+  if (!author) return "";
+  return resolveMediaAssetUrl(
+    author.avatarUrl || author.avatar || author.photoURL || "",
+    author.avatarKey || ""
+  );
 }
 
 export function getAuthorBannerUrl(author) {
-  const raw = author?.bannerUrl || author?.banner || "";
-  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+  if (!author) return "";
+  return resolveMediaAssetUrl(author.bannerUrl || author.banner || "", author.bannerKey || "");
 }
 
 export function getBrandLogoUrl() {
-  const raw = Store.branding?.logoUrl || Store.settings?.logoUrl || "";
-  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+  const b = Store.branding || {};
+  const s = Store.settings || {};
+  const nestedBrand = s.branding || {};
+
+  const candidates = [
+    [b.logoUrl, b.logoKey],
+    [b.whiteLogoUrl, b.whiteLogoKey],
+    [b.lightLogoUrl, b.lightLogoKey],
+    [b.headerLogoUrl, b.headerLogoKey],
+    [b.logo, b.logoKey],
+    [s.logoUrl, s.logoKey],
+    [s.logo, s.logoKey],
+    [nestedBrand.logoUrl, nestedBrand.logoKey]
+  ];
+
+  for (const [urlCandidate, keyCandidate] of candidates) {
+    const resolved = resolveMediaAssetUrl(urlCandidate, keyCandidate);
+    if (resolved) return resolved;
+  }
+  return "";
 }
 
 export function getUserDisplayName() {
@@ -259,22 +309,43 @@ export function getUserDisplayName() {
 export function getUserAvatarUrl() {
   const profile = getActiveProfile();
   if (profile && !profile.isDefault && profile.avatar) {
-    return BridgeClient.resolvePublicUrl(profile.avatar);
+    return resolveMediaAssetUrl(profile.avatar);
   }
-  const raw = Store.userDoc?.avatarUrl || Store.userDoc?.photoURL || Store.user?.photoURL || "";
-  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+  return resolveMediaAssetUrl(
+    Store.userDoc?.avatarUrl || Store.userDoc?.photoURL || Store.user?.photoURL || "",
+    Store.userDoc?.avatarKey || ""
+  );
 }
 
 export function getVisibleBooks() {
   const kidsOnly = isKidsModeActive();
   return Store.books.filter((b) => {
     if (b.published === false || b.hidden === true) return false;
-    if (kidsOnly && b.isKidsFriendly !== true) return false;
+    if (kidsOnly && b.isKids !== true && b.isKidsFriendly !== true) return false;
     return true;
   });
 }
 
-function normalizeBookRecord(id, data) {
+function extractBookKeyComplete(d) {
+  const direct = extractBookStorageKey(d);
+  if (direct) return direct;
+
+  const extra = String(d?.ebookUrl || "").trim();
+  if (!extra) return "";
+  if (extra.startsWith("books/") || extra.startsWith("protected/books/")) return extra;
+  if (/^https?:\/\//i.test(extra)) {
+    try {
+      const parsed = new URL(extra);
+      const qKey = decodeURIComponent(parsed.searchParams.get("key") || "").replace(/^\/+/, "");
+      if (qKey.startsWith("books/") || qKey.startsWith("protected/books/")) return qKey;
+      const p = decodeURIComponent(parsed.pathname).replace(/^\/+/, "");
+      if (p.startsWith("books/") || p.startsWith("protected/books/")) return p;
+    } catch (_) {}
+  }
+  return "";
+}
+
+export function normalizeBookRecord(id, data) {
   const d = data || {};
   const ratingCount = Number(d.ratingCount ?? d.ratingsCount ?? 0);
   const ratingAvg = Number(
@@ -282,13 +353,14 @@ function normalizeBookRecord(id, data) {
       d.avgRating ??
       (ratingCount > 0 && d.ratingSum ? Number(d.ratingSum) / ratingCount : 0)
   );
-  const ebookKey = extractBookStorageKey(d);
+  const ebookKey = extractBookKeyComplete(d);
   const createdMs =
     typeof d.createdAt?.toMillis === "function"
       ? d.createdAt.toMillis()
       : typeof d.createdAt === "number"
       ? d.createdAt
       : Date.parse(d.createdAt || 0) || 0;
+  const kidsFlag = d.isKids === true || d.isKidsFriendly === true;
 
   return {
     id,
@@ -301,7 +373,11 @@ function normalizeBookRecord(id, data) {
     branchName: String(d.branchName || "").trim(),
     description: String(d.description || "").trim(),
     coverUrl: d.coverUrl || d.cover || "",
+    coverKey: d.coverKey || "",
+    backCoverUrl: d.backCoverUrl || d.backCover || "",
+    backCoverKey: d.backCoverKey || "",
     ebookKey,
+    ebookUrl: d.ebookUrl || "",
     format: String(
       d.format ||
         (ebookKey.toLowerCase().endsWith(".epub")
@@ -311,7 +387,8 @@ function normalizeBookRecord(id, data) {
           : "pdf")
     ).toLowerCase(),
     isFree: d.isFree === true,
-    isKidsFriendly: d.isKidsFriendly === true,
+    isKids: kidsFlag,
+    isKidsFriendly: kidsFlag,
     pagesCount: Number(d.pagesCount || d.pages || 0),
     publishYear: String(d.publishYear || d.year || "").trim(),
     previewPercent: Number(d.previewPercent ?? 10),
@@ -335,7 +412,9 @@ function normalizeAuthorRecord(id, data) {
     linkedEmail: String(d.linkedEmail || d.email || "").toLowerCase().trim(),
     bio: String(d.bio || "").trim(),
     avatarUrl: d.avatarUrl || d.avatar || "",
+    avatarKey: d.avatarKey || "",
     bannerUrl: d.bannerUrl || d.banner || "",
+    bannerKey: d.bannerKey || "",
     followersCount: Number(d.followersCount || 0),
     verified: d.verified !== false,
     socialLinks: d.socialLinks && typeof d.socialLinks === "object" ? d.socialLinks : {}
@@ -441,10 +520,14 @@ function loadGuestStateIntoStore() {
   Store.readLater = Array.isArray(bucket.readLater) ? bucket.readLater : [];
   Store.followedAuthors = Array.isArray(bucket.followedAuthors) ? bucket.followedAuthors : [];
   Store.shelves = Array.isArray(bucket.shelves) ? bucket.shelves : [];
-  Store.readingProgress = bucket.readingProgress && typeof bucket.readingProgress === "object" ? bucket.readingProgress : {};
-  Store.bookmarksAndHighlights = Array.isArray(bucket.bookmarksAndHighlights) ? bucket.bookmarksAndHighlights : [];
+  Store.readingProgress =
+    bucket.readingProgress && typeof bucket.readingProgress === "object" ? bucket.readingProgress : {};
+  Store.bookmarksAndHighlights = Array.isArray(bucket.bookmarksAndHighlights)
+    ? bucket.bookmarksAndHighlights
+    : [];
   Store.podcastSubscriptions = Array.isArray(bucket.podcastSubscriptions) ? bucket.podcastSubscriptions : [];
-  Store.podcastProgress = bucket.podcastProgress && typeof bucket.podcastProgress === "object" ? bucket.podcastProgress : {};
+  Store.podcastProgress =
+    bucket.podcastProgress && typeof bucket.podcastProgress === "object" ? bucket.podcastProgress : {};
   Store.podcastQueue = Array.isArray(bucket.podcastQueue) ? bucket.podcastQueue : [];
   Store.stats = {
     readingMinutes: 0,
@@ -548,6 +631,27 @@ export async function loadInitialCoreData() {
   Store.coreLoaded = true;
   persistCoreCache();
   emitStore("core_loaded");
+}
+
+/**
+ * جلب نسخة طازجة لمستند كتاب واحد من Firestore قبل فتحه في القارئ
+ * لضمان الحصول على أحدث ebookKey وصيغة ونسبة معاينة بعد أي تعديل من لوحة التحكم
+ */
+export async function refreshBookFromCloud(bookId) {
+  const id = String(bookId || "").trim();
+  if (!id) return null;
+  try {
+    const snap = await getDoc(doc(db, "books", id));
+    if (!snap.exists()) return Store.books.find((b) => b.id === id) || null;
+    const fresh = normalizeBookRecord(id, snap.data());
+    const idx = Store.books.findIndex((b) => b.id === id);
+    if (idx !== -1) Store.books[idx] = fresh;
+    else Store.books.unshift(fresh);
+    persistCoreCache();
+    return fresh;
+  } catch (_) {
+    return Store.books.find((b) => b.id === id) || null;
+  }
 }
 
 export async function fetchOfficialPage(pageId) {
@@ -655,7 +759,6 @@ export async function syncUserSession(firebaseUser) {
     getDocs(collection(db, "users", uid, "profiles")).catch(() => null)
   ]);
 
-  // إنشاء أو تحديث مستند المستخدم دون لمس الحقول المحمية في قواعد الأمان (role, maxDevicesOverride, email)
   if (!userSnap || !userSnap.exists()) {
     const initialUserDoc = {
       displayName: firebaseUser.displayName || email.split("@")[0] || "قارئ ص",
@@ -689,7 +792,6 @@ export async function syncUserSession(firebaseUser) {
     Store.roles.isAdmin ||
     Store.roles.isStaff;
 
-  // تسجيل الجهاز الحالي في users/{uid}/devices
   const deviceId = getDeviceId();
   setDoc(
     doc(db, "users", uid, "devices", deviceId),
@@ -703,7 +805,6 @@ export async function syncUserSession(firebaseUser) {
     { merge: true }
   ).catch(() => {});
 
-  // تحميل الملفات العائلية (profiles)
   if (profilesSnap && !profilesSnap.empty) {
     Store.profiles = profilesSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
@@ -861,7 +962,7 @@ export async function updatePreferences(partial) {
   }
 }
 
-export async function updateUserAccountProfile({ displayName, avatarUrl } = {}) {
+export async function updateUserAccountProfile({ displayName, avatarUrl, avatarKey } = {}) {
   if (!Store.user) throw new Error("يرجى تسجيل الدخول أولاً.");
 
   const updates = { updatedAt: serverTimestamp() };
@@ -873,6 +974,9 @@ export async function updateUserAccountProfile({ displayName, avatarUrl } = {}) 
     updates.avatarUrl = avatarUrl;
     updates.photoURL = avatarUrl;
     Store.user.photoURL = avatarUrl;
+  }
+  if (typeof avatarKey === "string") {
+    updates.avatarKey = avatarKey;
   }
 
   Store.userDoc = { ...(Store.userDoc || {}), ...updates };
@@ -1077,7 +1181,6 @@ export async function saveCloudReadingProgress(bookId, progressData) {
   };
   Store.readingProgress[id] = next;
 
-  // تحديث سلسلة أيام القراءة
   touchDailyStreak();
   emitStore("reading_progress_updated");
 
@@ -1086,7 +1189,7 @@ export async function saveCloudReadingProgress(bookId, progressData) {
     return;
   }
 
-  // الملفات المحلية لا تُرفع للسحابة؛ فقط كتب الدار تُزامَن في reading_progress
+  // الملفات المحلية تبقى على جهاز المستخدم فقط ولا تُرفع للسحابة
   if (id.startsWith("local_")) return;
 
   await setDoc(
@@ -1377,7 +1480,6 @@ export async function submitSupportTicket({ category = "general", subject, messa
 
 /* ============================================================================
  * 7. خزنة الجهاز المعزولة لكل ملف شخصي (IndexedDB — LocalVault)
- *    تحفظ فقط على جهاز المستخدم: الملفات المحلية، الكتب المحمّلة أوفلاين، وحلقات البودكاست
  * ========================================================================== */
 
 const VAULT_DB_NAME = "saad_vault_v3";
