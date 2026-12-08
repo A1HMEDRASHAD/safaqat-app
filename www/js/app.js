@@ -29,7 +29,9 @@ import {
   haptic,
   Biometrics,
   BackButton,
-  ScreenControl
+  ScreenControl,
+  NotificationsBridge,
+  DeepLinksBridge
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js";
 import { ReaderEngine } from "./reader-engine.js";
@@ -94,6 +96,7 @@ let currentRouteFull = "discover";
 let announcementDismissed = false;
 let appUnlocked = false;
 let localSearchIndexCache = [];
+let readerSecurityObserver = null;
 
 export function registerEngine(name, engineObj) {
   if (name && engineObj && typeof engineObj === "object") {
@@ -467,7 +470,7 @@ export function hideDock() {
 }
 
 /* ============================================================================
- * 4. تسجيل الدخول الحقيقي (Google + البريد الإلكتروني) والصفحات الرسمية
+ * 4. تسجيل الدخول الحقيقي (Google الأصلي + البريد الإلكتروني) والصفحات الرسمية
  * ========================================================================== */
 
 export function promptLogin(reason = "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.") {
@@ -533,7 +536,9 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
     });
   });
 
-  bodySlot.querySelector("#btn-auth-google")?.addEventListener("click", async () => {
+  bodySlot.querySelector("#btn-auth-google")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       await loginWithGoogle();
       closeSheet();
@@ -542,6 +547,8 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
       if (err?.code !== "auth/popup-closed-by-user") {
         showToast("تعذر إتمام تسجيل الدخول حالياً، حاول مرة أخرى.", "danger");
       }
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -625,7 +632,110 @@ export async function openOfficialPage(pageId) {
 }
 
 /* ============================================================================
- * 5. تطبيق الهوية البصرية الحية (الشعار الموحّد، البانر، التذييل، حالة الاتصال)
+ * 5. حارس حماية القارئ السحابي الحصري (FLAG_SECURE للكتب السحابية فقط بلا ثغرات)
+ * ========================================================================== */
+
+function isLocalReaderRequest(opts) {
+  if (!opts || typeof opts !== "object") return false;
+  if (opts.isLocal === true || opts.localBook || opts.localBookId) return true;
+  const id = String(opts.bookId || opts.book?.id || "");
+  return id.startsWith("local_");
+}
+
+function initReaderSecurityGuard() {
+  if (!els.readerRoot || readerSecurityObserver) return;
+
+  readerSecurityObserver = new MutationObserver(() => {
+    const hidden = els.readerRoot.classList.contains("hidden");
+    const open = typeof ReaderEngine?.isOpen === "function" ? ReaderEngine.isOpen() : !hidden;
+
+    if (hidden && !open && ScreenControl.isScreenshotProtected()) {
+      // تفريغ محتوى القارئ السحابي بالكامل قبل رفع حماية FLAG_SECURE
+      if (els.readerRoot.innerHTML.trim() !== "") {
+        els.readerRoot.innerHTML = "";
+      }
+      requestAnimationFrame(() => {
+        if (els.readerRoot.classList.contains("hidden") && !ReaderEngine.isOpen()) {
+          ScreenControl.setScreenshotProtection(false).catch(() => {});
+          ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
+        }
+      });
+    }
+  });
+
+  readerSecurityObserver.observe(els.readerRoot, {
+    attributes: true,
+    attributeFilter: ["class"]
+  });
+}
+
+/* ============================================================================
+ * 6. استقبال ملفات PDF/EPUB/TXT من الواتساب ومدير الملفات في الهاتف
+ * ========================================================================== */
+
+async function handleIncomingExternalFile(file) {
+  if (!file) return;
+  const rawName = String(file.name || `document_${Date.now()}.pdf`);
+  const lower = rawName.toLowerCase();
+  const mime = String(file.type || "").toLowerCase();
+
+  let format = "pdf";
+  if (lower.endsWith(".epub") || mime.includes("epub")) format = "epub";
+  else if (lower.endsWith(".txt") || mime.startsWith("text/")) format = "txt";
+  else if (!lower.endsWith(".pdf") && !mime.includes("pdf")) {
+    showToast("الصيغ المدعومة حالياً هي PDF وEPUB وTXT.", "warning");
+    return;
+  }
+
+  const cleanTitle = rawName
+    .replace(/\.(pdf|epub|txt)$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim() || "مستند مستورد";
+
+  try {
+    showToast(`جاري استيراد «${cleanTitle}» إلى مكتبتك المحلية...`, "default", 2400);
+
+    let savedRecord = null;
+    if (typeof Engines.library?.importFileRecord === "function") {
+      savedRecord = await Engines.library.importFileRecord(file);
+    } else {
+      savedRecord = await LocalVault.saveLocalBook({
+        title: cleanTitle,
+        authorName: "ملف مستورد من الجهاز",
+        category: "ملفات محلية",
+        series: "",
+        notes: "",
+        tags: [],
+        format,
+        fileName: rawName,
+        mimeType: file.type || (format === "epub" ? "application/epub+zip" : format === "txt" ? "text/plain" : "application/pdf"),
+        sizeBytes: file.size || 0,
+        fileBlob: file,
+        coverDataUrl: ""
+      });
+    }
+
+    if (!savedRecord?.id) return;
+    haptic("success");
+    navigate(`local-book/${encodeURIComponent(savedRecord.id)}`);
+
+    const ctx = getAppContext();
+    await ctx.openReader({
+      isLocal: true,
+      localBook: savedRecord,
+      localBookId: savedRecord.id,
+      bookId: savedRecord.id,
+      title: savedRecord.title,
+      authorName: savedRecord.authorName,
+      format: savedRecord.format
+    });
+  } catch (err) {
+    showToast(err?.message || "تعذر فتح الملف المستورد حالياً.", "danger");
+  }
+}
+
+/* ============================================================================
+ * 7. تطبيق الهوية البصرية الحية (الشعار الموحّد، البانر، التذييل، حالة الاتصال)
  * ========================================================================== */
 
 function bindImageWithFallback(imgEl, fallbackEl, srcUrl) {
@@ -724,7 +834,7 @@ function updateConnectivityUI() {
 }
 
 /* ============================================================================
- * 6. البحث الذكي الشامل (يتجاوز الهمزات والتشكيل والتاء المربوطة)
+ * 8. البحث الذكي الشامل (يتجاوز الهمزات والتشكيل والتاء المربوطة)
  * ========================================================================== */
 
 async function openSmartSearch() {
@@ -906,7 +1016,7 @@ function renderSmartSearchResults() {
 }
 
 /* ============================================================================
- * 7. نظام التوجيه للصفحات المستقلة وحفظ موضع التمرير
+ * 9. نظام التوجيه للصفحات المستقلة وحفظ موضع التمرير
  * ========================================================================== */
 
 export function parseRoute() {
@@ -966,17 +1076,30 @@ export function getAppContext() {
     els,
     Engines,
     openReader: async (opts) => {
-      if (Engines.reader && typeof Engines.reader.open === "function") {
-        return Engines.reader.open(opts, ctx);
+      if (!Engines.reader || typeof Engines.reader.open !== "function") {
+        showToast("محرك القارئ غير جاهز حالياً.", "default");
+        return;
       }
-      showToast("محرك القارئ غير جاهز حالياً.", "default");
+
+      // تفعيل FLAG_SECURE حصرياً للكتب السحابية قبل تحميل أو عرض أي صفحة
+      const protectCloudBook = !isLocalReaderRequest(opts);
+      await ScreenControl.setScreenshotProtection(protectCloudBook).catch(() => {});
+
+      try {
+        return await Engines.reader.open(opts, ctx);
+      } catch (err) {
+        if (!ReaderEngine.isOpen()) {
+          await ScreenControl.setScreenshotProtection(false).catch(() => {});
+        }
+        throw err;
+      }
     }
   };
   return ctx;
 }
 
 /* ============================================================================
- * 8. الموجّه المركزي لجميع صفحات المنصة
+ * 10. الموجّه المركزي لجميع صفحات المنصة
  * ========================================================================== */
 
 async function renderCurrentRoute({ restoreScroll = true } = {}) {
@@ -1050,7 +1173,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
 }
 
 /* ============================================================================
- * 9. بوابة قفل البصمة الحقيقية للنظام ووضع الصيانة
+ * 11. بوابة قفل البصمة الحقيقية للنظام ووضع الصيانة
  * ========================================================================== */
 
 async function enforceBiometricLockIfNeeded() {
@@ -1067,7 +1190,7 @@ async function enforceBiometricLockIfNeeded() {
   const attemptUnlock = async () => {
     try {
       els.btnBioUnlock.disabled = true;
-      await Biometrics.authenticate("app", "افتح منصة ص ببصمة جهازك");
+      await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
       appUnlocked = true;
       els.bioScreen.classList.add("hidden");
       showToast("تم فتح المنصة بنجاح.", "success", 1800);
@@ -1099,7 +1222,7 @@ function checkMaintenanceMode() {
 }
 
 /* ============================================================================
- * 10. ربط الأحداث الثابتة والإقلاع اللحظي (Cache-First Bootstrap)
+ * 12. ربط الأحداث الثابتة والإقلاع اللحظي (Local-First Bootstrap)
  * ========================================================================== */
 
 function bindGlobalEvents() {
@@ -1158,7 +1281,9 @@ function bindGlobalEvents() {
     }
   });
 
-  BackButton.initNativeListener(() => goBack("discover"));
+  BackButton.initNativeListener(() => goBack("discover"), {
+    onExitPrompt: (msg) => showToast(msg, "default", 2000)
+  });
 
   subscribeStore((_, reason) => {
     if (
@@ -1179,13 +1304,32 @@ function bindGlobalEvents() {
 async function bootstrap() {
   hydrateFromCache();
   bindGlobalEvents();
+  initReaderSecurityGuard();
   applyAppChrome();
   refreshIcons(document.body);
+
+  // الوضع الافتراضي خارج القارئ السحابي: التصوير متاح للتسويق والكتب المحلية
+  ScreenControl.setScreenshotProtection(false).catch(() => {});
+  ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
 
   Engines.podcast?.player?.bindContext?.(getAppContext());
 
   await enforceBiometricLockIfNeeded();
-  renderCurrentRoute({ restoreScroll: false });
+  await renderCurrentRoute({ restoreScroll: false });
+
+  // إخفاء شاشة الإقلاع القرمزية فوراً بعد جاهزية الإطار الأول
+  ScreenControl.hideSplash().catch(() => {});
+
+  // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
+  DeepLinksBridge.init({
+    onRoute: (targetRoute) => navigate(targetRoute),
+    onIncomingFile: (fileObj) => handleIncomingExternalFile(fileObj)
+  }).catch(() => {});
+
+  NotificationsBridge.init({
+    topic: "new_books",
+    onNavigateRoute: (targetRoute) => navigate(targetRoute)
+  }).catch(() => {});
 
   consumePendingRedirectAuth().catch(() => {});
 
@@ -1205,8 +1349,6 @@ async function bootstrap() {
       renderCurrentRoute({ restoreScroll: true });
     }
   });
-
-  ScreenControl.setScreenshotProtection(true).catch(() => {});
 }
 
 bootstrap();
