@@ -27,8 +27,7 @@ import {
   getUserDisplayName,
   getUserAvatarUrl,
   getVisibleBooks,
-  LocalVault,
-  toggleFavoriteBook
+  LocalVault
 } from "./core-sync.js";
 import {
   haptic,
@@ -37,6 +36,7 @@ import {
   ScreenControl
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js";
+import { ReaderEngine } from "./reader-engine.js";
 
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
@@ -81,7 +81,7 @@ const els = {
 
 const Engines = {
   discovery: DiscoveryEngine,
-  reader: null,
+  reader: ReaderEngine,
   podcast: null,
   library: null,
   author: null,
@@ -193,7 +193,9 @@ export function closeSheet() {
   if (!els.sheetRoot || els.sheetRoot.classList.contains("hidden")) return;
   els.sheetRoot.classList.add("hidden");
   els.sheetRoot.innerHTML = "";
-  document.body.classList.remove("no-scroll");
+  if (!ReaderEngine.isOpen()) {
+    document.body.classList.remove("no-scroll");
+  }
   BackButton.remove("active_sheet");
 }
 
@@ -654,7 +656,9 @@ async function openSmartSearch() {
 function closeSmartSearch() {
   if (els.searchOverlay.classList.contains("hidden")) return;
   els.searchOverlay.classList.add("hidden");
-  document.body.classList.remove("no-scroll");
+  if (!ReaderEngine.isOpen()) {
+    document.body.classList.remove("no-scroll");
+  }
   BackButton.remove("smart_search");
 }
 
@@ -851,7 +855,7 @@ export function goBack(fallbackRoute = "discover") {
 }
 
 export function getAppContext() {
-  return {
+  const ctx = {
     navigate,
     goBack,
     escapeHtml,
@@ -871,11 +875,12 @@ export function getAppContext() {
     Engines,
     openReader: async (opts) => {
       if (Engines.reader && typeof Engines.reader.open === "function") {
-        return Engines.reader.open(opts);
+        return Engines.reader.open(opts, ctx);
       }
-      showToast("محرك القارئ الاحترافي سيتفعل في المرحلة 3 مباشرة.", "default");
+      showToast("محرك القارئ غير جاهز حالياً.", "default");
     }
   };
+  return ctx;
 }
 
 /* ============================================================================
@@ -1145,11 +1150,13 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
     return;
   }
 
-  if (restoreScroll && scrollPositions.has(full)) {
-    const savedY = scrollPositions.get(full) || 0;
-    requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: "instant" }));
-  } else {
-    window.scrollTo({ top: 0, behavior: "instant" });
+  if (!ReaderEngine.isOpen()) {
+    if (restoreScroll && scrollPositions.has(full)) {
+      const savedY = scrollPositions.get(full) || 0;
+      requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: "instant" }));
+    } else {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
   }
 }
 
