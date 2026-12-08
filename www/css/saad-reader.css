@@ -1,0 +1,1050 @@
+/* ============================================================================
+ * منصة «ص» — تنسيقات محرك القارئ الاحترافي الموحّد (سحابي + محلي)
+ * نظام الطبقتين النظيف — 4 أنماط ورقية — حماية مطلقة لاتصال الخط العربي
+ * ========================================================================== */
+
+.reader-root {
+  --reader-bg: #FAF6EE;
+  --reader-fg: #261E19;
+  --reader-muted: #786A61;
+  --reader-bar: rgba(250, 246, 238, 0.94);
+  --reader-panel: rgba(255, 253, 249, 0.96);
+  --reader-border: rgba(38, 30, 25, 0.09);
+  --reader-surface: rgba(38, 30, 25, 0.05);
+  --reader-accent: #C62828;
+  --reader-accent-soft: rgba(198, 40, 40, 0.12);
+
+  --reader-font: "IBM Plex Sans Arabic", "Tajawal", sans-serif;
+  --reader-font-size: 19px;
+  --reader-line-height: 1.9;
+  --reader-margins: 22px;
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-reader);
+  display: flex;
+  flex-direction: column;
+  background: var(--reader-bg);
+  color: var(--reader-fg);
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+  overscroll-behavior: contain;
+}
+
+.reader-root[data-theme="pure"] {
+  --reader-bg: #FFFFFF;
+  --reader-fg: #181818;
+  --reader-muted: #6C6C6C;
+  --reader-bar: rgba(255, 255, 255, 0.95);
+  --reader-panel: rgba(255, 255, 255, 0.97);
+  --reader-border: rgba(0, 0, 0, 0.08);
+  --reader-surface: rgba(0, 0, 0, 0.045);
+}
+
+.reader-root[data-theme="warm"] {
+  --reader-bg: #FAF6EE;
+  --reader-fg: #261E19;
+  --reader-muted: #786A61;
+  --reader-bar: rgba(250, 246, 238, 0.94);
+  --reader-panel: rgba(255, 252, 247, 0.97);
+  --reader-border: rgba(38, 30, 25, 0.09);
+  --reader-surface: rgba(38, 30, 25, 0.05);
+}
+
+.reader-root[data-theme="sepia"] {
+  --reader-bg: #F1E5D0;
+  --reader-fg: #342516;
+  --reader-muted: #785E45;
+  --reader-bar: rgba(241, 229, 208, 0.95);
+  --reader-panel: rgba(247, 238, 222, 0.97);
+  --reader-border: rgba(52, 37, 22, 0.12);
+  --reader-surface: rgba(52, 37, 22, 0.06);
+}
+
+.reader-root[data-theme="amoled"] {
+  --reader-bg: #000000;
+  --reader-fg: #E7E3DD;
+  --reader-muted: #98918A;
+  --reader-bar: rgba(14, 14, 14, 0.94);
+  --reader-panel: rgba(18, 18, 18, 0.97);
+  --reader-border: rgba(255, 255, 255, 0.12);
+  --reader-surface: rgba(255, 255, 255, 0.08);
+  --reader-accent: #E04F4F;
+  --reader-accent-soft: rgba(224, 79, 79, 0.18);
+}
+
+/* ============================================================================
+ * 1. طبقة الإضاءة المستقلة وشاشة التحميل الورقية
+ * ========================================================================== */
+
+.reader-brightness-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s linear;
+}
+
+.reader-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: var(--reader-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 28px;
+  text-align: center;
+}
+
+.reader-loading-cover {
+  width: 112px;
+  height: 162px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.16);
+  background: var(--reader-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reader-loading-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.reader-loading-title {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--reader-fg);
+  max-width: 340px;
+}
+
+.reader-loading-status {
+  font-size: 0.85rem;
+  color: var(--reader-muted);
+}
+
+.reader-loading-bar {
+  width: 220px;
+  max-width: 80%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-surface);
+  overflow: hidden;
+}
+
+.reader-loading-bar-fill {
+  height: 100%;
+  width: 12%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--crimson-primary), var(--crimson-deep));
+  transition: width 0.25s ease;
+}
+
+/* ============================================================================
+ * 2. الشريط العلوي والشريط السفلي (الطبقة الأولى — إخفاء تلقائي باللمس)
+ * ========================================================================== */
+
+.reader-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  padding: calc(10px + var(--safe-top)) 14px 10px;
+  background: var(--reader-bar);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid var(--reader-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 0.3s var(--ease-spring), opacity 0.25s ease;
+}
+
+.reader-root.bars-hidden .reader-topbar {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reader-topbar-start,
+.reader-topbar-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reader-topbar-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.reader-topbar-title {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--reader-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-topbar-chapter {
+  font-size: 0.75rem;
+  color: var(--reader-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-chrome-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--reader-fg);
+  background: transparent;
+  transition: background-color 0.2s ease, transform 0.2s var(--ease-spring), color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.reader-chrome-btn:active {
+  transform: scale(0.9);
+  background: var(--reader-surface);
+}
+
+.reader-chrome-btn.active {
+  background: var(--reader-accent-soft);
+  color: var(--reader-accent);
+}
+
+.reader-chrome-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.reader-bottombar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  padding: 12px 16px calc(12px + var(--safe-bottom));
+  background: var(--reader-bar);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-top: 1px solid var(--reader-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.3s var(--ease-spring), opacity 0.25s ease;
+}
+
+.reader-root.bars-hidden .reader-bottombar {
+  transform: translateY(115%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reader-scrubber-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reader-scrubber-meta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--reader-muted);
+  white-space: nowrap;
+  min-width: 64px;
+  text-align: center;
+}
+
+.reader-scrubber-input {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-surface);
+  outline: none;
+  cursor: pointer;
+}
+
+.reader-scrubber-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--reader-accent);
+  border: 3px solid var(--reader-bg);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+  transition: transform 0.2s var(--ease-bounce);
+}
+
+.reader-scrubber-input:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.reader-scrubber-tooltip {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 18, 17, 0.92);
+  color: #FFFFFF;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+
+/* أزرار الطبقة الثانية الرئيسية (3 أيقونات نظيفة + وضع التقليب) */
+.reader-tier-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.reader-tier-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--reader-fg);
+  background: var(--reader-surface);
+  font-size: 0.74rem;
+  font-weight: 700;
+  transition: transform 0.2s var(--ease-spring), background-color 0.2s ease, color 0.2s ease;
+}
+
+.reader-tier-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.reader-tier-btn:active {
+  transform: scale(0.94);
+}
+
+.reader-tier-btn.active {
+  background: var(--reader-accent-soft);
+  color: var(--reader-accent);
+}
+
+/* مؤشر القراءة النحيف الثابت أسفل الصفحة */
+.reader-slim-footer {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 12;
+  padding: 5px 16px calc(6px + var(--safe-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--reader-muted);
+  background: linear-gradient(180deg, transparent, var(--reader-bg) 42%);
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.reader-root:not(.bars-hidden) .reader-slim-footer {
+  opacity: 0;
+}
+
+.reader-slim-progress {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--reader-surface);
+}
+
+.reader-slim-progress-fill {
+  height: 100%;
+  background: var(--reader-accent);
+  width: 0%;
+  transition: width 0.3s ease;
+}
+
+/* ============================================================================
+ * 3. مسرح القراءة (عمودي مستمر افتراضياً / أفقي / عمودين)
+ * ========================================================================== */
+
+.reader-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.reader-viewport {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(18px + var(--safe-top)) var(--reader-margins) calc(46px + var(--safe-bottom));
+  scroll-behavior: auto;
+}
+
+.reader-viewport.mode-horizontal {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: calc(22px + var(--safe-top));
+}
+
+.reader-viewport.mode-dual .reader-pages-host {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  max-width: 1220px;
+}
+
+.reader-pages-host {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* حاوية صفحة PDF مع العرض الافتراضي (Virtual Scrolling) وطبقة النص العربي */
+.reader-page-slot {
+  position: relative;
+  width: 100%;
+  min-height: 460px;
+  border-radius: 10px;
+  background: var(--reader-surface);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+.reader-root[data-theme="amoled"] .reader-pdf-canvas {
+  filter: invert(0.92) hue-rotate(180deg) contrast(0.96);
+}
+
+.reader-root[data-theme="sepia"] .reader-pdf-canvas {
+  filter: sepia(0.28) brightness(0.97);
+}
+
+.reader-root[data-theme="warm"] .reader-pdf-canvas {
+  filter: sepia(0.09);
+}
+
+.reader-pdf-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.reader-page-number-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.45);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* طبقة النص القابلة للتحديد والبحث فوق PDF مع منع تقطع العربية */
+.reader-pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  z-index: 3;
+  opacity: 0.28;
+}
+
+.reader-pdf-text-layer span {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  transform-origin: 0% 0%;
+  cursor: text;
+  letter-spacing: 0 !important;
+  font-feature-settings: "liga" 1, "calt" 1 !important;
+}
+
+.reader-pdf-text-layer ::selection {
+  background: rgba(198, 40, 40, 0.34);
+}
+
+.reader-page-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--reader-muted);
+  font-size: 0.82rem;
+  padding: 36px;
+}
+
+/* صفحات النصوص المعاد تدفقها (EPUB وTXT) باتصال كامل للحروف العربية */
+.reader-reflow-page {
+  width: 100%;
+  font-family: var(--reader-font);
+  font-size: var(--reader-font-size);
+  line-height: var(--reader-line-height);
+  color: var(--reader-fg);
+  letter-spacing: 0 !important;
+  word-spacing: normal;
+  font-feature-settings: "liga" 1, "calt" 1, "kern" 1 !important;
+  text-rendering: optimizeLegibility;
+  text-align: justify;
+  unicode-bidi: plaintext;
+}
+
+.reader-reflow-page * {
+  letter-spacing: 0 !important;
+  font-family: var(--reader-font) !important;
+  max-width: 100%;
+}
+
+.reader-reflow-page p {
+  margin: 0 0 0.95em;
+  line-height: var(--reader-line-height);
+}
+
+.reader-reflow-page h1,
+.reader-reflow-page h2,
+.reader-reflow-page h3,
+.reader-reflow-page h4 {
+  color: var(--reader-fg);
+  margin: 1.3em 0 0.6em;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.reader-reflow-page img {
+  margin: 16px auto;
+  border-radius: 12px;
+  max-height: 70dvh;
+  object-fit: contain;
+}
+
+.reader-chapter-divider {
+  margin: 24px 0 18px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--reader-surface);
+  border-right: 3px solid var(--reader-accent);
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--reader-fg);
+}
+
+/* ألوان التظليل الدلالي الأربعة */
+mark.saad-hl-amber {
+  background: rgba(245, 184, 46, 0.38);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+mark.saad-hl-crimson {
+  background: rgba(214, 69, 69, 0.28);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+mark.saad-hl-emerald {
+  background: rgba(34, 160, 98, 0.28);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+mark.saad-hl-sky {
+  background: rgba(48, 134, 214, 0.28);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+mark.saad-search-hit {
+  background: var(--reader-accent);
+  color: #FFFFFF;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+/* أزرار التقليب الأفقي بلمسة لطيفة */
+.reader-horiz-nav {
+  position: absolute;
+  bottom: calc(68px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-bar);
+  border: 1px solid var(--reader-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.reader-root.bars-hidden .reader-horiz-nav {
+  opacity: 0.25;
+}
+
+/* بطاقة نهاية المعاينة المجانية الأنيقة */
+.reader-preview-gate-card {
+  margin: 26px auto 40px;
+  max-width: 460px;
+  padding: 26px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--reader-panel);
+  border: 1px solid var(--crimson-border);
+  box-shadow: var(--shadow-md);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ============================================================================
+ * 4. عدسة التركيز الضبابية، إيماءات الحواف، والكبسولات العائمة الذكية
+ * ========================================================================== */
+
+.reader-focus-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 18;
+  background: rgba(18, 14, 12, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  pointer-events: none;
+  transition: height 0.08s linear, top 0.08s linear;
+}
+
+.reader-focus-band-frame {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  z-index: 19;
+  border-top: 2px solid var(--reader-accent);
+  border-bottom: 2px solid var(--reader-accent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.reader-focus-handle {
+  position: fixed;
+  left: 16px;
+  z-index: 22;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-accent);
+  color: #FFFFFF;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: var(--shadow-sm);
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.reader-focus-handle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.reader-edge-hud {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 44;
+  padding: 12px 18px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 16, 15, 0.88);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+
+.reader-floating-pill {
+  position: fixed;
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 18, 17, 0.92);
+  color: #FFFFFF;
+  font-size: 0.82rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-md);
+  animation: fadeIn 0.24s ease;
+}
+
+.reader-jumpback-pill {
+  top: calc(70px + var(--safe-top));
+  right: 16px;
+}
+
+.reader-pomodoro-pill {
+  top: calc(70px + var(--safe-top));
+  left: 16px;
+}
+
+.reader-autoscroll-bar {
+  bottom: calc(34px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  gap: 10px;
+}
+
+.reader-welcome-capsule {
+  position: fixed;
+  top: calc(68px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  width: calc(100vw - 28px);
+  max-width: 480px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--reader-panel);
+  border: 1px solid var(--crimson-border);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: sheetSlideDown 0.34s var(--ease-spring);
+}
+
+/* شريط التظليل والأدوات عند تحديد أي نص */
+.reader-selection-bar {
+  position: fixed;
+  z-index: 38;
+  left: 50%;
+  bottom: calc(86px + var(--safe-bottom));
+  transform: translateX(-50%);
+  padding: 8px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 18, 17, 0.95);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: var(--shadow-lg);
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+}
+
+.hl-color-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  flex-shrink: 0;
+  transition: transform 0.2s var(--ease-bounce);
+}
+
+.hl-color-dot:active {
+  transform: scale(0.86);
+}
+
+.hl-color-dot.amber { background: #F5B82E; }
+.hl-color-dot.crimson { background: #E04F4F; }
+.hl-color-dot.emerald { background: #27AE60; }
+.hl-color-dot.sky { background: #3498DB; }
+
+.sel-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sel-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ============================================================================
+ * 5. لوحات الطبقة الثانية الزجاجية (المظهر، الصوت، الأدوات، الفهرس، البحث، الاقتباس)
+ * ========================================================================== */
+
+.reader-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: rgba(16, 12, 11, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fadeIn 0.2s ease;
+}
+
+@media (min-width: 680px) {
+  .reader-drawer-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+}
+
+.reader-panel {
+  width: 100%;
+  max-width: 560px;
+  max-height: 82dvh;
+  background: var(--reader-panel);
+  color: var(--reader-fg);
+  border: 1px solid var(--reader-border);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: sheetRise 0.3s var(--ease-spring);
+}
+
+@media (min-width: 680px) {
+  .reader-panel {
+    border-radius: var(--radius-lg);
+  }
+}
+
+.reader-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--reader-border);
+}
+
+.reader-panel-head h3 {
+  font-size: 1rem;
+  color: var(--reader-fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-panel-body {
+  padding: 16px 18px calc(22px + var(--safe-bottom));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.theme-swatches-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-swatch {
+  padding: 12px 8px;
+  border-radius: var(--radius-sm);
+  border: 2px solid transparent;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  transition: transform 0.2s var(--ease-spring), border-color 0.2s ease;
+}
+
+.theme-swatch:active {
+  transform: scale(0.94);
+}
+
+.theme-swatch.active {
+  border-color: var(--reader-accent);
+  box-shadow: 0 0 0 3px var(--reader-accent-soft);
+}
+
+.theme-swatch.sw-pure { background: #FFFFFF; color: #181818; border-color: rgba(0, 0, 0, 0.12); }
+.theme-swatch.sw-warm { background: #FAF6EE; color: #261E19; }
+.theme-swatch.sw-sepia { background: #F1E5D0; color: #342516; }
+.theme-swatch.sw-amoled { background: #090909; color: #EFECE7; }
+
+.reader-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--reader-surface);
+}
+
+.reader-control-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--reader-fg);
+}
+
+.reader-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reader-stepper button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--reader-bg);
+  color: var(--reader-fg);
+  border: 1px solid var(--reader-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+}
+
+.sounds-grid,
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 520px) {
+  .sounds-grid,
+  .tools-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sound-tile,
+.tool-tile {
+  padding: 14px 10px;
+  border-radius: var(--radius-md);
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border);
+  color: var(--reader-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: transform 0.2s var(--ease-spring), border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.sound-tile:active,
+.tool-tile:active {
+  transform: scale(0.95);
+}
+
+.sound-tile.active,
+.tool-tile.active {
+  background: var(--reader-accent-soft);
+  border-color: var(--reader-accent);
+  color: var(--reader-accent);
+}
+
+.sound-tile svg,
+.tool-tile svg {
+  width: 22px;
+  height: 22px;
+}
+
+.toc-item-btn,
+.search-hit-btn,
+.radar-chip-row {
+  width: 100%;
+  text-align: right;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--reader-surface);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--reader-fg);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.toc-item-btn:hover,
+.search-hit-btn:hover {
+  border-color: var(--reader-accent);
+}
+
+.toc-item-btn.current {
+  background: var(--reader-accent-soft);
+  color: var(--reader-accent);
+  font-weight: 800;
+}
+
+.quote-canvas-preview {
+  width: 100%;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--reader-border);
+}
