@@ -1,12 +1,10 @@
 import {
   auth,
-  APP_VERSION,
   loginWithGoogle,
   consumePendingRedirectAuth,
   loginWithEmail,
   registerWithEmail,
   resetPassword,
-  logoutUser,
   onAuthStateChanged
 } from "./firebase-config.js";
 import {
@@ -16,9 +14,7 @@ import {
   loadInitialCoreData,
   syncUserSession,
   fetchOfficialPage,
-  checkUpdateAvailable,
   normalizeArabic,
-  getActiveProfile,
   isKidsModeActive,
   canReadBookFull,
   getBookCoverUrl,
@@ -38,6 +34,9 @@ import {
 import { DiscoveryEngine } from "./discovery-engine.js";
 import { ReaderEngine } from "./reader-engine.js";
 import { PodcastEngine } from "./podcast-engine.js";
+import { LibraryEngine } from "./library-engine.js";
+import { AuthorPortal } from "./author-portal.js";
+import { SettingsEngine } from "./settings-engine.js";
 
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
@@ -84,9 +83,9 @@ const Engines = {
   discovery: DiscoveryEngine,
   reader: ReaderEngine,
   podcast: PodcastEngine,
-  library: null,
-  author: null,
-  settings: null
+  library: LibraryEngine,
+  author: AuthorPortal,
+  settings: SettingsEngine
 };
 
 const scrollPositions = new Map();
@@ -712,7 +711,6 @@ function applyAppChrome() {
     els.footerCopy.textContent = `© ${year} جميع الحقوق محفوظة لـ ${siteName}`;
   }
 
-  // إيقاف مشغّل البودكاست تلقائياً عند الانتقال لملف الأطفال
   if (isKidsModeActive() && Engines.podcast?.player?.currentEpisode) {
     Engines.podcast.player.stopAndDismiss();
   }
@@ -978,169 +976,8 @@ export function getAppContext() {
 }
 
 /* ============================================================================
- * 8. العارض الافتراضي لصفحة الإعدادات المبدئية والموجّه المركزي للصفحات
+ * 8. الموجّه المركزي لجميع صفحات المنصة
  * ========================================================================== */
-
-function renderBaselineSettings(container) {
-  const user = Store.user;
-  const avatar = getUserAvatarUrl();
-  const updateInfo = checkUpdateAvailable();
-
-  container.innerHTML = `
-    <div class="page-stack">
-      <div class="section-head" style="margin-bottom:0;">
-        <div class="section-title-group">
-          <i data-lucide="settings-2" class="section-title-icon"></i>
-          <h1 class="section-title">الإعدادات والحساب</h1>
-        </div>
-        <button type="button" class="icon-btn" id="btn-settings-back" aria-label="رجوع">
-          <i data-lucide="arrow-right"></i>
-        </button>
-      </div>
-
-      <section class="glass-card" style="padding:18px;display:flex;align-items:center;gap:14px;">
-        <div class="author-avatar-overlap" style="margin-top:0;width:64px;height:64px;font-size:1.3rem;">
-          ${avatar ? `<img src="${escapeHtml(avatar)}" alt="" />` : `<i data-lucide="user-round"></i>`}
-        </div>
-        <div style="flex:1;min-width:0;">
-          <h2 style="font-size:1.05rem;">${escapeHtml(getUserDisplayName())}</h2>
-          <p style="font-size:0.82rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;">
-            ${user ? escapeHtml(user.email) : "تتصفح حالياً كضيف"}
-          </p>
-          <div class="author-stats-pills" style="margin-top:6px;">
-            ${
-              Store.isVip
-                ? `<span class="stat-pill"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط</span></span>`
-                : `<span class="stat-pill neutral">عضوية مجانية</span>`
-            }
-            ${
-              Store.roles.isAuthor
-                ? `<span class="stat-pill"><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></span>`
-                : ""
-            }
-          </div>
-        </div>
-      </section>
-
-      <section class="settings-list">
-        ${
-          user
-            ? `
-          ${
-            Store.roles.isAuthor || Store.roles.isAdmin || Store.roles.isDeveloper
-              ? `
-            <button type="button" class="settings-row" id="btn-open-author-portal">
-              <div class="settings-row-main">
-                <span class="settings-row-icon"><i data-lucide="feather"></i></span>
-                <div class="settings-row-text">
-                  <strong>بوابة المؤلف «أعمالي»</strong>
-                  <small>الإحصائيات، تقييمات القرّاء، ونشر المقتطفات</small>
-                </div>
-              </div>
-              <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-            </button>
-          `
-              : ""
-          }
-          <button type="button" class="settings-row" id="btn-signout-account">
-            <div class="settings-row-main">
-              <span class="settings-row-icon"><i data-lucide="log-out"></i></span>
-              <div class="settings-row-text">
-                <strong>تسجيل الخروج</strong>
-                <small>الخروج من حسابك على هذا الجهاز</small>
-              </div>
-            </div>
-            <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-          </button>
-        `
-            : `
-          <button type="button" class="settings-row" id="btn-signin-account">
-            <div class="settings-row-main">
-              <span class="settings-row-icon"><i data-lucide="log-in"></i></span>
-              <div class="settings-row-text">
-                <strong>تسجيل الدخول أو إنشاء حساب</strong>
-                <small>لمزامنة قراءاتك واشتراكك عبر جميع أجهزتك</small>
-              </div>
-            </div>
-            <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-          </button>
-        `
-        }
-
-        <button type="button" class="settings-row" data-settings-page="about">
-          <div class="settings-row-main">
-            <span class="settings-row-icon"><i data-lucide="info"></i></span>
-            <div class="settings-row-text">
-              <strong>عن دار صفقات كتابية</strong>
-              <small>الإصدار ${escapeHtml(APP_VERSION)}${updateInfo.hasUpdate ? " • يتوفر تحديث جديد" : ""}</small>
-            </div>
-          </div>
-          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-        </button>
-
-        <button type="button" class="settings-row" data-settings-page="privacy">
-          <div class="settings-row-main">
-            <span class="settings-row-icon"><i data-lucide="shield"></i></span>
-            <div class="settings-row-text">
-              <strong>سياسة الخصوصية</strong>
-              <small>حماية بياناتك وخصوصية القراءة</small>
-            </div>
-          </div>
-          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-        </button>
-
-        <button type="button" class="settings-row" data-settings-page="terms">
-          <div class="settings-row-main">
-            <span class="settings-row-icon"><i data-lucide="file-check-2"></i></span>
-            <div class="settings-row-text">
-              <strong>شروط الاستخدام وحقوق الملكية</strong>
-              <small>القواعد الرسمية لاستخدام المنصة</small>
-            </div>
-          </div>
-          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
-        </button>
-      </section>
-    </div>
-  `;
-
-  refreshIcons(container);
-  container.querySelector("#btn-settings-back")?.addEventListener("click", () => goBack("discover"));
-  container.querySelector("#btn-signin-account")?.addEventListener("click", () => promptLogin());
-  container.querySelector("#btn-open-author-portal")?.addEventListener("click", () => navigate("my-works"));
-  container.querySelector("#btn-signout-account")?.addEventListener("click", async () => {
-    const ok = await confirmAction({
-      title: "تسجيل الخروج",
-      message: "هل أنت متأكد من رغبتك في تسجيل الخروج من حسابك على هذا الجهاز؟",
-      confirmLabel: "تسجيل الخروج",
-      cancelLabel: "تراجع",
-      danger: true,
-      icon: "log-out"
-    });
-    if (!ok) return;
-    await logoutUser();
-    showToast("تم تسجيل الخروج بنجاح.", "success");
-    navigate("discover", { replace: true });
-  });
-  container.querySelectorAll("[data-settings-page]").forEach((btn) => {
-    btn.addEventListener("click", () => openOfficialPage(btn.getAttribute("data-settings-page")));
-  });
-}
-
-function renderStagePlaceholder(container, { icon, title, desc }) {
-  container.innerHTML = `
-    <div class="empty-state-card glass-surface" style="margin-top:16px;">
-      <div class="empty-state-icon"><i data-lucide="${escapeHtml(icon)}"></i></div>
-      <h2 class="empty-state-title">${escapeHtml(title)}</h2>
-      <p class="empty-state-desc">${escapeHtml(desc)}</p>
-      <button type="button" class="btn btn-primary" id="btn-placeholder-home">
-        <i data-lucide="compass"></i>
-        <span>العودة إلى اكتشف</span>
-      </button>
-    </div>
-  `;
-  refreshIcons(container);
-  container.querySelector("#btn-placeholder-home")?.addEventListener("click", () => navigate("discover"));
-}
 
 async function renderCurrentRoute({ restoreScroll = true } = {}) {
   const route = parseRoute();
@@ -1156,7 +993,6 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   Engines.podcast?.player?.bindContext?.(ctx);
 
   const container = els.appView;
-
   els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works");
 
   if (page === "discover" || page === "home") {
@@ -1172,56 +1008,24 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   } else if (page === "library") {
     currentRouteKey = "library";
     restoreMainDock("library");
-    if (Engines.library?.renderLibrary) {
-      await Engines.library.renderLibrary(container, ctx, params);
-    } else {
-      renderStagePlaceholder(container, {
-        icon: "library",
-        title: "مكتبتي المعزولة واستوديو الملفات المحلية",
-        desc: "ستضم كتبك المحفوظة، ملفات جهازك بغلافها التلقائي، الرفوف، وإشاراتك واقتباساتك في المرحلة 5."
-      });
-    }
+    await Engines.library.renderLibrary(container, ctx, params);
   } else if (page === "local-book" && id) {
     currentRouteKey = "library";
-    if (Engines.library?.renderLocalBookDetail) {
-      await Engines.library.renderLocalBookDetail(container, ctx, id);
-    } else {
-      setContextualDock([
-        { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("library") }
-      ]);
-      renderStagePlaceholder(container, {
-        icon: "file-text",
-        title: "استوديو الكتاب المحلي",
-        desc: "تعديل الغلاف والبيانات والرفوف والمشاركة سيتفعل في المرحلة 5."
-      });
-    }
+    await Engines.library.renderLocalBookDetail(container, ctx, id);
   } else if (page === "podcast") {
     currentRouteKey = "podcast";
-    if (id && Engines.podcast?.renderShowDetail) {
+    if (id) {
       await Engines.podcast.renderShowDetail(container, ctx, id);
-    } else if (Engines.podcast?.renderPodcastHome) {
+    } else {
       restoreMainDock("podcast");
       await Engines.podcast.renderPodcastHome(container, ctx, params);
     }
   } else if (page === "episode" && id) {
     currentRouteKey = "podcast";
-    if (Engines.podcast?.renderEpisodeDetail) {
-      await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
-    }
+    await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
   } else if (page === "my-works") {
     currentRouteKey = "settings";
-    if (Engines.author?.renderAuthorPortal) {
-      await Engines.author.renderAuthorPortal(container, ctx);
-    } else {
-      setContextualDock([
-        { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("settings") }
-      ]);
-      renderStagePlaceholder(container, {
-        icon: "feather",
-        title: "بوابة المؤلف «أعمالي»",
-        desc: "لوحة إحصائيات الكاتب وتعليقات القرّاء ونشر المقتطفات ستُبنى في المرحلة 5."
-      });
-    }
+    await Engines.author.renderAuthorPortal(container, ctx);
   } else if (page === "settings") {
     currentRouteKey = "settings";
     setContextualDock([
@@ -1229,11 +1033,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
       { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
     ]);
-    if (Engines.settings?.renderSettings) {
-      await Engines.settings.renderSettings(container, ctx, params);
-    } else {
-      renderBaselineSettings(container);
-    }
+    await Engines.settings.renderSettings(container, ctx, params);
   } else {
     navigate("discover", { replace: true });
     return;
@@ -1331,7 +1131,7 @@ function bindGlobalEvents() {
     els.announcementBar.classList.add("hidden");
   });
 
-  els.btnGoOfflineLibrary?.addEventListener("click", () => navigate("library"));
+  els.btnGoOfflineLibrary?.addEventListener("click", () => navigate("library?tab=offline"));
   els.btnRetryMaint?.addEventListener("click", async () => {
     await loadInitialCoreData();
     if (!checkMaintenanceMode()) {
