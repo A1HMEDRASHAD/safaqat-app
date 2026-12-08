@@ -1,7 +1,6 @@
 import {
   auth,
   APP_VERSION,
-  PUBLIC_SITE_URL,
   loginWithGoogle,
   consumePendingRedirectAuth,
   loginWithEmail,
@@ -21,6 +20,7 @@ import {
   normalizeArabic,
   getActiveProfile,
   isKidsModeActive,
+  canReadBookFull,
   getBookCoverUrl,
   getAuthorAvatarUrl,
   getBrandLogoUrl,
@@ -28,16 +28,15 @@ import {
   getUserAvatarUrl,
   getVisibleBooks,
   LocalVault,
-  toggleFavoriteBook,
-  updatePreferences
+  toggleFavoriteBook
 } from "./core-sync.js";
 import {
   haptic,
   Biometrics,
   BackButton,
-  ShareBridge,
   ScreenControl
 } from "./native-bridge.js";
+import { DiscoveryEngine } from "./discovery-engine.js";
 
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
@@ -81,7 +80,7 @@ const els = {
 };
 
 const Engines = {
-  discovery: null,
+  discovery: DiscoveryEngine,
   reader: null,
   podcast: null,
   library: null,
@@ -252,7 +251,7 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
         ${
           cover
             ? `<img class="book-cover-img" src="${escapeHtml(cover)}" alt="${escapeHtml(book.title)}" loading="lazy" decoding="async" />`
-            : `<div class="book-cover-img" style="display:flex;align-items:center;justify-content:center;padding:12px;text-align:center;font-weight:700;color:var(--crimson-deep);">${escapeHtml(book.title)}</div>`
+            : `<div class="book-cover-img quick-peek-fallback">${escapeHtml(book.title)}</div>`
         }
         <span class="book-cover-spine" aria-hidden="true"></span>
         ${mode !== "list" ? badgeHtml : ""}
@@ -550,7 +549,6 @@ function applyAppChrome() {
   const siteName = Store.labels?.siteName || "دار صفقات كتابية للنشر والتوزيع";
   const year = new Date().getFullYear();
 
-  // الشعار الموحّد المجلوب تلقائياً من لوحة التحكم
   const logoSrc = getBrandLogoUrl();
   if (logoSrc && els.bannerLogoImg) {
     els.bannerLogoImg.alt = siteName;
@@ -570,7 +568,6 @@ function applyAppChrome() {
     els.bannerLogoFallback?.classList.remove("hidden");
   }
 
-  // صورة الحساب النظيفة تماماً في يسار البانر
   const avatarSrc = getUserAvatarUrl();
   if (avatarSrc && els.headerAvatar) {
     els.headerAvatar.onload = () => {
@@ -589,7 +586,6 @@ function applyAppChrome() {
     els.headerUserIcon?.classList.remove("hidden");
   }
 
-  // شريط الإعلانات العلوي إن كان مفعّلاً من لوحة التحكم
   const bar = Store.settings?.announcementBar;
   if (!announcementDismissed && bar?.enabled && bar?.text) {
     els.announcementText.textContent = bar.text;
@@ -605,7 +601,6 @@ function applyAppChrome() {
     els.announcementBar.classList.add("hidden");
   }
 
-  // بطاقة المطور وسطر الحقوق المتجدد تلقائياً
   const dev = Store.branding?.developerCredit || {};
   if (dev.enabled && dev.name && els.devCreditWrap) {
     const tag = dev.url ? "a" : "div";
@@ -878,143 +873,16 @@ export function getAppContext() {
       if (Engines.reader && typeof Engines.reader.open === "function") {
         return Engines.reader.open(opts);
       }
-      showToast("محرك القارئ الاحترافي سيُفعّل في المرحلة القادمة مباشرة.", "default");
+      showToast("محرك القارئ الاحترافي سيتفعل في المرحلة 3 مباشرة.", "default");
     }
   };
 }
 
-function bindCommonCardActions(container) {
-  if (!container) return;
-
-  container.querySelectorAll("[data-open-book]").forEach((card) => {
-    card.addEventListener("click", (e) => {
-      if (e.target.closest("[data-toggle-fav]") || e.target.closest("[data-open-author]")) return;
-      haptic("light");
-      navigate(`book/${encodeURIComponent(card.getAttribute("data-open-book"))}`);
-    });
-  });
-
-  container.querySelectorAll("[data-open-author]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      haptic("light");
-      const ref = btn.getAttribute("data-open-author");
-      const byId = Store.authors.find((a) => a.id === ref);
-      const byName = !byId ? Store.authors.find((a) => a.name === ref) : null;
-      const targetId = byId?.id || byName?.id || ref;
-      navigate(`author/${encodeURIComponent(targetId)}`);
-    });
-  });
-
-  container.querySelectorAll("[data-toggle-fav]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      haptic("light");
-      const bookId = btn.getAttribute("data-toggle-fav");
-      const added = await toggleFavoriteBook(bookId);
-      btn.classList.toggle("is-fav", added);
-      showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 2000);
-    });
-  });
-}
-
 /* ============================================================================
- * 8. العارض المبدئي الحي للنواة (يعمل ببيانات حقيقية 100% ويفوّض لكل محرك فور إضافته)
+ * 8. العارض الافتراضي لصفحة الإعدادات المبدئية والموجّه المركزي للصفحات
  * ========================================================================== */
 
-function renderPhase1BaselineDiscover(container, ctx) {
-  const books = getVisibleBooks();
-  const activeProfile = getActiveProfile();
-
-  // العثور على أحدث كتاب قيد القراءة لعرض بطاقة «أكمل من حيث توقفت»
-  const progressEntries = Object.values(Store.readingProgress || {})
-    .filter((p) => Number(p.percent || 0) > 0 && Number(p.percent || 0) < 100)
-    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
-  const lastProg = progressEntries[0] || null;
-  const lastBook = lastProg ? books.find((b) => b.id === lastProg.bookId) : null;
-
-  container.innerHTML = `
-    <div class="page-stack">
-      <section class="greeting-strip">
-        <div>
-          <h1 class="greeting-title">${escapeHtml(formatGreeting())}</h1>
-          <p class="greeting-subtitle">
-            ${
-              isKidsModeActive()
-                ? "مكتبة آمنة ومختارة لصغار القراء"
-                : "عالمك الهادئ للقراءة والاستماع من دار صفقات كتابية"
-            }
-          </p>
-        </div>
-        ${
-          Store.profiles.length > 1 || isKidsModeActive()
-            ? `
-          <button type="button" class="profile-pill-btn" id="btn-quick-profile">
-            <i data-lucide="${isKidsModeActive() ? "shield-check" : "users"}"></i>
-            <span>${escapeHtml(activeProfile.name)}</span>
-          </button>
-        `
-            : ""
-        }
-      </section>
-
-      ${
-        lastBook
-          ? `
-        <section class="resume-hero-card" data-open-book="${escapeHtml(lastBook.id)}" style="cursor:pointer;">
-          <div class="resume-cover-wrap">
-            <img src="${escapeHtml(getBookCoverUrl(lastBook))}" alt="${escapeHtml(lastBook.title)}" />
-          </div>
-          <div class="resume-body">
-            <span class="resume-kicker"><i data-lucide="book-open-check"></i><span>أكمل من حيث توقفت</span></span>
-            <h2 class="resume-title dir-auto">${escapeHtml(lastBook.title)}</h2>
-            <p class="resume-meta">${escapeHtml(lastBook.authorName)} • ${Math.round(Number(lastProg.percent || 0))}% مكتمل</p>
-            <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.round(Number(lastProg.percent || 0)))}%"></div></div>
-          </div>
-          <button type="button" class="icon-btn active" aria-label="استكمال القراءة">
-            <i data-lucide="play"></i>
-          </button>
-        </section>
-      `
-          : ""
-      }
-
-      <section>
-        <div class="section-head">
-          <div class="section-title-group">
-            <i data-lucide="sparkles" class="section-title-icon"></i>
-            <h2 class="section-title">إصدارات دار صفقات كتابية</h2>
-          </div>
-          <span class="stat-pill neutral">${books.length} كتاب</span>
-        </div>
-
-        ${
-          !Store.coreLoaded && books.length === 0
-            ? renderSkeletonGrid(4)
-            : books.length === 0
-            ? `
-          <div class="empty-state-card glass-surface">
-            <div class="empty-state-icon"><i data-lucide="book-open"></i></div>
-            <h3 class="empty-state-title">لا توجد كتب متاحة حالياً</h3>
-            <p class="empty-state-desc">تحقق من اتصالك بالإنترنت أو استورد كتبك المحلية في قسم مكتبتي.</p>
-          </div>
-        `
-            : `
-          <div class="books-grid">
-            ${books.map((b) => renderBookCardHtml(b, { mode: "grid", showProgress: true })).join("")}
-          </div>
-        `
-        }
-      </section>
-    </div>
-  `;
-
-  refreshIcons(container);
-  bindCommonCardActions(container);
-  container.querySelector("#btn-quick-profile")?.addEventListener("click", () => navigate("settings"));
-}
-
-function renderPhase1BaselineSettings(container) {
+function renderBaselineSettings(container) {
   const user = Store.user;
   const avatar = getUserAvatarUrl();
   const updateInfo = checkUpdateAvailable();
@@ -1168,7 +1036,7 @@ function renderStagePlaceholder(container, { icon, title, desc }) {
 
 async function renderCurrentRoute({ restoreScroll = true } = {}) {
   const route = parseRoute();
-  let { page, id, params, full } = route;
+  const { page, id, params, full } = route;
 
   if (isKidsModeActive() && (page === "podcast" || page === "episode")) {
     navigate("discover", { replace: true });
@@ -1184,39 +1052,13 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   if (page === "discover" || page === "home") {
     currentRouteKey = "discover";
     restoreMainDock("discover");
-    if (Engines.discovery?.renderDiscover) {
-      await Engines.discovery.renderDiscover(container, ctx, params);
-    } else {
-      renderPhase1BaselineDiscover(container, ctx);
-    }
+    await Engines.discovery.renderDiscover(container, ctx, params);
   } else if (page === "book" && id) {
     currentRouteKey = "discover";
-    if (Engines.discovery?.renderBookDetail) {
-      await Engines.discovery.renderBookDetail(container, ctx, id, params);
-    } else {
-      setContextualDock([
-        { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
-      ]);
-      renderStagePlaceholder(container, {
-        icon: "book-open",
-        title: "صفحة الكتاب المستقلة",
-        desc: "ستكتمل صفحة الكتاب بالغلاف ثلاثي الأبعاد والتقييمات والتعليقات في المرحلة 2."
-      });
-    }
+    await Engines.discovery.renderBookDetail(container, ctx, id, params);
   } else if (page === "author" && id) {
     currentRouteKey = "discover";
-    if (Engines.discovery?.renderAuthorDetail) {
-      await Engines.discovery.renderAuthorDetail(container, ctx, id);
-    } else {
-      setContextualDock([
-        { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
-      ]);
-      renderStagePlaceholder(container, {
-        icon: "feather",
-        title: "صفحة الكاتب المستقلة",
-        desc: "ستكتمل صفحة الكاتب بأعماله ومقتطفاته وإحصائياته في المرحلة 2."
-      });
-    }
+    await Engines.discovery.renderAuthorDetail(container, ctx, id);
   } else if (page === "library") {
     currentRouteKey = "library";
     restoreMainDock("library");
@@ -1296,7 +1138,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
     if (Engines.settings?.renderSettings) {
       await Engines.settings.renderSettings(container, ctx, params);
     } else {
-      renderPhase1BaselineSettings(container);
+      renderBaselineSettings(container);
     }
   } else {
     navigate("discover", { replace: true });
@@ -1444,14 +1286,11 @@ async function bootstrap() {
   applyAppChrome();
   refreshIcons(document.body);
 
-  // إقلاع لحظي من البيانات المخبأة محلياً بصفر انتظار
   await enforceBiometricLockIfNeeded();
   renderCurrentRoute({ restoreScroll: false });
 
-  // استهلاك نتيجة تسجيل الدخول المعاد توجيهه إن وُجدت
   consumePendingRedirectAuth().catch(() => {});
 
-  // تحديث حي من Firestore
   loadInitialCoreData()
     .then(() => {
       applyAppChrome();
@@ -1461,7 +1300,6 @@ async function bootstrap() {
     })
     .catch(() => {});
 
-  // مراقبة حالة المستخدم الحقيقية ومزامنة اشتراكه وملفاته
   onAuthStateChanged(auth, async (firebaseUser) => {
     await syncUserSession(firebaseUser);
     applyAppChrome();
@@ -1470,7 +1308,6 @@ async function bootstrap() {
     }
   });
 
-  // تفعيل حماية اللقطات تلقائياً عند التغليف الأصلي APK
   ScreenControl.setScreenshotProtection(true).catch(() => {});
 }
 
