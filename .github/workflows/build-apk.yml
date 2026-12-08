@@ -1,0 +1,182 @@
+name: Build SAAD Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "رقم الإصدار الظاهر (مثال: 1.0.0)"
+        required: true
+        default: "1.0.0"
+      version_code:
+        description: "الرقم التسلسلي للبناء (يزداد مع كل تحديث: 1، 2، 3...)"
+        required: true
+        default: "1"
+      publish_release:
+        description: "نشر ملف الـ APK تلقائياً في GitHub Releases"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    env:
+      SAAD_VERSION_NAME: ${{ inputs.version_name }}
+      SAAD_VERSION_CODE: ${{ inputs.version_code }}
+      GRADLE_OPTS: "-Xmx3072m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17 (Capacitor 6 / AGP 8 Compatible)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Local-First Native Web Bundle
+        run: npm run build:native-web
+
+      - name: Initialize & Sync Capacitor Android Platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Prepare App Icons & Splash Assets
+        shell: bash
+        run: |
+          set -e
+          if [ ! -f "assets/icon-foreground.png" ]; then
+            echo "::error::لم يتم العثور على ملف الأيقونة assets/icon-foreground.png"
+            exit 1
+          fi
+
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -y
+            sudo apt-get install -y imagemagick
+          fi
+
+          # توليد خلفية قرمزية موحّدة (#9B1C1C) وأيقونة كاملة وشاشة إقلاع تلقائياً
+          convert -size 1024x1024 xc:"#9B1C1C" assets/icon-background.png
+
+          convert assets/icon-background.png \
+            \( assets/icon-foreground.png -resize 1024x1024 \) \
+            -gravity center -composite assets/icon-only.png
+
+          convert -size 2732x2732 xc:"#9B1C1C" \
+            \( assets/icon-foreground.png -resize 760x760 \) \
+            -gravity center -composite assets/splash.png
+
+          cp assets/splash.png assets/splash-dark.png
+
+          npx capacitor-assets generate --android \
+            --iconBackgroundColor '#9B1C1C' \
+            --iconBackgroundColorDark '#9B1C1C' \
+            --splashBackgroundColor '#9B1C1C' \
+            --splashBackgroundColorDark '#9B1C1C'
+
+      - name: Inject google-services.json
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -e
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::المفتاح السري GOOGLE_SERVICES_JSON غير موجود في GitHub Secrets."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node -e "JSON.parse(require('fs').readFileSync('android/app/google-services.json', 'utf8'))"
+
+      - name: Configure Native Android Plugins, Permissions & Deep Links
+        run: npm run android:configure
+
+      - name: Decode Release Keystore & Build Signed APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SAAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SAAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SAAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$SAAD_KEYSTORE_PASSWORD" ] || [ -z "$SAAD_KEY_ALIAS" ] || [ -z "$SAAD_KEY_PASSWORD" ]; then
+            echo "::error::أحد مفاتيح التوقيع السرية (ANDROID_KEYSTORE_*) ناقص في GitHub Secrets."
+            exit 1
+          fi
+
+          KS_FILE="$RUNNER_TEMP/saad-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KS_FILE"
+          export SAAD_KEYSTORE_PATH="$KS_FILE"
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+          rm -f "$KS_FILE"
+
+      - name: Package Output APK & Summary
+        id: pkg
+        shell: bash
+        run: |
+          set -e
+          mkdir -p release-output
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::لم يتم العثور على ملف APK الناتج في $APK_SRC"
+            exit 1
+          fi
+
+          APK_NAME="SAAD-v${SAAD_VERSION_NAME}.apk"
+          APK_DEST="release-output/${APK_NAME}"
+          cp "$APK_SRC" "$APK_DEST"
+
+          SIZE_BYTES=$(stat -c%s "$APK_DEST")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
+
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK_DEST" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## اكتمل بناء تطبيق SAAD بنجاح"
+            echo ""
+            echo "- **اسم الملف:** \`$APK_NAME\`"
+            echo "- **الإصدار:** \`v${SAAD_VERSION_NAME}\` (بناء رقم \`${SAAD_VERSION_CODE}\`)"
+            echo "- **الحجم:** \`${SIZE_MB} MB\`"
+            echo "- **الحزمة:** \`com.safaqatkitabiya.saad\`"
+            echo ""
+            echo "حمّل ملف الـ APK من قسم **Artifacts** بالأسفل وثبّته مباشرة على هاتفك."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Signed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAAD-APK-v${{ inputs.version_name }}
+          path: release-output/
+          retention-days: 30
+
+      - name: Publish GitHub Release (Optional)
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${SAAD_VERSION_NAME}-b${SAAD_VERSION_CODE}"
+          gh release create "$TAG" "${{ steps.pkg.outputs.apk_path }}" \
+            --title "SAAD v${SAAD_VERSION_NAME}" \
+            --notes "إصدار موقّع رسمياً من تطبيق SAAD — دار صفقات كتابية." \
+            || gh release upload "$TAG" "${{ steps.pkg.outputs.apk_path }}" --clobber
