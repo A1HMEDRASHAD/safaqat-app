@@ -1,6 +1,6 @@
 /* ============================================================================
  * منصة «ص» — تنسيقات محرك القارئ الاحترافي الموحّد (سحابي + محلي)
- * نظام الطبقتين النظيف — 4 أنماط ورقية — حماية مطلقة لاتصال الخط العربي
+ * نظام الطبقتين النظيف — وضع ملء الشاشة الاختياري — التكبير المرن — مازج الأصوات
  * ========================================================================== */
 
 .reader-root {
@@ -319,7 +319,6 @@
   pointer-events: none;
 }
 
-/* أزرار الطبقة الثانية الرئيسية (3 أيقونات نظيفة + وضع التقليب) */
 .reader-tier-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -327,6 +326,7 @@
 }
 
 .reader-tier-btn {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -355,7 +355,23 @@
   color: var(--reader-accent);
 }
 
-/* مؤشر القراءة النحيف الثابت أسفل الصفحة */
+.reader-tier-count {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-accent);
+  color: #FFFFFF;
+  font-size: 0.65rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .reader-slim-footer {
   position: absolute;
   bottom: 0;
@@ -396,7 +412,7 @@
 }
 
 /* ============================================================================
- * 3. مسرح القراءة (عمودي مستمر افتراضياً / أفقي / عمودين)
+ * 3. مسرح القراءة (عمودي مستمر / أفقي / عمودين / ملء الشاشة / التكبير المرن)
  * ========================================================================== */
 
 .reader-stage {
@@ -417,6 +433,33 @@
   scroll-behavior: auto;
 }
 
+/* وضع ملء الشاشة الاختياري (إزالة الهوامش الجانبية لتمتد الصفحة من الحافة للحافة) */
+.reader-viewport.mode-full-bleed {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  padding-top: var(--safe-top);
+}
+
+.reader-viewport.mode-full-bleed .reader-pages-host {
+  max-width: 100% !important;
+  gap: 6px;
+}
+
+.reader-viewport.mode-full-bleed .reader-page-slot {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.reader-viewport.mode-full-bleed .reader-reflow-page {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* السماح بالتمرير الأفقي السلس عند تفعيل التكبير */
+.reader-viewport.is-zoomed {
+  overflow-x: auto;
+}
+
 .reader-viewport.mode-horizontal {
   overflow-y: auto;
   display: flex;
@@ -424,6 +467,10 @@
   align-items: center;
   justify-content: flex-start;
   padding-top: calc(22px + var(--safe-top));
+}
+
+.reader-viewport.mode-horizontal.mode-full-bleed {
+  padding-top: var(--safe-top);
 }
 
 .reader-viewport.mode-dual .reader-pages-host {
@@ -440,6 +487,57 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* شريط التكبير والتصغير الاختياري العائم */
+.reader-zoom-pill {
+  position: fixed;
+  left: 14px;
+  bottom: calc(34px + var(--safe-bottom));
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--reader-bar);
+  border: 1px solid var(--reader-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-md);
+  transition: transform 0.25s var(--ease-spring), bottom 0.25s var(--ease-spring);
+}
+
+.reader-root:not(.bars-hidden) .reader-zoom-pill {
+  bottom: calc(136px + var(--safe-bottom));
+}
+
+.reader-zoom-pill button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--reader-fg);
+  background: var(--reader-surface);
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.reader-zoom-pill button:active {
+  transform: scale(0.9);
+}
+
+.reader-zoom-pill .zoom-reset-btn {
+  width: auto;
+  min-width: 48px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--reader-accent);
 }
 
 /* حاوية صفحة PDF مع العرض الافتراضي (Virtual Scrolling) وطبقة النص العربي */
@@ -488,7 +586,6 @@
   z-index: 4;
 }
 
-/* طبقة النص القابلة للتحديد والبحث فوق PDF مع منع تقطع العربية */
 .reader-pdf-text-layer {
   position: absolute;
   inset: 0;
@@ -578,7 +675,6 @@
   color: var(--reader-fg);
 }
 
-/* ألوان التظليل الدلالي الأربعة */
 mark.saad-hl-amber {
   background: rgba(245, 184, 46, 0.38);
   color: inherit;
@@ -614,7 +710,6 @@ mark.saad-search-hit {
   padding: 0 3px;
 }
 
-/* أزرار التقليب الأفقي بلمسة لطيفة */
 .reader-horiz-nav {
   position: absolute;
   bottom: calc(68px + var(--safe-bottom));
@@ -635,7 +730,6 @@ mark.saad-search-hit {
   opacity: 0.25;
 }
 
-/* بطاقة نهاية المعاينة المجانية الأنيقة */
 .reader-preview-gate-card {
   margin: 26px auto 40px;
   max-width: 460px;
@@ -773,7 +867,6 @@ mark.saad-search-hit {
   animation: sheetSlideDown 0.34s var(--ease-spring);
 }
 
-/* شريط التظليل والأدوات عند تحديد أي نص */
 .reader-selection-bar {
   position: fixed;
   z-index: 38;
@@ -830,7 +923,7 @@ mark.saad-search-hit {
 }
 
 /* ============================================================================
- * 5. لوحات الطبقة الثانية الزجاجية (المظهر، الصوت، الأدوات، الفهرس، البحث، الاقتباس)
+ * 5. لوحات الطبقة الثانية الزجاجية + مازج الأصوات المتعددة
  * ========================================================================== */
 
 .reader-drawer-backdrop {
@@ -976,6 +1069,50 @@ mark.saad-search-hit {
   .tools-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+.sound-mixer-card {
+  border-radius: var(--radius-md);
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.sound-mixer-card.active {
+  background: var(--reader-accent-soft);
+  border-color: var(--reader-accent);
+}
+
+.sound-mixer-toggle {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--reader-fg);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.sound-mixer-card.active .sound-mixer-toggle {
+  color: var(--reader-accent);
+}
+
+.sound-mixer-toggle svg {
+  width: 22px;
+  height: 22px;
+}
+
+.sound-vol-mini {
+  width: 100%;
+  accent-color: var(--reader-accent);
+  height: 4px;
+  cursor: pointer;
 }
 
 .sound-tile,
