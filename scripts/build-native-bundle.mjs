@@ -94,7 +94,6 @@ async function bundleLocalVendors() {
   const vendorDir = path.join(DIST_DIR, "vendor");
   ensureDir(vendorDir);
 
-  // 2.1 Lucide UMD
   const lucideCandidates = [
     path.join(NODE_MODULES, "lucide", "dist", "umd", "lucide.min.js"),
     path.join(NODE_MODULES, "lucide", "dist", "umd", "lucide.js")
@@ -103,7 +102,6 @@ async function bundleLocalVendors() {
   if (!lucideSrc) throw new Error("lucide UMD bundle not found in node_modules/lucide.");
   fs.copyFileSync(lucideSrc, path.join(vendorDir, "lucide.min.js"));
 
-  // 2.2 PDF.js + Worker + Arabic CMaps + Standard Fonts
   const pdfSrcRoot = path.join(NODE_MODULES, "pdfjs-dist");
   const pdfDestRoot = path.join(vendorDir, "pdfjs");
   ensureDir(path.join(pdfDestRoot, "build"));
@@ -118,7 +116,6 @@ async function bundleLocalVendors() {
   copyDirRecursive(path.join(pdfSrcRoot, "cmaps"), path.join(pdfDestRoot, "cmaps"));
   copyDirRecursive(path.join(pdfSrcRoot, "standard_fonts"), path.join(pdfDestRoot, "standard_fonts"));
 
-  // 2.3 JSZip كملف ESM محلي واحد مضغوط
   await esbuild.build({
     entryPoints: [path.join(NODE_MODULES, "jszip", "lib", "index.js")],
     bundle: true,
@@ -149,10 +146,13 @@ import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { PushNotifications } from "@capacitor/push-notifications";
-import { KeepAwake } from "@capacitor-community/keep-awake";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 
 const SaadNative = registerPlugin("SaadNative");
+const KeepAwake = {
+  keepAwake: () => SaadNative.setKeepAwake({ enabled: true }),
+  allowSleep: () => SaadNative.setKeepAwake({ enabled: false })
+};
 
 window.__SAAD_NATIVE__ = {
   isNative: Capacitor.isNativePlatform(),
@@ -181,7 +181,6 @@ import "./www/js/app.js";
   const saadRewritePlugin = {
     name: "saad-offline-rewrite",
     setup(build) {
-      // تحويل استيرادات Firebase من gstatic CDN إلى حزمة firebase المحلية
       build.onResolve(
         { filter: /^https:\/\/www\.gstatic\.com\/firebasejs\/[^/]+\/firebase-([a-z0-9-]+)\.js$/i },
         (args) => {
@@ -194,7 +193,6 @@ import "./www/js/app.js";
         }
       );
 
-      // تحويل روابط PDF.js وJSZip الديناميكية داخل ملفات www/js إلى المسارات المحلية /vendor/
       build.onLoad({ filter: /[\\/]www[\\/]js[\\/].+\.js$/ }, async (args) => {
         let code = await fs.promises.readFile(args.path, "utf8");
         code = code.replace(
@@ -240,7 +238,6 @@ function buildNativeIndexHtml() {
   const srcHtmlPath = path.join(WWW_DIR, "index.html");
   let html = fs.readFileSync(srcHtmlPath, "utf8");
 
-  // إزالة preconnect وGoogle Fonts واستبدالها بالخطوط المحلية المضمّنة
   html = html.replace(/<link[^>]*fonts\.googleapis\.com[^>]*>\s*/gi, "");
   html = html.replace(/<link[^>]*fonts\.gstatic\.com[^>]*>\s*/gi, "");
   html = html.replace(
@@ -248,13 +245,11 @@ function buildNativeIndexHtml() {
     `<title>$1</title>\n  <link rel="stylesheet" href="./vendor/fonts/fonts.css" />`
   );
 
-  // استبدال Lucide CDN بالنسخة المحلية
   html = html.replace(
     /<script[^>]*unpkg\.com\/lucide[^>]*><\/script>/i,
     `<script src="./vendor/lucide.min.js" defer></script>`
   );
 
-  // ربط الحزمة المحلية المجمّعة
   html = html.replace(
     /<script\s+type="module"\s+src="\.\/js\/app\.js"\s*><\/script>/i,
     `<script type="module" src="./js/app.bundle.js"></script>`
@@ -272,7 +267,6 @@ async function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   ensureDir(DIST_DIR);
 
-  // نسخ جميع ملفات www عدا js وindex.html (لأنهما يُجمّعان ويعالَجان محلياً)
   copyDirRecursive(WWW_DIR, DIST_DIR, { skipDirs: new Set(["js"]) });
   const copiedHtml = path.join(DIST_DIR, "index.html");
   if (fs.existsSync(copiedHtml)) fs.rmSync(copiedHtml);
