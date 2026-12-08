@@ -1,7 +1,7 @@
 /* ============================================================================
  * منصة «ص» — محرك القارئ الاحترافي الموحّد (سحابي + محلي)
- * PDF (CMaps + Virtual Scrolling + قص الهوامش) • EPUB (OPF Spine) • TXT
- * نظام الطبقتين النظيف + كافة الأدوات الاحترافية والمبتكرة
+ * PDF (CMaps + Virtual Scrolling + قص الهوامش وملء الشاشة + التكبير المرن)
+ * EPUB (OPF Spine) • TXT • نظام الطبقتين النظيف + مازج الأصوات المتعددة
  * ========================================================================== */
 
 import {
@@ -18,7 +18,8 @@ import {
   recordActivityMinutes,
   addBookmarkOrHighlight,
   deleteBookmarkOrHighlight,
-  incrementBookCounter
+  incrementBookCounter,
+  refreshBookFromCloud
 } from "./core-sync.js";
 import {
   haptic,
@@ -95,22 +96,24 @@ const session = {
   // محركات المحتوى
   pdfDoc: null,
   isScannedPdf: false,
+  fullBleed: false,
   cropMargins: false,
-  pdfZoom: 1,
+  zoomScale: 1,
+  zoomRerenderTimerId: null,
   renderedPdfPages: new Set(),
   renderingPdfPages: new Set(),
   pageObserver: null,
   pageTrackerObserver: null,
 
   reflowPages: [], // { pageNum, title, html, plainText }
-  pagesTextCache: [], // نصوص الصفحات المستخرجة للبحث والرادار والمعجم
+  pagesTextCache: [],
   toc: [], // { title, page }
   epubObjectUrls: [],
 
   // الواجهة والأدوات
   barsVisible: true,
-  activeDrawer: null, // appearance | audio | tools | toc | search | marks | radar | quote | dict
-  brightnessDim: 0, // 0..0.72
+  activeDrawer: null,
+  brightnessDim: 0,
   orientationLock: "unlock",
   focusLens: null,
   handsFree: null,
@@ -146,7 +149,6 @@ async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
   const accessMode = initialProbe.accessMode;
   const previewPercent = initialProbe.previewPercent;
 
-  // استخراج الحجم الكلي من Content-Range إن كان البث الجزئي مفعّلاً (206)
   let totalSize = 0;
   const crMatch = /\/(\d+)$/.exec(initialProbe.contentRange || "");
   if (crMatch) totalSize = Number(crMatch[1]);
@@ -155,7 +157,6 @@ async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
   const firstChunkBuf = await initialProbe.response.arrayBuffer();
   const firstChunk = new Uint8Array(firstChunkBuf);
 
-  // إذا كان الملف صغيراً أو عاد كاملاً في الطلب الأول، نمرره مباشرة بلا طلبات إضافية
   if (initialProbe.status === 200 || (totalSize > 0 && firstChunk.byteLength >= totalSize)) {
     if (onProgress) onProgress(100);
     const loadingTask = pdfjs.getDocument({
@@ -169,7 +170,6 @@ async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
     return { pdfDoc, accessMode, previewPercent };
   }
 
-  // بناء ناقل Range مخصص يمرّر التوكن المتجدد تلقائياً في كل جزء
   const rangeTransport = new pdfjs.PDFDataRangeTransport(totalSize, firstChunk);
   rangeTransport.requestDataRange = async (begin, end) => {
     try {
@@ -241,7 +241,6 @@ function sanitizeChapterHtml(docBody, opfItemPath, zipImageMap) {
   clone.querySelectorAll("script, style, link, iframe, object, embed").forEach((n) => n.remove());
 
   clone.querySelectorAll("*").forEach((el) => {
-    // إزالة أي تباعد حروف أو خطوط مكسورة تسبب تقطع الحروف العربية
     if (el.style) {
       el.style.letterSpacing = "";
       el.style.fontFamily = "";
@@ -253,7 +252,6 @@ function sanitizeChapterHtml(docBody, opfItemPath, zipImageMap) {
     el.removeAttribute("face");
   });
 
-  // ربط الصور المضمنة داخل ملف EPUB بروابط Object URL فعلية
   clone.querySelectorAll("img, image").forEach((img) => {
     const rawSrc = img.getAttribute("src") || img.getAttribute("xlink:href") || img.getAttribute("href") || "";
     if (!rawSrc || /^https?:|^data:|^blob:/i.test(rawSrc)) return;
@@ -303,7 +301,6 @@ async function parseEpubBuffer(arrayBuffer) {
     if (mediaType.includes("dtbncx")) ncxPath = fullPath;
   });
 
-  // تجهيز روابط الصور داخل الحزمة
   const zipImageMap = new Map();
   for (const item of manifest.values()) {
     if (item.mediaType.startsWith("image/")) {
@@ -317,7 +314,6 @@ async function parseEpubBuffer(arrayBuffer) {
     }
   }
 
-  // قراءة عناصر الفهرس من NAV أو NCX
   const tocHrefMap = new Map();
   if (navPath) {
     const navStr = await zip.file(navPath)?.async("string");
@@ -346,7 +342,6 @@ async function parseEpubBuffer(arrayBuffer) {
     }
   }
 
-  // استخراج الفصول بالترتيب الدقيق لـ OPF Spine
   const spineIds = Array.from(opfDoc.querySelectorAll("spine > itemref"))
     .map((ref) => ref.getAttribute("idref"))
     .filter(Boolean);
@@ -564,16 +559,15 @@ function cropCanvasMarginsSmart(sourceCanvas) {
 
   if (!foundInk) return sourceCanvas;
 
-  const padX = Math.round(w * 0.025);
-  const padY = Math.round(h * 0.02);
+  const padX = Math.round(w * 0.018);
+  const padY = Math.round(h * 0.015);
   const sx = Math.max(0, minX - padX);
   const sy = Math.max(0, minY - padY);
   const sw = Math.min(w - sx, maxX - minX + padX * 2);
   const sh = Math.min(h - sy, maxY - minY + padY * 2);
 
-  // لا تقص إن كانت الصفحة ممتلئة أصلاً
-  if (sw > w * 0.94 && sh > h * 0.94) return sourceCanvas;
-  if (sw < w * 0.25 || sh < h * 0.2) return sourceCanvas;
+  if (sw > w * 0.95 && sh > h * 0.95) return sourceCanvas;
+  if (sw < w * 0.22 || sh < h * 0.18) return sourceCanvas;
 
   const cropped = document.createElement("canvas");
   cropped.width = sw;
@@ -589,10 +583,13 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
   session.renderingPdfPages.add(pageNum);
   try {
     const page = await session.pdfDoc.getPage(pageNum);
-    const hostWidth = Math.max(280, slotEl.clientWidth || Math.min(window.innerWidth - 24, 760));
+    const hostWidth = Math.max(
+      280,
+      slotEl.clientWidth || (session.fullBleed ? window.innerWidth : Math.min(window.innerWidth - 24, 760))
+    );
     const baseViewport = page.getViewport({ scale: 1 });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const displayScale = (hostWidth / baseViewport.width) * session.pdfZoom;
+    const displayScale = (hostWidth / baseViewport.width) * Math.max(1, session.zoomScale);
     const renderViewport = page.getViewport({ scale: displayScale * dpr });
 
     const offscreen = document.createElement("canvas");
@@ -606,7 +603,8 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
 
     if (!session.isOpen || !slotEl.isConnected) return;
 
-    const finalCanvas = session.cropMargins ? cropCanvasMarginsSmart(offscreen) : offscreen;
+    const shouldCrop = session.cropMargins || session.fullBleed;
+    const finalCanvas = shouldCrop ? cropCanvasMarginsSmart(offscreen) : offscreen;
     finalCanvas.className = "reader-pdf-canvas";
 
     const ratio = finalCanvas.height / finalCanvas.width;
@@ -614,8 +612,7 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
     slotEl.innerHTML = "";
     slotEl.appendChild(finalCanvas);
 
-    // بناء طبقة نصية خفيفة قابلة للتحديد في ملفات PDF النصية (بدون قص الهوامش)
-    if (!session.isScannedPdf && !session.cropMargins) {
+    if (!session.isScannedPdf && !shouldCrop && Math.abs(session.zoomScale - 1) < 0.04) {
       const textContent = await page.getTextContent().catch(() => null);
       if (textContent && textContent.items.length > 0 && slotEl.isConnected) {
         const plain = cleanArabicPresentationText(textContent.items.map((it) => it.str || "").join(" "));
@@ -681,7 +678,7 @@ function unloadDistantPdfPages(centerPage) {
 }
 
 /* ============================================================================
- * 5. هيكل القارئ الموحّد (الطبقة الأولى + الطبقة الثانية + التفاعلات)
+ * 5. هيكل القارئ الموحّد (الطبقة الأولى + الطبقة الثانية + التكبير المرن)
  * ========================================================================== */
 
 function getCurrentChapterTitle(pageNum = session.currentPage) {
@@ -709,14 +706,68 @@ function applyReaderTypographyVars() {
   const root = session.rootEl;
   if (!root) return;
   const p = Store.prefs;
+  const effectiveFontSize =
+    session.format === "pdf"
+      ? Number(p.readerFontSize || 19)
+      : Math.round(Number(p.readerFontSize || 19) * session.zoomScale);
+
   root.setAttribute("data-theme", p.readerTheme || "warm");
   root.style.setProperty("--reader-font", `"${p.readerFont || "IBM Plex Sans Arabic"}", "IBM Plex Sans Arabic", sans-serif`);
-  root.style.setProperty("--reader-font-size", `${Number(p.readerFontSize || 19)}px`);
+  root.style.setProperty("--reader-font-size", `${effectiveFontSize}px`);
   root.style.setProperty("--reader-line-height", String(Number(p.readerLineHeight || 1.9)));
   root.style.setProperty("--reader-margins", `${Number(p.readerMargins || 22)}px`);
 
+  const vp = root.querySelector("#reader-viewport");
+  const host = root.querySelector("#reader-pages-host");
+  if (vp) {
+    vp.classList.toggle("mode-full-bleed", Boolean(session.fullBleed));
+    vp.classList.toggle("is-zoomed", session.zoomScale > 1.02);
+  }
+  if (host) {
+    if (session.format === "pdf" && Math.abs(session.zoomScale - 1) >= 0.02) {
+      host.style.width = `${Math.round(session.zoomScale * 100)}%`;
+      host.style.maxWidth = "none";
+    } else {
+      host.style.width = "";
+      host.style.maxWidth = "";
+    }
+  }
+
   const slim = root.querySelector("#reader-slim-footer");
   slim?.classList.toggle("hidden", p.readerSlimFooter === false);
+
+  syncZoomPillUI();
+}
+
+function syncZoomPillUI() {
+  const root = session.rootEl;
+  if (!root) return;
+  const pill = root.querySelector("#reader-zoom-pill");
+  const resetBtn = root.querySelector("#btn-zoom-reset");
+  if (!pill) return;
+
+  const shouldShow = Boolean(Store.prefs.readerShowZoomControls) || Math.abs(session.zoomScale - 1) >= 0.02;
+  pill.classList.toggle("hidden", !shouldShow);
+  if (resetBtn) {
+    resetBtn.textContent = `${Math.round(session.zoomScale * 100)}%`;
+  }
+}
+
+function setZoomScale(nextScale, { persist = false } = {}) {
+  const clamped = Math.max(0.75, Math.min(2.5, Number(Number(nextScale || 1).toFixed(2))));
+  session.zoomScale = clamped;
+  applyReaderTypographyVars();
+
+  if (persist) {
+    updatePreferences({ readerZoomScale: clamped }).catch(() => {});
+  }
+
+  if (session.format === "pdf") {
+    clearTimeout(session.zoomRerenderTimerId);
+    session.zoomRerenderTimerId = setTimeout(() => {
+      if (session.isOpen) renderActiveReadingMode();
+    }, 260);
+  }
 }
 
 function setBarsVisible(visible) {
@@ -763,10 +814,8 @@ function updateProgressChrome() {
   if (slimRight) slimRight.textContent = eta;
   if (slimFill) slimFill.style.width = `${pct}%`;
 
-  // تطبيق الجو الصوتي المربوط بهذا الفصل تلقائياً إن وُجد
   ReaderAudio.applyChapterSoundIfBound(session.bookId, chapter);
 
-  // التحقق من وجود علامة مرجعية على الصفحة الحالية
   const hasBookmark = Store.bookmarksAndHighlights.some(
     (m) => m.bookId === session.bookId && m.kind === "bookmark" && Number(m.page) === p
   );
@@ -920,6 +969,7 @@ function renderVerticalPages() {
   vp.classList.remove("mode-horizontal");
   vp.classList.toggle("mode-dual", isDual);
   horizNav?.classList.add("hidden");
+  applyReaderTypographyVars();
 
   host.innerHTML = "";
   const maxPage = session.allowedMaxPage || session.totalPages;
@@ -959,7 +1009,6 @@ function renderVerticalPages() {
 
   host.querySelector("#btn-preview-close-reader")?.addEventListener("click", () => closeReader());
 
-  // العرض الافتراضي التلقائي لصفحات PDF (يرسم بسلاسة أثناء التمرير دون أي أزرار)
   if (session.format === "pdf") {
     session.pageObserver = new IntersectionObserver(
       (entries) => {
@@ -976,7 +1025,6 @@ function renderVerticalPages() {
     host.querySelectorAll("[data-page-num]").forEach((slot) => session.pageObserver.observe(slot));
   }
 
-  // متتبع الصفحة النشطة أثناء التمرير العمودي
   session.pageTrackerObserver = new IntersectionObserver(
     (entries) => {
       let bestEntry = null;
@@ -1001,7 +1049,6 @@ function renderVerticalPages() {
 
   host.querySelectorAll("[data-page-num]").forEach((el) => session.pageTrackerObserver.observe(el));
 
-  // القفز لموضع التوقف المحفوظ فوراً
   requestAnimationFrame(() => {
     const target = host.querySelector(`[data-page-num="${session.currentPage}"]`);
     target?.scrollIntoView({ behavior: "instant", block: "start" });
@@ -1022,6 +1069,7 @@ function renderHorizontalCurrentView() {
   vp.classList.add("mode-horizontal");
   vp.classList.toggle("mode-dual", isDual);
   horizNav?.classList.remove("hidden");
+  applyReaderTypographyVars();
 
   const maxPage = session.allowedMaxPage || session.totalPages;
   const pagesToShow = [session.currentPage];
@@ -1070,7 +1118,7 @@ function renderActiveReadingMode() {
 }
 
 /* ============================================================================
- * 7. إيماءات الحواف (السطوع المستقل وصوت الأجواء) والتحديد النصي
+ * 7. إيماءات الحواف (السطوع المستقل وصوت الأجواء)، القرص بإصبعين، والتحديد النصي
  * ========================================================================== */
 
 function showEdgeHud(icon, text) {
@@ -1088,16 +1136,33 @@ function showEdgeHud(icon, text) {
   session.edgeHudTimerId = setTimeout(() => hud.classList.add("hidden"), 950);
 }
 
+function getTouchDistance(t1, t2) {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+}
+
 function bindStageGestures(stageEl, vpEl) {
   let startX = 0;
   let startY = 0;
   let edgeMode = null; // brightness | audio
   let moved = false;
 
+  // متغيرات القرص بإصبعين (Pinch-to-Zoom)
+  let pinching = false;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+
   stageEl.addEventListener(
     "touchstart",
     (e) => {
+      if (e.touches.length === 2) {
+        pinching = true;
+        edgeMode = null;
+        pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+        pinchStartScale = session.zoomScale;
+        return;
+      }
       if (e.touches.length !== 1) return;
+      pinching = false;
       const t = e.touches[0];
       startX = t.clientX;
       startY = t.clientY;
@@ -1114,6 +1179,16 @@ function bindStageGestures(stageEl, vpEl) {
   stageEl.addEventListener(
     "touchmove",
     (e) => {
+      if (pinching && e.touches.length === 2 && pinchStartDist > 10) {
+        e.preventDefault();
+        const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
+        const ratio = currentDist / pinchStartDist;
+        const nextScale = Math.max(0.75, Math.min(2.5, Number((pinchStartScale * ratio).toFixed(2))));
+        setZoomScale(nextScale, { persist: false });
+        showEdgeHud("zoom-in", `التكبير ${Math.round(nextScale * 100)}%`);
+        return;
+      }
+
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
       const dx = t.clientX - startX;
@@ -1138,17 +1213,28 @@ function bindStageGestures(stageEl, vpEl) {
         }
       }
     },
-    { passive: true }
+    { passive: false }
   );
 
   stageEl.addEventListener(
     "touchend",
     (e) => {
-      if (Store.prefs.readerMode === "horizontal" && !edgeMode && e.changedTouches.length === 1) {
+      if (pinching && e.touches.length < 2) {
+        pinching = false;
+        moved = true;
+        updatePreferences({ readerZoomScale: session.zoomScale }).catch(() => {});
+        return;
+      }
+
+      if (
+        Store.prefs.readerMode === "horizontal" &&
+        !edgeMode &&
+        session.zoomScale <= 1.03 &&
+        e.changedTouches.length === 1
+      ) {
         const dx = e.changedTouches[0].clientX - startX;
         const dy = e.changedTouches[0].clientY - startY;
         if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          // في الكتاب العربي RTL: السحب لليمين يقلب للصفحة التالية ولليسار للسابقة
           const step = Boolean(Store.prefs.readerDualPage) && window.innerWidth >= 820 ? 2 : 1;
           if (dx > 0) setCurrentPage(session.currentPage + step);
           else setCurrentPage(session.currentPage - step);
@@ -1159,14 +1245,13 @@ function bindStageGestures(stageEl, vpEl) {
     { passive: true }
   );
 
-  // لمسة منتصف الصفحة تُظهر وتُخفي الأشرطة بهدوء
   vpEl.addEventListener("click", (e) => {
     if (moved) return;
     const sel = window.getSelection?.()?.toString().trim();
     if (sel && sel.length > 0) return;
     if (e.target.closest("button, a, input, textarea, .reader-preview-gate-card")) return;
 
-    if (Store.prefs.readerMode === "horizontal") {
+    if (Store.prefs.readerMode === "horizontal" && session.zoomScale <= 1.03) {
       const ratioX = e.clientX / window.innerWidth;
       const step = Boolean(Store.prefs.readerDualPage) && window.innerWidth >= 820 ? 2 : 1;
       if (ratioX < 0.24) {
@@ -1182,7 +1267,6 @@ function bindStageGestures(stageEl, vpEl) {
     setBarsVisible(!session.barsVisible);
   });
 
-  // مراقبة تحديد النص لإظهار شريط التظليل والقاموس وبطاقة الاقتباس
   document.addEventListener("selectionchange", handleTextSelectionChange);
 }
 
@@ -1203,8 +1287,8 @@ function handleTextSelectionChange() {
 }
 
 /* ============================================================================
- * 8. لوحات الطبقة الثانية الزجاجية (المظهر، المسرح الصوتي، الأدوات، الفهرس، البحث،
- *    العلامات، رادار الشخصيات، المعجم السريع، واستوديو بطاقات الاقتباس)
+ * 8. لوحات الطبقة الثانية الزجاجية (المظهر، مازج الأصوات المتعددة، الأدوات،
+ *    الفهرس، البحث، العلامات مع التأكيد، رادار الشخصيات، المعجم، والاقتباس)
  * ========================================================================== */
 
 function closeDrawer() {
@@ -1266,6 +1350,43 @@ function openAppearanceDrawer() {
         </div>
       </div>
 
+      <!-- الميزات الاختيارية لملء الشاشة وقص الهوامش والتكبير المرن -->
+      <div class="reader-control-row">
+        <div style="min-width:0;">
+          <div class="reader-control-label">وضع ملء الشاشة (من الحافة للحافة)</div>
+          <small style="font-size:0.74rem;color:var(--reader-muted);">يمد الصفحة على كامل عرض الشاشة لتقريب القراءة</small>
+        </div>
+        <button type="button" class="saad-switch ${session.fullBleed ? "on" : ""}" id="sw-full-bleed" aria-label="وضع ملء الشاشة"></button>
+      </div>
+
+      ${
+        isPdf
+          ? `
+        <div class="reader-control-row">
+          <div style="min-width:0;">
+            <div class="reader-control-label">قص الهوامش البيضاء تلقائياً</div>
+            <small style="font-size:0.74rem;color:var(--reader-muted);">يزيل الفراغات البيضاء المحيطة بصفحات PDF</small>
+          </div>
+          <button type="button" class="saad-switch ${session.cropMargins ? "on" : ""}" id="sw-crop-margins" aria-label="قص الهوامش"></button>
+        </div>
+      `
+          : ""
+      }
+
+      <div class="reader-control-row">
+        <span class="reader-control-label">تكبير وتصغير الصفحة</span>
+        <div class="reader-stepper">
+          <button type="button" data-step-zoom="-0.15" aria-label="تصغير">−</button>
+          <strong id="val-reader-zoom">${Math.round(session.zoomScale * 100)}%</strong>
+          <button type="button" data-step-zoom="0.15" aria-label="تكبير">+</button>
+        </div>
+      </div>
+
+      <div class="reader-control-row">
+        <span class="reader-control-label">إظهار شريط التكبير العائم على الشاشة</span>
+        <button type="button" class="saad-switch ${p.readerShowZoomControls ? "on" : ""}" id="sw-show-zoom-pill" aria-label="إظهار شريط التكبير"></button>
+      </div>
+
       ${
         !isPdf
           ? `
@@ -1311,21 +1432,7 @@ function openAppearanceDrawer() {
           </div>
         </div>
       `
-          : `
-        <div class="reader-control-row">
-          <span class="reader-control-label">قص الهوامش البيضاء تلقائياً</span>
-          <button type="button" class="saad-switch ${session.cropMargins ? "on" : ""}" id="sw-crop-margins" aria-label="قص الهوامش"></button>
-        </div>
-
-        <div class="reader-control-row">
-          <span class="reader-control-label">تكبير الصفحة</span>
-          <div class="reader-stepper">
-            <button type="button" data-step-zoom="-0.15">−</button>
-            <strong id="val-pdf-zoom">${Math.round(session.pdfZoom * 100)}%</strong>
-            <button type="button" data-step-zoom="0.15">+</button>
-          </div>
-        </div>
-      `
+          : ""
       }
 
       <div class="reader-control-row">
@@ -1364,6 +1471,39 @@ function openAppearanceDrawer() {
     });
   });
 
+  body.querySelector("#sw-full-bleed")?.addEventListener("click", async (e) => {
+    session.fullBleed = !session.fullBleed;
+    e.currentTarget.classList.toggle("on", session.fullBleed);
+    haptic("light");
+    await updatePreferences({ readerFullBleed: session.fullBleed });
+    applyReaderTypographyVars();
+    if (session.format === "pdf") renderActiveReadingMode();
+  });
+
+  body.querySelector("#sw-crop-margins")?.addEventListener("click", async (e) => {
+    session.cropMargins = !session.cropMargins;
+    e.currentTarget.classList.toggle("on", session.cropMargins);
+    haptic("light");
+    await updatePreferences({ readerCropMargins: session.cropMargins });
+    renderActiveReadingMode();
+  });
+
+  body.querySelectorAll("[data-step-zoom]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      haptic("light");
+      const next = session.zoomScale + Number(btn.getAttribute("data-step-zoom"));
+      setZoomScale(next, { persist: true });
+      body.querySelector("#val-reader-zoom").textContent = `${Math.round(session.zoomScale * 100)}%`;
+    });
+  });
+
+  body.querySelector("#sw-show-zoom-pill")?.addEventListener("click", async (e) => {
+    const next = !Store.prefs.readerShowZoomControls;
+    await updatePreferences({ readerShowZoomControls: next });
+    e.currentTarget.classList.toggle("on", next);
+    syncZoomPillUI();
+  });
+
   body.querySelectorAll("[data-rfont]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       haptic("light");
@@ -1397,21 +1537,6 @@ function openAppearanceDrawer() {
       await updatePreferences({ readerMargins: next });
       applyReaderTypographyVars();
       body.querySelector("#val-margins").textContent = String(next);
-    });
-  });
-
-  body.querySelector("#sw-crop-margins")?.addEventListener("click", (e) => {
-    session.cropMargins = !session.cropMargins;
-    e.currentTarget.classList.toggle("on", session.cropMargins);
-    haptic("light");
-    renderActiveReadingMode();
-  });
-
-  body.querySelectorAll("[data-step-zoom]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      session.pdfZoom = Math.max(0.85, Math.min(2.2, Number((session.pdfZoom + Number(btn.getAttribute("data-step-zoom"))).toFixed(2))));
-      body.querySelector("#val-pdf-zoom").textContent = `${Math.round(session.pdfZoom * 100)}%`;
-      renderActiveReadingMode();
     });
   });
 
@@ -1449,43 +1574,62 @@ function openAppearanceDrawer() {
 function openAudioDrawer() {
   const st = ReaderAudio.getState();
   const curChapter = getCurrentChapterTitle();
-  const boundSound = ReaderAudio.getChapterSound(session.bookId, curChapter);
+  const boundMix = ReaderAudio.getChapterMix(session.bookId, curChapter);
 
   const body = openDrawer("audio", {
-    title: "المسرح الصوتي اللانهائي",
+    title: "المسرح الصوتي اللانهائي (مازج الأجواء)",
     icon: "music-2",
     bodyHtml: `
+      <p style="font-size:0.82rem;color:var(--reader-muted);line-height:1.6;">
+        يمكنك تشغيل ومزج أكثر من جو صوتي في نفس اللحظة والتحكم بدرجة صوت كل طبقة بشكل مستقل.
+      </p>
+
       <div class="sounds-grid">
-        ${AMBIENT_PRESETS.map(
-          (preset) => `
-          <button type="button" class="sound-tile ${st.isPlaying && st.activeSoundId === preset.id ? "active" : ""}" data-sound-id="${preset.id}">
-            <i data-lucide="${preset.icon}"></i>
-            <span>${preset.label}</span>
-          </button>
-        `
-        ).join("")}
+        ${AMBIENT_PRESETS.map((preset) => {
+          const isOn = ReaderAudio.isTrackActive(preset.id);
+          const trackVol = Math.round(ReaderAudio.getTrackVolume(preset.id) * 100);
+          return `
+            <div class="sound-mixer-card ${isOn ? "active" : ""}">
+              <button type="button" class="sound-mixer-toggle" data-sound-id="${preset.id}">
+                <i data-lucide="${preset.icon}"></i>
+                <span>${preset.label}</span>
+              </button>
+              <input
+                type="range"
+                class="sound-vol-mini"
+                data-track-vol="${preset.id}"
+                min="5"
+                max="100"
+                value="${trackVol}"
+                aria-label="درجة صوت ${preset.label}"
+              />
+            </div>
+          `;
+        }).join("")}
       </div>
 
       <input type="file" id="input-custom-ambient-audio" accept="audio/*" class="hidden" />
 
-      ${
-        st.customFileName
-          ? `<div style="font-size:0.8rem;color:var(--reader-muted);text-align:center;">المقطع المختار: ${session.ctx.escapeHtml(st.customFileName)}</div>`
-          : ""
-      }
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-pick-custom-audio">
+          <i data-lucide="folder-open"></i>
+          <span>${st.customFileName ? `تغيير المقطع: ${session.ctx.escapeHtml(st.customFileName)}` : "اختيار مقطع صوتي من جهازي"}</span>
+        </button>
+        ${st.activeCount > 0 ? `<span class="stat-pill">${st.activeCount} أصوات نشطة معاً</span>` : ""}
+      </div>
 
       <div class="reader-control-row">
-        <span class="reader-control-label">مستوى الصوت</span>
+        <span class="reader-control-label">مستوى الصوت العام</span>
         <input type="range" id="range-ambient-vol" min="5" max="100" value="${Math.round(st.volume * 100)}" style="width:165px;" />
       </div>
 
       <div class="reader-control-row">
         <div style="min-width:0;">
-          <div class="reader-control-label">ربط الجو بالفصل الحالي</div>
+          <div class="reader-control-label">ربط هذا المزيج بالفصل الحالي</div>
           <small style="font-size:0.74rem;color:var(--reader-muted);">${session.ctx.escapeHtml(curChapter)}</small>
         </div>
-        <button type="button" class="btn btn-sm ${boundSound ? "btn-soft" : "btn-ghost"}" id="btn-bind-chapter-audio">
-          <span>${boundSound ? "إلغاء الربط" : "ربط الآن"}</span>
+        <button type="button" class="btn btn-sm ${boundMix.length > 0 ? "btn-soft" : "btn-ghost"}" id="btn-bind-chapter-audio">
+          <span>${boundMix.length > 0 ? "إلغاء الربط" : "ربط المزيج"}</span>
         </button>
       </div>
 
@@ -1494,7 +1638,7 @@ function openAudioDrawer() {
           ? `
         <button type="button" class="btn btn-danger-soft btn-block" id="btn-stop-ambient">
           <i data-lucide="volume-x"></i>
-          <span>إيقاف المسرح الصوتي</span>
+          <span>إيقاف جميع الأصوات</span>
         </button>
       `
           : ""
@@ -1518,11 +1662,22 @@ function openAudioDrawer() {
     });
   });
 
+  body.querySelectorAll("[data-track-vol]").forEach((slider) => {
+    slider.addEventListener("input", (e) => {
+      const sid = slider.getAttribute("data-track-vol");
+      ReaderAudio.setTrackVolume(sid, Number(e.target.value) / 100);
+    });
+  });
+
+  body.querySelector("#btn-pick-custom-audio")?.addEventListener("click", () => {
+    fileInput?.click();
+  });
+
   fileInput?.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     ReaderAudio.setCustomFile(file);
-    session.ctx.showToast("تم تشغيل المقطع الصوتي في المسرح اللانهائي.", "success");
+    session.ctx.showToast("تمت إضافة المقطع الصوتي إلى المسرح.", "success");
     openAudioDrawer();
   });
 
@@ -1531,14 +1686,18 @@ function openAudioDrawer() {
   });
 
   body.querySelector("#btn-bind-chapter-audio")?.addEventListener("click", () => {
-    if (boundSound) {
-      ReaderAudio.bindChapterSound(session.bookId, curChapter, "");
-      session.ctx.showToast("تم إلغاء ربط الجو الصوتي بهذا الفصل.", "default");
-    } else if (ReaderAudio.activeSoundId) {
-      ReaderAudio.bindChapterSound(session.bookId, curChapter, ReaderAudio.activeSoundId);
-      session.ctx.showToast("سيعمل هذا الجو تلقائياً كلما وصلت لهذا الفصل.", "success");
+    if (boundMix.length > 0) {
+      ReaderAudio.bindChapterMix(session.bookId, curChapter, null);
+      session.ctx.showToast("تم إلغاء ربط المزيج الصوتي بهذا الفصل.", "default");
+    } else if (ReaderAudio.activeSoundIds.length > 0) {
+      const currentMix = ReaderAudio.activeSoundIds.map((id) => ({
+        id,
+        volume: ReaderAudio.getTrackVolume(id)
+      }));
+      ReaderAudio.bindChapterMix(session.bookId, curChapter, currentMix);
+      session.ctx.showToast("سيعمل هذا المزيج الصوتي تلقائياً عند الوصول لهذا الفصل.", "success");
     } else {
-      session.ctx.showToast("شغّل جواً صوتياً أولاً ثم اربطه بالفصل.", "warning");
+      session.ctx.showToast("شغّل صوتاً واحداً على الأقل ثم اربطه بالفصل.", "warning");
       return;
     }
     openAudioDrawer();
@@ -2030,8 +2189,19 @@ function openMarksDrawer() {
 
   body.querySelectorAll("[data-mark-del]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const ok = await session.ctx.confirmAction({
+        title: "حذف الإشارة",
+        message: "هل أنت متأكد من حذف هذه العلامة أو التظليل نهائياً؟",
+        confirmLabel: "نعم، احذف",
+        cancelLabel: "إلغاء",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!ok) return;
+
       await deleteBookmarkOrHighlight(btn.getAttribute("data-mark-del"));
       updateProgressChrome();
+      if (session.format !== "pdf") renderActiveReadingMode();
       openMarksDrawer();
     });
   });
@@ -2190,6 +2360,7 @@ async function openDictionaryDrawer(wordText) {
  * ========================================================================== */
 
 function mountReaderShell(root) {
+  const activeCount = ReaderAudio.getState().activeCount;
   root.innerHTML = `
     <div id="reader-brightness-veil" class="reader-brightness-veil"></div>
 
@@ -2253,6 +2424,13 @@ function mountReaderShell(root) {
       </div>
     </div>
 
+    <!-- شريط التكبير والتصغير الاختياري العائم -->
+    <div id="reader-zoom-pill" class="reader-zoom-pill hidden" aria-label="التحكم بالتكبير">
+      <button type="button" id="btn-zoom-in" aria-label="تكبير">+</button>
+      <button type="button" id="btn-zoom-reset" class="zoom-reset-btn" aria-label="إعادة الضبط">100%</button>
+      <button type="button" id="btn-zoom-out" aria-label="تصغير">−</button>
+    </div>
+
     <!-- مؤشر القراءة النحيف أسفل الصفحة -->
     <div id="reader-slim-footer" class="reader-slim-footer">
       <span id="reader-slim-left"></span>
@@ -2274,9 +2452,10 @@ function mountReaderShell(root) {
           <i data-lucide="palette"></i>
           <span>المظهر والخط</span>
         </button>
-        <button type="button" class="reader-tier-btn" id="btn-tier-audio">
+        <button type="button" class="reader-tier-btn ${activeCount > 0 ? "active" : ""}" id="btn-tier-audio">
           <i data-lucide="music-2"></i>
           <span>الأجواء</span>
+          ${activeCount > 0 ? `<span class="reader-tier-count" id="audio-tier-badge">${activeCount}</span>` : ""}
         </button>
         <button type="button" class="reader-tier-btn" id="btn-tier-tools">
           <i data-lucide="sliders-horizontal"></i>
@@ -2327,11 +2506,24 @@ function bindReaderChromeEvents(root) {
     renderActiveReadingMode();
   });
 
+  // أزرار شريط التكبير والتصغير الاختياري
+  root.querySelector("#btn-zoom-in")?.addEventListener("click", () => {
+    haptic("light");
+    setZoomScale(session.zoomScale + 0.15, { persist: true });
+  });
+  root.querySelector("#btn-zoom-out")?.addEventListener("click", () => {
+    haptic("light");
+    setZoomScale(session.zoomScale - 0.15, { persist: true });
+  });
+  root.querySelector("#btn-zoom-reset")?.addEventListener("click", () => {
+    haptic("light");
+    setZoomScale(1, { persist: true });
+  });
+
   const stepAmount = () => (Boolean(Store.prefs.readerDualPage) && window.innerWidth >= 820 ? 2 : 1);
   root.querySelector("#btn-horiz-prev")?.addEventListener("click", () => setCurrentPage(session.currentPage - stepAmount()));
   root.querySelector("#btn-horiz-next")?.addEventListener("click", () => setCurrentPage(session.currentPage + stepAmount()));
 
-  // شريط التمرير السريع مع معاينة الصفحة والفصل
   const scrubber = root.querySelector("#reader-scrubber");
   const tooltip = root.querySelector("#reader-scrub-tooltip");
   scrubber?.addEventListener("input", () => {
@@ -2344,7 +2536,6 @@ function bindReaderChromeEvents(root) {
     setCurrentPage(Number(scrubber.value), { recordJumpBack: true, scrollToPage: true });
   });
 
-  // أحداث شريط التحديد النصي (تظليل بـ 4 ألوان + ملاحظة + بطاقة اقتباس + معجم + نسخ)
   root.querySelectorAll("[data-hl-color]").forEach((dot) => {
     dot.addEventListener("click", async () => {
       if (!session.selectedText) return;
@@ -2512,8 +2703,9 @@ export async function openReader(opts = {}, appCtx = null) {
   session.jumpBackPage = null;
   session.pdfDoc = null;
   session.isScannedPdf = false;
-  session.cropMargins = false;
-  session.pdfZoom = 1;
+  session.fullBleed = Boolean(Store.prefs.readerFullBleed);
+  session.cropMargins = Boolean(Store.prefs.readerCropMargins);
+  session.zoomScale = Math.max(0.75, Math.min(2.5, Number(Store.prefs.readerZoomScale || 1)));
   session.reflowPages = [];
   session.pagesTextCache = [];
   session.toc = [];
@@ -2524,7 +2716,6 @@ export async function openReader(opts = {}, appCtx = null) {
   session.lastPageChangeMs = Date.now();
   session.abortController = new AbortController();
 
-  // استرجاع الصفحة المحفوظة مسبقاً
   const prevProgress =
     session.source === "local"
       ? {
@@ -2537,8 +2728,8 @@ export async function openReader(opts = {}, appCtx = null) {
 
   root.classList.remove("hidden");
   document.body.classList.add("no-scroll");
-  applyReaderTypographyVars();
   mountReaderShell(root);
+  applyReaderTypographyVars();
 
   session.focusLens = new FocusLensController(root);
   session.handsFree = new HandsFreeController({
@@ -2554,7 +2745,21 @@ export async function openReader(opts = {}, appCtx = null) {
 
   session.unsubPomodoro = ReadingPomodoro.subscribe(updatePomodoroFloatingPill);
   session.unsubAudio = ReaderAudio.subscribe((st) => {
-    root.querySelector("#btn-tier-audio")?.classList.toggle("active", st.isPlaying);
+    const audioBtn = root.querySelector("#btn-tier-audio");
+    if (!audioBtn) return;
+    audioBtn.classList.toggle("active", st.isPlaying);
+    let badge = audioBtn.querySelector("#audio-tier-badge");
+    if (st.activeCount > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.id = "audio-tier-badge";
+        badge.className = "reader-tier-count";
+        audioBtn.appendChild(badge);
+      }
+      badge.textContent = String(st.activeCount);
+    } else {
+      badge?.remove();
+    }
   });
 
   BackButton.push("reader_fullscreen", () => {
@@ -2583,19 +2788,23 @@ export async function openReader(opts = {}, appCtx = null) {
       const buf = await session.localBook.fileBlob.arrayBuffer();
       await hydrateLoadedBuffer(buf, session.format, setLoadProgress);
     } else {
-      // التحقق أولاً من وجود نسخة محفوظة أوفلاين على الجهاز
       const offline = await LocalVault.getOfflineCloudBook(session.bookId).catch(() => null);
       if (offline?.blob) {
         setLoadProgress(40, "جاري الفتح من نسختك المحفوظة...");
         const buf = await offline.blob.arrayBuffer();
         await hydrateLoadedBuffer(buf, offline.format || session.format, setLoadProgress);
       } else {
-        const storageKey = extractBookStorageKey(session.book);
+        // تحديث بيانات الكتاب من السحابة لضمان أحدث ebookKey وصيغة ونسبة معاينة
+        const freshBook = (await refreshBookFromCloud(session.bookId)) || session.book;
+        session.book = freshBook;
+        session.format = String(freshBook?.format || session.format || "pdf").toLowerCase();
+
+        const storageKey = extractBookStorageKey(freshBook);
         if (!storageKey && !session.bookId) {
           throw new Error("ملف هذا الكتاب غير مرفوع رقمياً بعد.");
         }
 
-        const wantPreview = Boolean(opts.previewOnly) || !canReadBookFull(session.book);
+        const wantPreview = Boolean(opts.previewOnly) || !canReadBookFull(freshBook);
         setLoadProgress(25, wantPreview ? "جاري تجهيز المعاينة المجانية..." : "جاري فتح الكتاب...");
 
         if (session.format === "pdf") {
@@ -2649,7 +2858,6 @@ export async function openReader(opts = {}, appCtx = null) {
 
     if (!session.isOpen) return;
 
-    // تطبيق حد المعاينة المجانية بدقة
     session.allowedMaxPage =
       session.accessMode === "preview"
         ? Math.max(1, Math.min(session.totalPages, Math.ceil((session.totalPages * session.previewPercent) / 100)))
@@ -2668,7 +2876,6 @@ export async function openReader(opts = {}, appCtx = null) {
     setBarsVisible(true);
     showWelcomeBackCapsuleIfRelevant(prevProgress);
 
-    // عدّاد دقائق القراءة الحقيقي للمستخدم
     session.minutesTickerId = setInterval(() => {
       if (session.isOpen && !document.hidden) {
         recordActivityMinutes({ readingMinutes: 1 }).catch(() => {});
@@ -2733,6 +2940,7 @@ export function closeReader() {
   clearTimeout(session.progressSaveTimerId);
   clearTimeout(session.barsAutoHideTimerId);
   clearTimeout(session.edgeHudTimerId);
+  clearTimeout(session.zoomRerenderTimerId);
 
   teardownPageObservers();
   closeDrawer();
