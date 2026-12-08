@@ -37,6 +37,7 @@ import {
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js";
 import { ReaderEngine } from "./reader-engine.js";
+import { PodcastEngine } from "./podcast-engine.js";
 
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
@@ -82,7 +83,7 @@ const els = {
 const Engines = {
   discovery: DiscoveryEngine,
   reader: ReaderEngine,
-  podcast: null,
+  podcast: PodcastEngine,
   library: null,
   author: null,
   settings: null
@@ -654,7 +655,6 @@ function bindImageWithFallback(imgEl, fallbackEl, srcUrl) {
     imgEl.src = srcUrl;
   }
 
-  // معالجة التحميل الفوري من كاش المتصفح حيث لا يُطلَق حدث onload
   if (imgEl.complete) {
     if (imgEl.naturalWidth > 0) showImg();
     else showFallback();
@@ -710,6 +710,11 @@ function applyAppChrome() {
 
   if (els.footerCopy) {
     els.footerCopy.textContent = `© ${year} جميع الحقوق محفوظة لـ ${siteName}`;
+  }
+
+  // إيقاف مشغّل البودكاست تلقائياً عند الانتقال لملف الأطفال
+  if (isKidsModeActive() && Engines.podcast?.player?.currentEpisode) {
+    Engines.podcast.player.stopAndDismiss();
   }
 
   updateConnectivityUI();
@@ -1148,6 +1153,8 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
 
   currentRouteFull = full;
   const ctx = getAppContext();
+  Engines.podcast?.player?.bindContext?.(ctx);
+
   const container = els.appView;
 
   els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works");
@@ -1171,7 +1178,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
       renderStagePlaceholder(container, {
         icon: "library",
         title: "مكتبتي المعزولة واستوديو الملفات المحلية",
-        desc: "ستضم كتبك المحفوظة، ملفات جهازك بغلافها التلقائي، الرفوف، وإشاراتك واقتباساتك."
+        desc: "ستضم كتبك المحفوظة، ملفات جهازك بغلافها التلقائي، الرفوف، وإشاراتك واقتباساتك في المرحلة 5."
       });
     }
   } else if (page === "local-book" && id) {
@@ -1185,7 +1192,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
       renderStagePlaceholder(container, {
         icon: "file-text",
         title: "استوديو الكتاب المحلي",
-        desc: "تعديل الغلاف والبيانات والرفوف والمشاركة سيتفعل مع قسم مكتبتي."
+        desc: "تعديل الغلاف والبيانات والرفوف والمشاركة سيتفعل في المرحلة 5."
       });
     }
   } else if (page === "podcast") {
@@ -1195,27 +1202,11 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
     } else if (Engines.podcast?.renderPodcastHome) {
       restoreMainDock("podcast");
       await Engines.podcast.renderPodcastHome(container, ctx, params);
-    } else {
-      restoreMainDock("podcast");
-      renderStagePlaceholder(container, {
-        icon: "headphones",
-        title: "عالم البودكاست العربي والعالمي",
-        desc: "سيُبنى محرك البودكاست والفقاعة المغناطيسية والتحميل الاستباقي في المرحلة 4."
-      });
     }
   } else if (page === "episode" && id) {
     currentRouteKey = "podcast";
     if (Engines.podcast?.renderEpisodeDetail) {
       await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
-    } else {
-      setContextualDock([
-        { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("podcast") }
-      ]);
-      renderStagePlaceholder(container, {
-        icon: "disc-3",
-        title: "صفحة الحلقة المستقلة",
-        desc: "ستكتمل صفحة الحلقة بالفصول الزمنية والتشغيل والتنزيل أوفلاين في المرحلة 4."
-      });
     }
   } else if (page === "my-works") {
     currentRouteKey = "settings";
@@ -1390,6 +1381,8 @@ async function bootstrap() {
   bindGlobalEvents();
   applyAppChrome();
   refreshIcons(document.body);
+
+  Engines.podcast?.player?.bindContext?.(getAppContext());
 
   await enforceBiometricLockIfNeeded();
   renderCurrentRoute({ restoreScroll: false });
