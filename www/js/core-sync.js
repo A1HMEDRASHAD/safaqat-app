@@ -1,0 +1,1604 @@
+import {
+  auth,
+  db,
+  APP_VERSION,
+  BridgeClient,
+  extractBookStorageKey,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  collection,
+  query,
+  where,
+  orderBy,
+  limit,
+  increment,
+  serverTimestamp,
+  runTransaction,
+  updateProfile
+} from "./firebase-config.js";
+
+const CACHE_STORAGE_KEY = "saad_core_cache_v3";
+const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
+const DEVICE_ID_KEY = "saad_device_id_v3";
+const ACTIVE_PROFILE_KEY = "saad_active_profile_v3";
+const GUEST_STATE_KEY = "saad_guest_state_v3";
+
+const PRIMARY_DEV_EMAIL = "rawialshamal@gmail.com";
+const PRIMARY_ADMIN_EMAIL = "safaqatkitabiya@gmail.com";
+
+/* ============================================================================
+ * 1. الحالة المركزية التفاعلية للتطبيق (Store)
+ * ========================================================================== */
+
+const DEFAULT_PREFS = {
+  readerTheme: "warm",
+  readerMode: "vertical",
+  readerFont: "IBM Plex Sans Arabic",
+  readerFontSize: 19,
+  readerLineHeight: 1.9,
+  readerMargins: 22,
+  readerDualPage: false,
+  readerSlimFooter: true,
+  readerAutoHideBars: true,
+  readerKeepAwake: true,
+  podcastSpeed: 1,
+  podcastVoiceBoost: false,
+  podcastTrimSilence: false,
+  podcastAutoDeletePlayed: false,
+  podcastBufferMinutes: 4,
+  appBiometricLock: false,
+  booksViewMode: "grid",
+  tourCompleted: false
+};
+
+const DEFAULT_PROFILE = {
+  id: "main",
+  name: "القارئ الرئيسي",
+  avatar: "",
+  isKids: false,
+  pinHash: "",
+  isDefault: true,
+  createdAt: 0
+};
+
+export const Store = {
+  hydrated: false,
+  coreLoaded: false,
+  online: typeof navigator !== "undefined" ? navigator.onLine : true,
+
+  // بيانات المنصة من Firestore
+  settings: {},
+  branding: {},
+  labels: {
+    siteName: "دار صفقات كتابية للنشر والتوزيع",
+    appName: "منصة ص"
+  },
+  runtime: {
+    maintenanceMode: false,
+    maintenanceMessage: ""
+  },
+  tagsIndex: [],
+  categories: [],
+  books: [],
+  authors: [],
+  snippets: [],
+  pagesCache: {},
+  latestRelease: null,
+
+  // بيانات الجلسة والمستخدم
+  user: null,
+  userDoc: null,
+  roles: {
+    isDeveloper: false,
+    isAdmin: false,
+    isStaff: false,
+    isAuthor: false,
+    authorProfile: null
+  },
+  subscription: null,
+  isVip: false,
+
+  // الملفات الشخصية (أسلوب نتفليكس) والمعزولة تماماً
+  profiles: [{ ...DEFAULT_PROFILE }],
+  activeProfileId: "main",
+
+  // بيانات القارئ والمستمع المتزامنة سحابياً (بدون أي ملفات محلية ثقيلة)
+  favorites: [],
+  readLater: [],
+  followedAuthors: [],
+  shelves: [],
+  readingProgress: {},
+  bookmarksAndHighlights: [],
+  podcastSubscriptions: [],
+  podcastProgress: {},
+  podcastQueue: [],
+  stats: {
+    readingMinutes: 0,
+    listeningMinutes: 0,
+    booksCompleted: 0,
+    streakDays: 0,
+    lastActiveDate: ""
+  },
+  prefs: { ...DEFAULT_PREFS }
+};
+
+const listeners = new Set();
+
+export function subscribeStore(fn) {
+  if (typeof fn !== "function") return () => {};
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function emitStore(reason = "update") {
+  for (const fn of listeners) {
+    try {
+      fn(Store, reason);
+    } catch (_) {}
+  }
+}
+
+/* ============================================================================
+ * 2. أدوات المعالجة العربية الذكية والتنسيق العام
+ * ========================================================================== */
+
+export function normalizeArabic(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function getDeviceId() {
+  let id = localStorage.getItem(DEVICE_ID_KEY);
+  if (!id) {
+    id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  }
+  return id;
+}
+
+export async function hashPin(pin) {
+  const clean = String(pin || "").trim();
+  if (!clean) return "";
+  const data = new TextEncoder().encode(`saad_pin_salt::${clean}`);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export function getActiveProfile() {
+  return (
+    Store.profiles.find((p) => p.id === Store.activeProfileId) ||
+    Store.profiles[0] || { ...DEFAULT_PROFILE }
+  );
+}
+
+export function isKidsModeActive() {
+  return Boolean(getActiveProfile()?.isKids);
+}
+
+export function getMaxProfilesAllowed() {
+  return Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin ? 5 : 2;
+}
+
+export function getMaxOfflineEpisodesAllowed() {
+  return Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin ? Infinity : 5;
+}
+
+export function isSubscriptionActive(sub = Store.subscription) {
+  if (!sub || sub.status !== "active") return false;
+  if (!sub.expiresAt) return true;
+  const expMs =
+    typeof sub.expiresAt === "number"
+      ? sub.expiresAt
+      : typeof sub.expiresAt?.toMillis === "function"
+      ? sub.expiresAt.toMillis()
+      : Date.parse(sub.expiresAt);
+  return Number.isFinite(expMs) ? expMs > Date.now() : true;
+}
+
+export function canReadBookFull(book) {
+  if (!book) return false;
+  if (book.isFree === true) return true;
+  if (Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
+    return true;
+  }
+  const email = Store.user?.email?.toLowerCase().trim() || "";
+  if (email && book.authorEmail && String(book.authorEmail).toLowerCase().trim() === email) {
+    return true;
+  }
+  return false;
+}
+
+export function getBookCoverUrl(book) {
+  const raw = book?.coverUrl || book?.cover || book?.image || "";
+  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+}
+
+export function getAuthorAvatarUrl(author) {
+  const raw = author?.avatarUrl || author?.avatar || author?.photoURL || "";
+  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+}
+
+export function getAuthorBannerUrl(author) {
+  const raw = author?.bannerUrl || author?.banner || "";
+  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+}
+
+export function getBrandLogoUrl() {
+  const raw = Store.branding?.logoUrl || Store.settings?.logoUrl || "";
+  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+}
+
+export function getUserDisplayName() {
+  const profile = getActiveProfile();
+  if (profile && !profile.isDefault && profile.name) return profile.name;
+  return (
+    Store.userDoc?.displayName ||
+    Store.user?.displayName ||
+    Store.user?.email?.split("@")[0] ||
+    "ضيفنا الكريم"
+  );
+}
+
+export function getUserAvatarUrl() {
+  const profile = getActiveProfile();
+  if (profile && !profile.isDefault && profile.avatar) {
+    return BridgeClient.resolvePublicUrl(profile.avatar);
+  }
+  const raw = Store.userDoc?.avatarUrl || Store.userDoc?.photoURL || Store.user?.photoURL || "";
+  return raw ? BridgeClient.resolvePublicUrl(raw) : "";
+}
+
+export function getVisibleBooks() {
+  const kidsOnly = isKidsModeActive();
+  return Store.books.filter((b) => {
+    if (b.published === false || b.hidden === true) return false;
+    if (kidsOnly && b.isKidsFriendly !== true) return false;
+    return true;
+  });
+}
+
+function normalizeBookRecord(id, data) {
+  const d = data || {};
+  const ratingCount = Number(d.ratingCount ?? d.ratingsCount ?? 0);
+  const ratingAvg = Number(
+    d.ratingAvg ??
+      d.avgRating ??
+      (ratingCount > 0 && d.ratingSum ? Number(d.ratingSum) / ratingCount : 0)
+  );
+  const ebookKey = extractBookStorageKey(d);
+  const createdMs =
+    typeof d.createdAt?.toMillis === "function"
+      ? d.createdAt.toMillis()
+      : typeof d.createdAt === "number"
+      ? d.createdAt
+      : Date.parse(d.createdAt || 0) || 0;
+
+  return {
+    id,
+    ...d,
+    title: String(d.title || "كتاب بدون عنوان").trim(),
+    authorName: String(d.authorName || d.author || "مؤلف لدى الدار").trim(),
+    authorId: String(d.authorId || "").trim(),
+    authorEmail: String(d.authorEmail || "").toLowerCase().trim(),
+    category: String(d.category || "عام").trim(),
+    branchName: String(d.branchName || "").trim(),
+    description: String(d.description || "").trim(),
+    coverUrl: d.coverUrl || d.cover || "",
+    ebookKey,
+    format: String(
+      d.format ||
+        (ebookKey.toLowerCase().endsWith(".epub")
+          ? "epub"
+          : ebookKey.toLowerCase().endsWith(".txt")
+          ? "txt"
+          : "pdf")
+    ).toLowerCase(),
+    isFree: d.isFree === true,
+    isKidsFriendly: d.isKidsFriendly === true,
+    pagesCount: Number(d.pagesCount || d.pages || 0),
+    publishYear: String(d.publishYear || d.year || "").trim(),
+    previewPercent: Number(d.previewPercent ?? 10),
+    ratingAvg: Number.isFinite(ratingAvg) ? Number(ratingAvg.toFixed(1)) : 0,
+    ratingCount,
+    ratingSum: Number(d.ratingSum || 0),
+    viewsCount: Number(d.viewsCount || 0),
+    readsCount: Number(d.readsCount || 0),
+    favoritesCount: Number(d.favoritesCount || 0),
+    tags: Array.isArray(d.tags) ? d.tags : [],
+    createdMs
+  };
+}
+
+function normalizeAuthorRecord(id, data) {
+  const d = data || {};
+  return {
+    id,
+    ...d,
+    name: String(d.name || d.penName || "مؤلف").trim(),
+    linkedEmail: String(d.linkedEmail || d.email || "").toLowerCase().trim(),
+    bio: String(d.bio || "").trim(),
+    avatarUrl: d.avatarUrl || d.avatar || "",
+    bannerUrl: d.bannerUrl || d.banner || "",
+    followersCount: Number(d.followersCount || 0),
+    verified: d.verified !== false,
+    socialLinks: d.socialLinks && typeof d.socialLinks === "object" ? d.socialLinks : {}
+  };
+}
+
+/* ============================================================================
+ * 3. الإقلاع الفوري من الكاش المحلي (Cache-First) وتحديث الكتالوج السحابي
+ * ========================================================================== */
+
+export function hydrateFromCache() {
+  try {
+    const savedPrefs = JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || "null");
+    if (savedPrefs && typeof savedPrefs === "object") {
+      Store.prefs = { ...DEFAULT_PREFS, ...savedPrefs };
+    }
+
+    const savedProfileId = localStorage.getItem(ACTIVE_PROFILE_KEY);
+    if (savedProfileId) Store.activeProfileId = savedProfileId;
+
+    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.settings) Store.settings = parsed.settings;
+      if (parsed.branding) Store.branding = parsed.branding;
+      if (parsed.labels) Store.labels = { ...Store.labels, ...parsed.labels };
+      if (parsed.runtime) Store.runtime = { ...Store.runtime, ...parsed.runtime };
+      if (Array.isArray(parsed.tagsIndex)) Store.tagsIndex = parsed.tagsIndex;
+      if (Array.isArray(parsed.categories)) Store.categories = parsed.categories;
+      if (Array.isArray(parsed.books)) Store.books = parsed.books;
+      if (Array.isArray(parsed.authors)) Store.authors = parsed.authors;
+      if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
+    }
+
+    loadGuestStateIntoStore();
+  } catch (_) {}
+
+  Store.hydrated = true;
+  emitStore("hydrated");
+}
+
+function persistCoreCache() {
+  try {
+    const snapshot = {
+      settings: Store.settings,
+      branding: Store.branding,
+      labels: Store.labels,
+      runtime: Store.runtime,
+      tagsIndex: Store.tagsIndex,
+      categories: Store.categories,
+      books: Store.books,
+      authors: Store.authors,
+      snippets: Store.snippets,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch (_) {}
+}
+
+function getGuestStateBlob() {
+  try {
+    return JSON.parse(localStorage.getItem(GUEST_STATE_KEY) || "{}") || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveGuestStateForActiveProfile() {
+  if (Store.user) return;
+  try {
+    const all = getGuestStateBlob();
+    all.profiles = Store.profiles;
+    all.byProfile = all.byProfile || {};
+    all.byProfile[Store.activeProfileId] = {
+      favorites: Store.favorites,
+      readLater: Store.readLater,
+      followedAuthors: Store.followedAuthors,
+      shelves: Store.shelves,
+      readingProgress: Store.readingProgress,
+      bookmarksAndHighlights: Store.bookmarksAndHighlights,
+      podcastSubscriptions: Store.podcastSubscriptions,
+      podcastProgress: Store.podcastProgress,
+      podcastQueue: Store.podcastQueue,
+      stats: Store.stats
+    };
+    localStorage.setItem(GUEST_STATE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
+function loadGuestStateIntoStore() {
+  const all = getGuestStateBlob();
+  if (Array.isArray(all.profiles) && all.profiles.length > 0) {
+    Store.profiles = all.profiles;
+  } else {
+    Store.profiles = [{ ...DEFAULT_PROFILE }];
+  }
+  if (!Store.profiles.some((p) => p.id === Store.activeProfileId)) {
+    Store.activeProfileId = Store.profiles[0].id;
+  }
+
+  const bucket = all.byProfile?.[Store.activeProfileId] || {};
+  Store.favorites = Array.isArray(bucket.favorites) ? bucket.favorites : [];
+  Store.readLater = Array.isArray(bucket.readLater) ? bucket.readLater : [];
+  Store.followedAuthors = Array.isArray(bucket.followedAuthors) ? bucket.followedAuthors : [];
+  Store.shelves = Array.isArray(bucket.shelves) ? bucket.shelves : [];
+  Store.readingProgress = bucket.readingProgress && typeof bucket.readingProgress === "object" ? bucket.readingProgress : {};
+  Store.bookmarksAndHighlights = Array.isArray(bucket.bookmarksAndHighlights) ? bucket.bookmarksAndHighlights : [];
+  Store.podcastSubscriptions = Array.isArray(bucket.podcastSubscriptions) ? bucket.podcastSubscriptions : [];
+  Store.podcastProgress = bucket.podcastProgress && typeof bucket.podcastProgress === "object" ? bucket.podcastProgress : {};
+  Store.podcastQueue = Array.isArray(bucket.podcastQueue) ? bucket.podcastQueue : [];
+  Store.stats = {
+    readingMinutes: 0,
+    listeningMinutes: 0,
+    booksCompleted: 0,
+    streakDays: 0,
+    lastActiveDate: "",
+    ...(bucket.stats || {})
+  };
+}
+
+export async function loadInitialCoreData() {
+  const tasks = [
+    getDoc(doc(db, "settings", "public")).catch(() => null),
+    getDoc(doc(db, "settings", "branding")).catch(() => null),
+    getDoc(doc(db, "settings", "labels")).catch(() => null),
+    getDoc(doc(db, "settings", "runtime")).catch(() => null),
+    getDoc(doc(db, "settings", "tags_index")).catch(() => null),
+    getDocs(collection(db, "categories")).catch(() => null),
+    getDocs(collection(db, "books")).catch(() => null),
+    getDocs(collection(db, "authors")).catch(() => null),
+    getDocs(query(collection(db, "author_snippets"), limit(40))).catch(() => null),
+    getDocs(query(collection(db, "app_releases"), limit(10))).catch(() => null)
+  ];
+
+  const [
+    pubSnap,
+    brandSnap,
+    labelsSnap,
+    runtimeSnap,
+    tagsSnap,
+    catsSnap,
+    booksSnap,
+    authorsSnap,
+    snippetsSnap,
+    releasesSnap
+  ] = await Promise.all(tasks);
+
+  if (pubSnap?.exists()) Store.settings = pubSnap.data();
+  if (brandSnap?.exists()) Store.branding = brandSnap.data();
+  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
+  if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
+
+  if (tagsSnap?.exists()) {
+    const td = tagsSnap.data();
+    if (Array.isArray(td.tags)) Store.tagsIndex = td.tags;
+    else if (Array.isArray(td.items)) Store.tagsIndex = td.items;
+    else if (td.counts && typeof td.counts === "object") Store.tagsIndex = Object.keys(td.counts);
+  }
+
+  if (catsSnap) {
+    Store.categories = catsSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
+  }
+
+  if (booksSnap) {
+    Store.books = booksSnap.docs
+      .map((d) => normalizeBookRecord(d.id, d.data()))
+      .sort((a, b) => b.createdMs - a.createdMs);
+  }
+
+  if (authorsSnap) {
+    Store.authors = authorsSnap.docs
+      .map((d) => normalizeAuthorRecord(d.id, d.data()))
+      .sort((a, b) => b.followersCount - a.followersCount);
+  }
+
+  if (snippetsSnap) {
+    Store.snippets = snippetsSnap.docs
+      .map((d) => {
+        const data = d.data();
+        const createdMs =
+          typeof data.createdAt?.toMillis === "function"
+            ? data.createdAt.toMillis()
+            : Date.parse(data.createdAt || 0) || 0;
+        return { id: d.id, ...data, createdMs };
+      })
+      .filter((s) => s.hiddenByAdmin !== true)
+      .sort((a, b) => b.createdMs - a.createdMs);
+  }
+
+  if (releasesSnap && !releasesSnap.empty) {
+    const allReleases = releasesSnap.docs
+      .map((d) => {
+        const data = d.data();
+        const createdMs =
+          typeof data.createdAt?.toMillis === "function"
+            ? data.createdAt.toMillis()
+            : Date.parse(data.createdAt || 0) || 0;
+        return { id: d.id, ...data, createdMs };
+      })
+      .sort((a, b) => b.createdMs - a.createdMs);
+    Store.latestRelease = allReleases[0] || null;
+  }
+
+  if (Store.user) {
+    matchAuthorRoleForCurrentUser();
+  }
+
+  Store.coreLoaded = true;
+  persistCoreCache();
+  emitStore("core_loaded");
+}
+
+export async function fetchOfficialPage(pageId) {
+  const key = String(pageId || "").trim();
+  if (!key) return null;
+  if (Store.pagesCache[key]) return Store.pagesCache[key];
+
+  const snap = await getDoc(doc(db, "pages", key)).catch(() => null);
+  const data = snap?.exists() ? { id: key, ...snap.data() } : null;
+  if (data) Store.pagesCache[key] = data;
+  return data;
+}
+
+export function checkUpdateAvailable() {
+  if (!Store.latestRelease) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
+  const latestVer = String(Store.latestRelease.version || Store.latestRelease.tag || "").trim();
+  if (!latestVer) return { hasUpdate: false, currentVersion: APP_VERSION, latest: Store.latestRelease };
+
+  const curParts = APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
+  const latParts = latestVer.split(".").map((n) => parseInt(n, 10) || 0);
+  let hasUpdate = false;
+  for (let i = 0; i < Math.max(curParts.length, latParts.length); i++) {
+    const a = curParts[i] || 0;
+    const b = latParts[i] || 0;
+    if (b > a) {
+      hasUpdate = true;
+      break;
+    }
+    if (b < a) break;
+  }
+  return { hasUpdate, currentVersion: APP_VERSION, latest: Store.latestRelease };
+}
+
+/* ============================================================================
+ * 4. مزامنة جلسة المستخدم، الأدوار، الاشتراك (subscriptions/{email})، والملفات العائلية
+ * ========================================================================== */
+
+function matchAuthorRoleForCurrentUser() {
+  const email = Store.user?.email?.toLowerCase().trim() || "";
+  if (!email) {
+    Store.roles.isAuthor = false;
+    Store.roles.authorProfile = null;
+    return;
+  }
+  const matched = Store.authors.find((a) => a.linkedEmail && a.linkedEmail === email) || null;
+  Store.roles.authorProfile = matched;
+  Store.roles.isAuthor = Boolean(matched || Store.userDoc?.isAuthor === true);
+}
+
+async function resolveCloudRoles(email) {
+  const cleanEmail = String(email || "").toLowerCase().trim();
+  if (!cleanEmail) {
+    return { isDeveloper: false, isAdmin: false, isStaff: false };
+  }
+  if (cleanEmail === PRIMARY_DEV_EMAIL) {
+    return { isDeveloper: true, isAdmin: true, isStaff: true };
+  }
+  if (cleanEmail === PRIMARY_ADMIN_EMAIL) {
+    return { isDeveloper: false, isAdmin: true, isStaff: true };
+  }
+
+  const [devSnap, adminSnap, staffSnap] = await Promise.all([
+    getDoc(doc(db, "dev_accounts", cleanEmail)).catch(() => null),
+    getDoc(doc(db, "admin_accounts", cleanEmail)).catch(() => null),
+    getDoc(doc(db, "staff_accounts", cleanEmail)).catch(() => null)
+  ]);
+
+  const isDeveloper = Boolean(devSnap?.exists() && devSnap.data()?.active === true);
+  const isAdmin = isDeveloper || Boolean(adminSnap?.exists() && adminSnap.data()?.active === true);
+  const isStaff = isAdmin || Boolean(staffSnap?.exists() && staffSnap.data()?.active === true);
+  return { isDeveloper, isAdmin, isStaff };
+}
+
+export async function syncUserSession(firebaseUser) {
+  if (!firebaseUser) {
+    Store.user = null;
+    Store.userDoc = null;
+    Store.subscription = null;
+    Store.isVip = false;
+    Store.roles = {
+      isDeveloper: false,
+      isAdmin: false,
+      isStaff: false,
+      isAuthor: false,
+      authorProfile: null
+    };
+    loadGuestStateIntoStore();
+    emitStore("auth_signed_out");
+    return;
+  }
+
+  const uid = firebaseUser.uid;
+  const email = String(firebaseUser.email || "").toLowerCase().trim();
+  Store.user = {
+    uid,
+    email,
+    displayName: firebaseUser.displayName || "",
+    photoURL: firebaseUser.photoURL || ""
+  };
+
+  const [userSnap, subSnap, roles, profilesSnap] = await Promise.all([
+    getDoc(doc(db, "users", uid)).catch(() => null),
+    email ? getDoc(doc(db, "subscriptions", email)).catch(() => null) : Promise.resolve(null),
+    resolveCloudRoles(email),
+    getDocs(collection(db, "users", uid, "profiles")).catch(() => null)
+  ]);
+
+  // إنشاء أو تحديث مستند المستخدم دون لمس الحقول المحمية في قواعد الأمان (role, maxDevicesOverride, email)
+  if (!userSnap || !userSnap.exists()) {
+    const initialUserDoc = {
+      displayName: firebaseUser.displayName || email.split("@")[0] || "قارئ ص",
+      photoURL: firebaseUser.photoURL || "",
+      avatarUrl: firebaseUser.photoURL || "",
+      prefs: Store.prefs,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    await setDoc(doc(db, "users", uid), initialUserDoc, { merge: true }).catch(() => {});
+    Store.userDoc = initialUserDoc;
+  } else {
+    Store.userDoc = userSnap.data() || {};
+    if (Store.userDoc.prefs && typeof Store.userDoc.prefs === "object") {
+      Store.prefs = { ...DEFAULT_PREFS, ...Store.prefs, ...Store.userDoc.prefs };
+      localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(Store.prefs));
+    }
+  }
+
+  Store.roles = {
+    ...roles,
+    isAuthor: false,
+    authorProfile: null
+  };
+  matchAuthorRoleForCurrentUser();
+
+  Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
+  Store.isVip =
+    isSubscriptionActive(Store.subscription) ||
+    Store.roles.isDeveloper ||
+    Store.roles.isAdmin ||
+    Store.roles.isStaff;
+
+  // تسجيل الجهاز الحالي في users/{uid}/devices
+  const deviceId = getDeviceId();
+  setDoc(
+    doc(db, "users", uid, "devices", deviceId),
+    {
+      deviceId,
+      platform: navigator.platform || "web",
+      userAgent: (navigator.userAgent || "").slice(0, 180),
+      appVersion: APP_VERSION,
+      lastSeenAt: serverTimestamp()
+    },
+    { merge: true }
+  ).catch(() => {});
+
+  // تحميل الملفات العائلية (profiles)
+  if (profilesSnap && !profilesSnap.empty) {
+    Store.profiles = profilesSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0));
+  } else {
+    const mainProfile = {
+      ...DEFAULT_PROFILE,
+      name: Store.userDoc?.displayName || firebaseUser.displayName || "القارئ الرئيسي",
+      avatar: Store.userDoc?.avatarUrl || firebaseUser.photoURL || "",
+      createdAt: Date.now()
+    };
+    Store.profiles = [mainProfile];
+    await setDoc(doc(db, "users", uid, "profiles", "main"), mainProfile, { merge: true }).catch(() => {});
+  }
+
+  if (!Store.profiles.some((p) => p.id === Store.activeProfileId)) {
+    Store.activeProfileId = Store.profiles[0].id;
+    localStorage.setItem(ACTIVE_PROFILE_KEY, Store.activeProfileId);
+  }
+
+  await hydrateActiveProfileCloudData();
+  emitStore("auth_synced");
+}
+
+function profileScopedKey(itemId) {
+  const pid = Store.activeProfileId || "main";
+  return `${pid}__${String(itemId || "").replace(/\//g, "_")}`;
+}
+
+function belongsToActiveProfile(docId, data) {
+  const pid = Store.activeProfileId || "main";
+  if (data?.profileId) return data.profileId === pid;
+  if (docId.includes("__")) return docId.startsWith(`${pid}__`);
+  return pid === "main";
+}
+
+export async function hydrateActiveProfileCloudData() {
+  const profile = getActiveProfile();
+  if (!Store.user) {
+    loadGuestStateIntoStore();
+    emitStore("profile_switched");
+    return;
+  }
+
+  const uid = Store.user.uid;
+  const pid = profile.id;
+
+  const [profileDocSnap, progressSnap, notesSnap, podSubsSnap, podProgSnap] = await Promise.all([
+    getDoc(doc(db, "users", uid, "profiles", pid)).catch(() => null),
+    getDocs(collection(db, "users", uid, "reading_progress")).catch(() => null),
+    getDocs(collection(db, "users", uid, "notes")).catch(() => null),
+    getDocs(collection(db, "users", uid, "podcast_subscriptions")).catch(() => null),
+    getDocs(collection(db, "users", uid, "podcast_progress")).catch(() => null)
+  ]);
+
+  const pData = profileDocSnap?.exists() ? profileDocSnap.data() : {};
+  Store.favorites = Array.isArray(pData.favorites) ? pData.favorites : [];
+  Store.readLater = Array.isArray(pData.readLater) ? pData.readLater : [];
+  Store.followedAuthors = Array.isArray(pData.followedAuthors) ? pData.followedAuthors : [];
+  Store.shelves = Array.isArray(pData.shelves) ? pData.shelves : [];
+  Store.podcastQueue = Array.isArray(pData.podcastQueue) ? pData.podcastQueue : [];
+  Store.stats = {
+    readingMinutes: 0,
+    listeningMinutes: 0,
+    booksCompleted: 0,
+    streakDays: 0,
+    lastActiveDate: "",
+    ...(pData.stats || {})
+  };
+
+  const nextReadingProgress = {};
+  if (progressSnap) {
+    progressSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (!belongsToActiveProfile(d.id, data)) return;
+      const bookId = data.bookId || (d.id.includes("__") ? d.id.split("__").slice(1).join("__") : d.id);
+      const prev = nextReadingProgress[bookId];
+      if (!prev || Number(data.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+        nextReadingProgress[bookId] = { ...data, bookId };
+      }
+    });
+  }
+  Store.readingProgress = nextReadingProgress;
+
+  const nextNotes = [];
+  if (notesSnap) {
+    notesSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (!belongsToActiveProfile(d.id, data)) return;
+      nextNotes.push({ id: d.id, ...data });
+    });
+  }
+  nextNotes.sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+  Store.bookmarksAndHighlights = nextNotes;
+
+  const nextPodSubs = [];
+  if (podSubsSnap) {
+    podSubsSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (!belongsToActiveProfile(d.id, data)) return;
+      nextPodSubs.push({ id: data.podcastId || d.id, docId: d.id, ...data });
+    });
+  }
+  Store.podcastSubscriptions = nextPodSubs;
+
+  const nextPodProg = {};
+  if (podProgSnap) {
+    podProgSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (!belongsToActiveProfile(d.id, data)) return;
+      const epId = data.episodeId || (d.id.includes("__") ? d.id.split("__").slice(1).join("__") : d.id);
+      nextPodProg[epId] = { ...data, episodeId: epId };
+    });
+  }
+  Store.podcastProgress = nextPodProg;
+
+  emitStore("profile_data_loaded");
+}
+
+async function persistActiveProfileMeta(patch) {
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return;
+  }
+  const uid = Store.user.uid;
+  const pid = Store.activeProfileId || "main";
+  await setDoc(
+    doc(db, "users", uid, "profiles", pid),
+    {
+      ...patch,
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  ).catch(() => {});
+}
+
+/* ============================================================================
+ * 5. عمليات المستخدم المتزامنة سحابياً (تفضيلات، تقدم، إشارات، رفوف، تقييمات)
+ * ========================================================================== */
+
+export async function updatePreferences(partial) {
+  Store.prefs = { ...Store.prefs, ...partial };
+  localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(Store.prefs));
+  emitStore("prefs_updated");
+
+  if (Store.user) {
+    await setDoc(
+      doc(db, "users", Store.user.uid),
+      {
+        prefs: Store.prefs,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    ).catch(() => {});
+  }
+}
+
+export async function updateUserAccountProfile({ displayName, avatarUrl } = {}) {
+  if (!Store.user) throw new Error("يرجى تسجيل الدخول أولاً.");
+
+  const updates = { updatedAt: serverTimestamp() };
+  if (typeof displayName === "string" && displayName.trim()) {
+    updates.displayName = displayName.trim();
+    Store.user.displayName = updates.displayName;
+  }
+  if (typeof avatarUrl === "string") {
+    updates.avatarUrl = avatarUrl;
+    updates.photoURL = avatarUrl;
+    Store.user.photoURL = avatarUrl;
+  }
+
+  Store.userDoc = { ...(Store.userDoc || {}), ...updates };
+  await setDoc(doc(db, "users", Store.user.uid), updates, { merge: true });
+
+  if (auth.currentUser) {
+    await updateProfile(auth.currentUser, {
+      displayName: updates.displayName || auth.currentUser.displayName,
+      photoURL: typeof avatarUrl === "string" ? avatarUrl : auth.currentUser.photoURL
+    }).catch(() => {});
+  }
+
+  const mainProfile = Store.profiles.find((p) => p.id === "main");
+  if (mainProfile) {
+    if (updates.displayName) mainProfile.name = updates.displayName;
+    if (typeof avatarUrl === "string") mainProfile.avatar = avatarUrl;
+    await setDoc(doc(db, "users", Store.user.uid, "profiles", "main"), mainProfile, { merge: true }).catch(() => {});
+  }
+
+  emitStore("user_profile_updated");
+}
+
+export async function switchProfile(profileId) {
+  const exists = Store.profiles.find((p) => p.id === profileId);
+  if (!exists) return false;
+  Store.activeProfileId = profileId;
+  localStorage.setItem(ACTIVE_PROFILE_KEY, profileId);
+  await hydrateActiveProfileCloudData();
+  emitStore("profile_switched");
+  return true;
+}
+
+export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null } = {}) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("يرجى كتابة اسم الملف الشخصي.");
+
+  const existing = id ? Store.profiles.find((p) => p.id === id) : null;
+  if (!existing && Store.profiles.length >= getMaxProfilesAllowed()) {
+    throw new Error(`الحد المسموح لحسابك هو ${getMaxProfilesAllowed()} ملفات شخصية.`);
+  }
+
+  const profileId = existing ? existing.id : `p_${Date.now().toString(36)}`;
+  let pinHash = existing?.pinHash || "";
+  if (pin !== null) {
+    pinHash = pin ? await hashPin(pin) : "";
+  }
+
+  const record = {
+    ...(existing || {}),
+    id: profileId,
+    name: cleanName,
+    avatar: avatar || existing?.avatar || "",
+    isKids: Boolean(isKids),
+    pinHash,
+    isDefault: Boolean(existing?.isDefault),
+    createdAt: existing?.createdAt || Date.now(),
+    updatedAtMs: Date.now()
+  };
+
+  if (existing) {
+    const idx = Store.profiles.findIndex((p) => p.id === profileId);
+    Store.profiles[idx] = record;
+  } else {
+    Store.profiles.push(record);
+  }
+
+  if (Store.user) {
+    await setDoc(doc(db, "users", Store.user.uid, "profiles", profileId), record, { merge: true });
+  } else {
+    saveGuestStateForActiveProfile();
+  }
+
+  emitStore("profiles_changed");
+  return record;
+}
+
+export async function deleteFamilyProfile(profileId) {
+  const target = Store.profiles.find((p) => p.id === profileId);
+  if (!target || target.isDefault) {
+    throw new Error("لا يمكن حذف الملف الرئيسي.");
+  }
+
+  Store.profiles = Store.profiles.filter((p) => p.id !== profileId);
+  if (Store.activeProfileId === profileId) {
+    Store.activeProfileId = Store.profiles[0].id;
+    localStorage.setItem(ACTIVE_PROFILE_KEY, Store.activeProfileId);
+  }
+
+  await LocalVault.clearProfileData(profileId).catch(() => {});
+
+  if (Store.user) {
+    await deleteDoc(doc(db, "users", Store.user.uid, "profiles", profileId)).catch(() => {});
+  } else {
+    saveGuestStateForActiveProfile();
+  }
+
+  await hydrateActiveProfileCloudData();
+  emitStore("profiles_changed");
+}
+
+export async function toggleFavoriteBook(bookId) {
+  const id = String(bookId || "").trim();
+  if (!id) return false;
+
+  const exists = Store.favorites.includes(id);
+  Store.favorites = exists ? Store.favorites.filter((x) => x !== id) : [id, ...Store.favorites];
+  emitStore("favorites_changed");
+
+  await persistActiveProfileMeta({ favorites: Store.favorites });
+
+  if (Store.user && Store.books.some((b) => b.id === id)) {
+    updateDoc(doc(db, "books", id), {
+      favoritesCount: increment(exists ? -1 : 1)
+    }).catch(() => {});
+  }
+  return !exists;
+}
+
+export async function toggleReadLaterBook(bookId) {
+  const id = String(bookId || "").trim();
+  if (!id) return false;
+  const exists = Store.readLater.includes(id);
+  Store.readLater = exists ? Store.readLater.filter((x) => x !== id) : [id, ...Store.readLater];
+  emitStore("read_later_changed");
+  await persistActiveProfileMeta({ readLater: Store.readLater });
+  return !exists;
+}
+
+export async function toggleFollowAuthor(authorId) {
+  const id = String(authorId || "").trim();
+  if (!id) return false;
+  const exists = Store.followedAuthors.includes(id);
+  Store.followedAuthors = exists
+    ? Store.followedAuthors.filter((x) => x !== id)
+    : [id, ...Store.followedAuthors];
+
+  const authorObj = Store.authors.find((a) => a.id === id);
+  if (authorObj) {
+    authorObj.followersCount = Math.max(0, Number(authorObj.followersCount || 0) + (exists ? -1 : 1));
+  }
+  emitStore("followed_authors_changed");
+
+  await persistActiveProfileMeta({ followedAuthors: Store.followedAuthors });
+
+  if (Store.user) {
+    updateDoc(doc(db, "authors", id), {
+      followersCount: increment(exists ? -1 : 1)
+    }).catch(() => {});
+  }
+  return !exists;
+}
+
+export async function saveShelf({ id = "", name, bookIds = [] } = {}) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("يرجى كتابة اسم الرف.");
+  const shelfId = id || `shelf_${Date.now().toString(36)}`;
+  const existingIdx = Store.shelves.findIndex((s) => s.id === shelfId);
+  const record = {
+    id: shelfId,
+    name: cleanName,
+    bookIds: Array.from(new Set(bookIds)),
+    updatedAtMs: Date.now()
+  };
+
+  if (existingIdx !== -1) Store.shelves[existingIdx] = record;
+  else Store.shelves.unshift(record);
+
+  emitStore("shelves_changed");
+  await persistActiveProfileMeta({ shelves: Store.shelves });
+  return record;
+}
+
+export async function deleteShelf(shelfId) {
+  Store.shelves = Store.shelves.filter((s) => s.id !== shelfId);
+  emitStore("shelves_changed");
+  await persistActiveProfileMeta({ shelves: Store.shelves });
+}
+
+export async function toggleBookInShelf(shelfId, bookId) {
+  const shelf = Store.shelves.find((s) => s.id === shelfId);
+  if (!shelf) return false;
+  const has = shelf.bookIds.includes(bookId);
+  shelf.bookIds = has ? shelf.bookIds.filter((x) => x !== bookId) : [bookId, ...shelf.bookIds];
+  shelf.updatedAtMs = Date.now();
+  emitStore("shelves_changed");
+  await persistActiveProfileMeta({ shelves: Store.shelves });
+  return !has;
+}
+
+export async function saveCloudReadingProgress(bookId, progressData) {
+  const id = String(bookId || "").trim();
+  if (!id) return;
+
+  const prev = Store.readingProgress[id] || {};
+  const nowMs = Date.now();
+  const next = {
+    ...prev,
+    ...progressData,
+    bookId: id,
+    profileId: Store.activeProfileId,
+    updatedAtMs: nowMs
+  };
+  Store.readingProgress[id] = next;
+
+  // تحديث سلسلة أيام القراءة
+  touchDailyStreak();
+  emitStore("reading_progress_updated");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return;
+  }
+
+  // الملفات المحلية لا تُرفع للسحابة؛ فقط كتب الدار تُزامَن في reading_progress
+  if (id.startsWith("local_")) return;
+
+  await setDoc(
+    doc(db, "users", Store.user.uid, "reading_progress", profileScopedKey(id)),
+    {
+      ...next,
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  ).catch(() => {});
+}
+
+export async function recordActivityMinutes({ readingMinutes = 0, listeningMinutes = 0, completedBook = false } = {}) {
+  Store.stats.readingMinutes = Number(Store.stats.readingMinutes || 0) + Number(readingMinutes || 0);
+  Store.stats.listeningMinutes = Number(Store.stats.listeningMinutes || 0) + Number(listeningMinutes || 0);
+  if (completedBook) {
+    Store.stats.booksCompleted = Number(Store.stats.booksCompleted || 0) + 1;
+  }
+  touchDailyStreak();
+  emitStore("stats_updated");
+  await persistActiveProfileMeta({ stats: Store.stats });
+}
+
+function touchDailyStreak() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (Store.stats.lastActiveDate === today) return;
+
+  const yesterdayDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  if (Store.stats.lastActiveDate === yesterdayDate) {
+    Store.stats.streakDays = Number(Store.stats.streakDays || 0) + 1;
+  } else {
+    Store.stats.streakDays = 1;
+  }
+  Store.stats.lastActiveDate = today;
+}
+
+export async function addBookmarkOrHighlight(entry) {
+  const nowMs = Date.now();
+  const id = entry.id || `mark_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const record = {
+    id,
+    profileId: Store.activeProfileId,
+    kind: entry.kind || "highlight", // highlight | bookmark | audio_moment
+    bookId: entry.bookId || "",
+    bookTitle: entry.bookTitle || "",
+    bookAuthor: entry.bookAuthor || "",
+    isLocal: Boolean(entry.isLocal),
+    page: Number(entry.page || 0),
+    chapterTitle: entry.chapterTitle || "",
+    color: entry.color || "amber",
+    icon: entry.icon || "bookmark",
+    text: String(entry.text || "").trim(),
+    note: String(entry.note || "").trim(),
+    podcastId: entry.podcastId || "",
+    episodeId: entry.episodeId || "",
+    episodeTitle: entry.episodeTitle || "",
+    timestampSec: Number(entry.timestampSec || 0),
+    createdAtMs: nowMs
+  };
+
+  Store.bookmarksAndHighlights.unshift(record);
+  emitStore("marks_changed");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return record;
+  }
+
+  await setDoc(
+    doc(db, "users", Store.user.uid, "notes", id),
+    { ...record, createdAt: serverTimestamp() },
+    { merge: true }
+  ).catch(() => {});
+  return record;
+}
+
+export async function deleteBookmarkOrHighlight(markId) {
+  Store.bookmarksAndHighlights = Store.bookmarksAndHighlights.filter((m) => m.id !== markId);
+  emitStore("marks_changed");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return;
+  }
+  await deleteDoc(doc(db, "users", Store.user.uid, "notes", markId)).catch(() => {});
+}
+
+export async function togglePodcastSubscription(podcast) {
+  if (!podcast?.id) return false;
+  const pid = String(podcast.id);
+  const exists = Store.podcastSubscriptions.some((p) => String(p.id) === pid);
+
+  if (exists) {
+    Store.podcastSubscriptions = Store.podcastSubscriptions.filter((p) => String(p.id) !== pid);
+  } else {
+    Store.podcastSubscriptions.unshift({
+      id: pid,
+      podcastId: pid,
+      profileId: Store.activeProfileId,
+      title: podcast.title || "",
+      author: podcast.author || "",
+      artwork: podcast.artwork || "",
+      feedUrl: podcast.feedUrl || "",
+      genre: podcast.genre || "",
+      subscribedAtMs: Date.now()
+    });
+  }
+  emitStore("podcast_subs_changed");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return !exists;
+  }
+
+  const ref = doc(db, "users", Store.user.uid, "podcast_subscriptions", profileScopedKey(pid));
+  if (exists) {
+    await deleteDoc(ref).catch(() => {});
+  } else {
+    const item = Store.podcastSubscriptions.find((p) => String(p.id) === pid);
+    await setDoc(ref, { ...item, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+  }
+  return !exists;
+}
+
+export async function savePodcastEpisodeProgress(episodeId, progressData) {
+  const id = String(episodeId || "").trim();
+  if (!id) return;
+  const next = {
+    ...(Store.podcastProgress[id] || {}),
+    ...progressData,
+    episodeId: id,
+    profileId: Store.activeProfileId,
+    updatedAtMs: Date.now()
+  };
+  Store.podcastProgress[id] = next;
+  emitStore("podcast_progress_updated");
+
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return;
+  }
+  await setDoc(
+    doc(db, "users", Store.user.uid, "podcast_progress", profileScopedKey(id)),
+    { ...next, updatedAt: serverTimestamp() },
+    { merge: true }
+  ).catch(() => {});
+}
+
+export async function savePodcastQueue(queueItems) {
+  Store.podcastQueue = Array.isArray(queueItems) ? queueItems : [];
+  emitStore("podcast_queue_changed");
+  await persistActiveProfileMeta({ podcastQueue: Store.podcastQueue });
+}
+
+export async function incrementBookCounter(bookId, fieldName) {
+  if (!Store.user || !bookId) return;
+  const allowed = new Set(["viewsCount", "readsCount"]);
+  if (!allowed.has(fieldName)) return;
+  await updateDoc(doc(db, "books", bookId), {
+    [fieldName]: increment(1)
+  }).catch(() => {});
+}
+
+/* ============================================================================
+ * 6. التقييم الموحّد (تقييم واحد لكل حساب bookId_uid) والتعليقات والبلاغات
+ * ========================================================================== */
+
+export async function submitBookReview({ bookId, rating, comment = "" }) {
+  if (!Store.user) throw new Error("يرجى تسجيل الدخول لإضافة تقييمك.");
+  const stars = Math.min(5, Math.max(1, Math.round(Number(rating || 0))));
+  const reviewId = `${bookId}_${Store.user.uid}`;
+  const reviewRef = doc(db, "reviews", reviewId);
+  const bookRef = doc(db, "books", bookId);
+
+  await runTransaction(db, async (tx) => {
+    const [existingRev, bookSnap] = await Promise.all([tx.get(reviewRef), tx.get(bookRef)]);
+    const bookData = bookSnap.exists() ? bookSnap.data() : {};
+    let ratingSum = Number(bookData.ratingSum || 0);
+    let ratingCount = Number(bookData.ratingCount || bookData.ratingsCount || 0);
+
+    if (existingRev.exists()) {
+      const oldStars = Number(existingRev.data()?.rating || 0);
+      ratingSum = Math.max(0, ratingSum - oldStars + stars);
+    } else {
+      ratingSum += stars;
+      ratingCount += 1;
+    }
+
+    const ratingAvg = ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0;
+
+    tx.set(
+      reviewRef,
+      {
+        bookId,
+        userId: Store.user.uid,
+        userName: getUserDisplayName(),
+        userAvatar: getUserAvatarUrl(),
+        isVerifiedAuthor: Store.roles.isAuthor,
+        rating: stars,
+        comment: String(comment || "").trim(),
+        likesCount: existingRev.exists() ? Number(existingRev.data()?.likesCount || 0) : 0,
+        likedBy: existingRev.exists() ? existingRev.data()?.likedBy || [] : [],
+        updatedAt: serverTimestamp(),
+        createdAt: existingRev.exists() ? existingRev.data()?.createdAt || serverTimestamp() : serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    if (bookSnap.exists()) {
+      tx.update(bookRef, { ratingSum, ratingCount, ratingAvg });
+    }
+  });
+
+  const localBook = Store.books.find((b) => b.id === bookId);
+  if (localBook) {
+    const freshSnap = await getDoc(bookRef).catch(() => null);
+    if (freshSnap?.exists()) {
+      Object.assign(localBook, normalizeBookRecord(bookId, freshSnap.data()));
+    }
+  }
+  emitStore("review_submitted");
+}
+
+export async function fetchBookReviewsAndComments(bookId) {
+  const [revSnap, comSnap] = await Promise.all([
+    getDocs(query(collection(db, "reviews"), where("bookId", "==", bookId))).catch(() => null),
+    getDocs(query(collection(db, "comments"), where("bookId", "==", bookId))).catch(() => null)
+  ]);
+
+  const toMs = (t) => (typeof t?.toMillis === "function" ? t.toMillis() : Date.parse(t || 0) || 0);
+
+  const reviews = revSnap
+    ? revSnap.docs
+        .map((d) => ({ id: d.id, ...d.data(), createdMs: toMs(d.data()?.createdAt) }))
+        .sort((a, b) => b.createdMs - a.createdMs)
+    : [];
+
+  const comments = comSnap
+    ? comSnap.docs
+        .map((d) => ({ id: d.id, ...d.data(), createdMs: toMs(d.data()?.createdAt) }))
+        .sort((a, b) => b.createdMs - a.createdMs)
+    : [];
+
+  return { reviews, comments };
+}
+
+export async function addBookComment({ bookId, text }) {
+  if (!Store.user) throw new Error("يرجى تسجيل الدخول لإضافة تعليقك.");
+  const cleanText = String(text || "").trim();
+  if (!cleanText) throw new Error("يرجى كتابة نص التعليق أولاً.");
+
+  const docRef = await addDoc(collection(db, "comments"), {
+    bookId,
+    userId: Store.user.uid,
+    userName: getUserDisplayName(),
+    userAvatar: getUserAvatarUrl(),
+    isVerifiedAuthor: Store.roles.isAuthor,
+    text: cleanText,
+    likesCount: 0,
+    likedBy: [],
+    repliesCount: 0,
+    createdAt: serverTimestamp()
+  });
+
+  return docRef.id;
+}
+
+export async function submitSupportTicket({ category = "general", subject, message, refId = "" }) {
+  if (!Store.user) throw new Error("يرجى تسجيل الدخول لإرسال رسالتك إلى الإدارة.");
+  const cleanMsg = String(message || "").trim();
+  if (!cleanMsg) throw new Error("يرجى كتابة تفاصيل الرسالة أو البلاغ.");
+
+  const ref = await addDoc(collection(db, "support_tickets"), {
+    userId: Store.user.uid,
+    userEmail: Store.user.email,
+    userName: getUserDisplayName(),
+    category,
+    subject: String(subject || "رسالة من منصة ص").trim(),
+    message: cleanMsg,
+    refId,
+    status: "open",
+    source: "saad_app",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+  return ref.id;
+}
+
+/* ============================================================================
+ * 7. خزنة الجهاز المعزولة لكل ملف شخصي (IndexedDB — LocalVault)
+ *    تحفظ فقط على جهاز المستخدم: الملفات المحلية، الكتب المحمّلة أوفلاين، وحلقات البودكاست
+ * ========================================================================== */
+
+const VAULT_DB_NAME = "saad_vault_v3";
+const VAULT_DB_VERSION = 1;
+
+function openVaultDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(VAULT_DB_NAME, VAULT_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const idb = req.result;
+      if (!idb.objectStoreNames.contains("local_books")) {
+        const s = idb.createObjectStore("local_books", { keyPath: "id" });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+      if (!idb.objectStoreNames.contains("offline_cloud_books")) {
+        const s = idb.createObjectStore("offline_cloud_books", { keyPath: "key" });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+      if (!idb.objectStoreNames.contains("offline_episodes")) {
+        const s = idb.createObjectStore("offline_episodes", { keyPath: "key" });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function txRequest(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export const LocalVault = {
+  async saveLocalBook(bookRecord) {
+    const idb = await openVaultDb();
+    const record = {
+      ...bookRecord,
+      id: bookRecord.id || `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      profileId: bookRecord.profileId || Store.activeProfileId,
+      addedAtMs: bookRecord.addedAtMs || Date.now(),
+      updatedAtMs: Date.now()
+    };
+    const tx = idb.transaction("local_books", "readwrite");
+    await txRequest(tx.objectStore("local_books").put(record));
+    idb.close();
+    emitStore("local_books_changed");
+    return record;
+  },
+
+  async listLocalBooks(profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("local_books", "readonly");
+    const items = await txRequest(tx.objectStore("local_books").index("by_profile").getAll(profileId));
+    idb.close();
+    return (items || []).sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
+  },
+
+  async getLocalBook(id) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("local_books", "readonly");
+    const item = await txRequest(tx.objectStore("local_books").get(id));
+    idb.close();
+    return item || null;
+  },
+
+  async updateLocalBookMeta(id, patch) {
+    const existing = await this.getLocalBook(id);
+    if (!existing) throw new Error("الكتاب المحلي غير موجود.");
+    return this.saveLocalBook({ ...existing, ...patch, id: existing.id });
+  },
+
+  async deleteLocalBook(id) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("local_books", "readwrite");
+    await txRequest(tx.objectStore("local_books").delete(id));
+    idb.close();
+    emitStore("local_books_changed");
+  },
+
+  async saveOfflineCloudBook({ bookId, blob, format = "pdf", title = "", authorName = "", coverUrl = "" }) {
+    const idb = await openVaultDb();
+    const profileId = Store.activeProfileId;
+    const record = {
+      key: `${profileId}__${bookId}`,
+      bookId,
+      profileId,
+      blob,
+      sizeBytes: blob?.size || 0,
+      format,
+      title,
+      authorName,
+      coverUrl,
+      savedAtMs: Date.now()
+    };
+    const tx = idb.transaction("offline_cloud_books", "readwrite");
+    await txRequest(tx.objectStore("offline_cloud_books").put(record));
+    idb.close();
+    emitStore("offline_books_changed");
+    return record;
+  },
+
+  async getOfflineCloudBook(bookId, profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_cloud_books", "readonly");
+    const item = await txRequest(tx.objectStore("offline_cloud_books").get(`${profileId}__${bookId}`));
+    idb.close();
+    return item || null;
+  },
+
+  async listOfflineCloudBooks(profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_cloud_books", "readonly");
+    const items = await txRequest(tx.objectStore("offline_cloud_books").index("by_profile").getAll(profileId));
+    idb.close();
+    return (items || []).sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
+  },
+
+  async deleteOfflineCloudBook(bookId, profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_cloud_books", "readwrite");
+    await txRequest(tx.objectStore("offline_cloud_books").delete(`${profileId}__${bookId}`));
+    idb.close();
+    emitStore("offline_books_changed");
+  },
+
+  async saveOfflineEpisode({ episodeId, podcastId, title, podcastTitle, artwork, durationSec, blob }) {
+    const profileId = Store.activeProfileId;
+    const current = await this.listOfflineEpisodes(profileId);
+    const maxAllowed = getMaxOfflineEpisodesAllowed();
+    const alreadyExists = current.some((e) => e.episodeId === episodeId);
+    if (!alreadyExists && current.length >= maxAllowed) {
+      throw new Error(`الحد الأقصى للتنزيل بدون إنترنت هو ${maxAllowed} حلقات. يمكنك حذف حلقة سابقة لتنزيل هذه الحلقة.`);
+    }
+
+    const idb = await openVaultDb();
+    const record = {
+      key: `${profileId}__${episodeId}`,
+      episodeId,
+      podcastId,
+      profileId,
+      title,
+      podcastTitle,
+      artwork,
+      durationSec: Number(durationSec || 0),
+      blob,
+      sizeBytes: blob?.size || 0,
+      savedAtMs: Date.now()
+    };
+    const tx = idb.transaction("offline_episodes", "readwrite");
+    await txRequest(tx.objectStore("offline_episodes").put(record));
+    idb.close();
+    emitStore("offline_episodes_changed");
+    return record;
+  },
+
+  async getOfflineEpisode(episodeId, profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_episodes", "readonly");
+    const item = await txRequest(tx.objectStore("offline_episodes").get(`${profileId}__${episodeId}`));
+    idb.close();
+    return item || null;
+  },
+
+  async listOfflineEpisodes(profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_episodes", "readonly");
+    const items = await txRequest(tx.objectStore("offline_episodes").index("by_profile").getAll(profileId));
+    idb.close();
+    return (items || []).sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
+  },
+
+  async deleteOfflineEpisode(episodeId, profileId = Store.activeProfileId) {
+    const idb = await openVaultDb();
+    const tx = idb.transaction("offline_episodes", "readwrite");
+    await txRequest(tx.objectStore("offline_episodes").delete(`${profileId}__${episodeId}`));
+    idb.close();
+    emitStore("offline_episodes_changed");
+  },
+
+  async getStorageUsage(profileId = Store.activeProfileId) {
+    const [locals, clouds, eps] = await Promise.all([
+      this.listLocalBooks(profileId),
+      this.listOfflineCloudBooks(profileId),
+      this.listOfflineEpisodes(profileId)
+    ]);
+    const localBytes = locals.reduce((sum, x) => sum + Number(x.sizeBytes || x.fileBlob?.size || 0), 0);
+    const cloudBytes = clouds.reduce((sum, x) => sum + Number(x.sizeBytes || 0), 0);
+    const episodeBytes = eps.reduce((sum, x) => sum + Number(x.sizeBytes || 0), 0);
+    return {
+      localCount: locals.length,
+      cloudCount: clouds.length,
+      episodeCount: eps.length,
+      localBytes,
+      cloudBytes,
+      episodeBytes,
+      totalBytes: localBytes + cloudBytes + episodeBytes
+    };
+  },
+
+  async clearProfileData(profileId) {
+    const idb = await openVaultDb();
+    const stores = ["local_books", "offline_cloud_books", "offline_episodes"];
+    const tx = idb.transaction(stores, "readwrite");
+
+    for (const storeName of stores) {
+      const store = tx.objectStore(storeName);
+      const keys = await txRequest(store.index("by_profile").getAllKeys(profileId));
+      for (const k of keys || []) {
+        store.delete(k);
+      }
+    }
+    idb.close();
+  }
+};
+
+export function formatBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (b < 1024) return `${b} ب`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} ك.ب`;
+  return `${(b / (1024 * 1024)).toFixed(1)} م.ب`;
+}
