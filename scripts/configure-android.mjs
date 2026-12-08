@@ -17,7 +17,7 @@ function ensureDir(dirPath) {
 
 /* ============================================================================
  * 1. توليد إضافة أندرويد الأصلية SaadNativePlugin.java
- *    (FLAG_SECURE الديناميكي + BiometricPrompt + FCM Topics + فتح PDF/EPUB/TXT)
+ *    (FLAG_SECURE + FLAG_KEEP_SCREEN_ON + BiometricPrompt + FCM Topics + PDF/EPUB/TXT)
  * ========================================================================== */
 function writeSaadNativePlugin() {
   ensureDir(JAVA_PKG_DIR);
@@ -102,7 +102,35 @@ public class SaadNativePlugin extends Plugin {
     }
 
     /* ------------------------------------------------------------------------
-     * 2. التحقق من توفر البصمة الحيوية وقفل الجهاز (Android BiometricPrompt)
+     * 2. إبقاء الشاشة مضاءة أثناء القراءة (FLAG_KEEP_SCREEN_ON)
+     * ---------------------------------------------------------------------- */
+    @PluginMethod
+    public void setKeepAwake(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", false);
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                if (enabled) {
+                    activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+                JSObject ret = new JSObject();
+                ret.put("enabled", enabled);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Failed to toggle FLAG_KEEP_SCREEN_ON: " + e.getMessage());
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------------
+     * 3. التحقق من توفر البصمة الحيوية وقفل الجهاز (Android BiometricPrompt)
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void isBiometricAvailable(PluginCall call) {
@@ -193,7 +221,7 @@ public class SaadNativePlugin extends Plugin {
     }
 
     /* ------------------------------------------------------------------------
-     * 3. الاشتراك التلقائي في قنوات إشعارات Firebase Cloud Messaging (FCM)
+     * 4. الاشتراك التلقائي في قنوات إشعارات Firebase Cloud Messaging (FCM)
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void subscribeToTopic(PluginCall call) {
@@ -217,7 +245,7 @@ public class SaadNativePlugin extends Plugin {
     }
 
     /* ------------------------------------------------------------------------
-     * 4. استقبال ملفات PDF / EPUB / TXT من الهاتف والواتساب (فتح بواسطة SAAD)
+     * 5. استقبال ملفات PDF / EPUB / TXT من الهاتف والواتساب (فتح بواسطة SAAD)
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void consumePendingFile(PluginCall call) {
@@ -414,7 +442,6 @@ function writeAndroidResources() {
 `;
   fs.writeFileSync(path.join(valuesDir, "colors.xml"), colorsXml, "utf8");
 
-  // أيقونة إشعارات أحادية اللون (مطلوبة رسمياً في أندرويد)
   const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -565,7 +592,6 @@ function patchGradleFiles() {
 
   let gradle = fs.readFileSync(appGradlePath, "utf8");
 
-  // تحديث رقم واسم الإصدار عند التمرير من GitHub Actions
   const envVersionCode = process.env.SAAD_VERSION_CODE;
   const envVersionName = process.env.SAAD_VERSION_NAME;
   if (envVersionCode && /^\d+$/.test(envVersionCode)) {
@@ -575,7 +601,6 @@ function patchGradleFiles() {
     gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${envVersionName}"`);
   }
 
-  // إضافة مكتبتي BiometricPrompt وFirebase Messaging
   const extraDeps = [
     `implementation "androidx.biometric:biometric:1.1.0"`,
     `implementation "com.google.firebase:firebase-messaging:24.0.3"`
@@ -587,7 +612,6 @@ function patchGradleFiles() {
     }
   }
 
-  // حقن إعداد التوقيع الدائم للإصدار (Release Signing Config)
   if (!gradle.includes("signingConfigs {")) {
     const signingBlock = `
     signingConfigs {
