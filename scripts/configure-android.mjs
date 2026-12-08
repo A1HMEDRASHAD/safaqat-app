@@ -388,23 +388,63 @@ public class SaadNativePlugin extends Plugin {
 }
 
 /* ============================================================================
- * 2. تحديث MainActivity.java لتسجيل SaadNativePlugin واستقبال الملفات الواردة
+ * 2. تحديث MainActivity.java مع حارس تشخيص أعطال الإقلاع
  * ========================================================================== */
 function writeMainActivity() {
   ensureDir(JAVA_PKG_DIR);
 
   const mainActivityCode = `package com.safaqatkitabiya.saad;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.util.Log;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
 import com.getcapacitor.BridgeActivity;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
 public class MainActivity extends BridgeActivity {
+
+    private static final String CRASH_PREFS = "saad_crash_diag";
+    private static final String KEY_LAST_CRASH = "last_crash_trace";
+    private static boolean crashHandlerInstalled = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(SaadNativePlugin.class);
-        super.onCreate(savedInstanceState);
-        SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true);
+        installCrashRecorder();
+
+        SharedPreferences prefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE);
+        String previousCrash = prefs.getString(KEY_LAST_CRASH, null);
+        if (previousCrash != null && !previousCrash.trim().isEmpty()) {
+            prefs.edit().remove(KEY_LAST_CRASH).apply();
+            try {
+                super.onCreate(savedInstanceState);
+            } catch (Throwable ignored) {
+            }
+            showCrashDiagnostics(previousCrash);
+            return;
+        }
+
+        try {
+            registerPlugin(SaadNativePlugin.class);
+            super.onCreate(savedInstanceState);
+            SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true);
+        } catch (Throwable t) {
+            String trace = stackTraceToString(t);
+            Log.e("SAAD_CRASH", trace);
+            showCrashDiagnostics(trace);
+        }
     }
 
     @Override
@@ -413,15 +453,141 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
         SaadNativePlugin.handleIntentFromActivity(this, intent, false);
     }
+
+    private void installCrashRecorder() {
+        if (crashHandlerInstalled) return;
+        crashHandlerInstalled = true;
+
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        final Context appCtx = getApplicationContext();
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            try {
+                String trace = "Thread: " + thread.getName() + "\\n" + stackTraceToString(throwable);
+                appCtx.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LAST_CRASH, trace)
+                    .commit();
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) {
+                prev.uncaughtException(thread, throwable);
+            }
+        });
+    }
+
+    private void showCrashDiagnostics(String trace) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#FFFDFB"));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad * 2, pad, pad * 2);
+
+        TextView title = new TextView(this);
+        title.setText("تقرير تشخيص إقلاع SAAD");
+        title.setTextSize(18f);
+        title.setTextColor(Color.parseColor("#9B1C1C"));
+        box.addView(title);
+
+        Button copyBtn = new Button(this);
+        copyBtn.setText("نسخ التقرير");
+        copyBtn.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("SAAD Crash", trace));
+                Toast.makeText(this, "تم نسخ التقرير", Toast.LENGTH_SHORT).show();
+            }
+        });
+        box.addView(copyBtn);
+
+        TextView body = new TextView(this);
+        body.setText(trace);
+        body.setTextSize(12f);
+        body.setTextColor(Color.parseColor("#1F1918"));
+        body.setTextIsSelectable(true);
+        box.addView(body);
+
+        scroll.addView(box);
+        setContentView(scroll);
+    }
+
+    private static String stackTraceToString(Throwable t) {
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        String full = sw.toString();
+        return full.length() > 6000 ? full.substring(0, 6000) : full;
+    }
 }
 `;
 
   fs.writeFileSync(path.join(JAVA_PKG_DIR, "MainActivity.java"), mainActivityCode, "utf8");
-  console.log("[SAAD Android] Updated MainActivity.java.");
+  console.log("[SAAD Android] Updated MainActivity.java with crash diagnostics guard.");
 }
 
 /* ============================================================================
- * 3. ضبط الألوان وأيقونة الإشعارات الرسمية وشاشة الإقلاع القرمزية
+ * 3. فحص google-services.json وحماية الإقلاع إن كان عميل الويب OAuth ناقصاً
+ * ========================================================================== */
+function inspectGoogleServicesAndGuardConfig() {
+  const gsPath = path.join(APP_DIR, "google-services.json");
+  const capAssetsCfgPath = path.join(MAIN_DIR, "assets", "capacitor.config.json");
+
+  if (!fs.existsSync(gsPath)) {
+    console.warn("[SAAD Android] google-services.json not found yet.");
+    return;
+  }
+
+  let hasWebClient = false;
+  let matchedPackage = false;
+
+  try {
+    const gs = JSON.parse(fs.readFileSync(gsPath, "utf8"));
+    const clients = Array.isArray(gs.client) ? gs.client : [];
+    const targetClient = clients.find(
+      (c) => c?.client_info?.android_client_info?.package_name === "com.safaqatkitabiya.saad"
+    );
+
+    if (targetClient) {
+      matchedPackage = true;
+      const oauthList = Array.isArray(targetClient.oauth_client) ? targetClient.oauth_client : [];
+      const otherOauth = Array.isArray(
+        targetClient?.services?.appinvite_service?.other_platform_oauth_client
+      )
+        ? targetClient.services.appinvite_service.other_platform_oauth_client
+        : [];
+      hasWebClient = [...oauthList, ...otherOauth].some((o) => Number(o?.client_type) === 3 && o?.client_id);
+    }
+  } catch (err) {
+    console.warn("[SAAD Android] Failed to inspect google-services.json:", err.message);
+  }
+
+  console.log(
+    `[SAAD Android] google-services.json check -> packageMatched=${matchedPackage}, hasWebClientId=${hasWebClient}`
+  );
+
+  if (!hasWebClient && fs.existsSync(capAssetsCfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(capAssetsCfgPath, "utf8"));
+      if (cfg?.plugins?.FirebaseAuthentication) {
+        cfg.plugins.FirebaseAuthentication.providers = [];
+        fs.writeFileSync(capAssetsCfgPath, JSON.stringify(cfg, null, 2), "utf8");
+        console.warn(
+          "[SAAD Android] default_web_client_id missing in google-services.json — disabled eager Google provider to prevent startup crash."
+        );
+      }
+    } catch (_) {}
+  }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const note = hasWebClient
+      ? "- **فحص Google OAuth (`default_web_client_id`):** موجود وسليم داخل `google-services.json`."
+      : "- **تنبيه Google OAuth:** ملف `google-services.json` لا يحتوي على `default_web_client_id` (`client_type: 3`)؛ تم تعطيل التهيئة التلقائية لتسجيل دخول جوجل لمنع إغلاق التطبيق عند الإقلاع (تأكد من تفعيل مزوّد Google في Firebase Authentication ثم أعد تحميل `google-services.json`).";
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${note}\n`, "utf8");
+  }
+}
+
+/* ============================================================================
+ * 4. ضبط الألوان وأيقونة الإشعارات الرسمية وشاشة الإقلاع القرمزية
  * ========================================================================== */
 function writeAndroidResources() {
   const valuesDir = path.join(RES_DIR, "values");
@@ -429,7 +595,6 @@ function writeAndroidResources() {
   ensureDir(valuesDir);
   ensureDir(drawableDir);
 
-  // بدون ic_launcher_background لأن capacitor-assets ينشئه في ic_launcher_background.xml
   const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="saad_crimson">#9B1C1C</color>
@@ -471,7 +636,7 @@ function writeAndroidResources() {
 }
 
 /* ============================================================================
- * 4. تحديث AndroidManifest.xml بالصلاحيات والروابط العميقة وفتح PDF/EPUB/TXT
+ * 5. تحديث AndroidManifest.xml بالصلاحيات والروابط العميقة وفتح PDF/EPUB/TXT
  * ========================================================================== */
 function patchAndroidManifest() {
   const manifestPath = path.join(MAIN_DIR, "AndroidManifest.xml");
@@ -570,7 +735,7 @@ function patchAndroidManifest() {
 }
 
 /* ============================================================================
- * 5. ضبط build.gradle بالمكتبات الأصلية، رقم الإصدار، وإعداد التوقيع الدائم
+ * 6. ضبط build.gradle بالمكتبات الموحّدة عبر Firebase BoM وإعداد التوقيع الدائم
  * ========================================================================== */
 function patchGradleFiles() {
   const rootGradlePath = path.join(ANDROID_DIR, "build.gradle");
@@ -603,7 +768,8 @@ function patchGradleFiles() {
 
   const extraDeps = [
     `implementation "androidx.biometric:biometric:1.1.0"`,
-    `implementation "com.google.firebase:firebase-messaging:24.0.3"`
+    `implementation platform("com.google.firebase:firebase-bom:33.5.1")`,
+    `implementation "com.google.firebase:firebase-messaging"`
   ];
 
   for (const dep of extraDeps) {
@@ -637,7 +803,7 @@ function patchGradleFiles() {
   }
 
   fs.writeFileSync(appGradlePath, gradle, "utf8");
-  console.log("[SAAD Android] Patched build.gradle with native dependencies and release signing.");
+  console.log("[SAAD Android] Patched build.gradle with unified Firebase BoM and release signing.");
 }
 
 function main() {
@@ -647,6 +813,7 @@ function main() {
 
   writeSaadNativePlugin();
   writeMainActivity();
+  inspectGoogleServicesAndGuardConfig();
   writeAndroidResources();
   patchAndroidManifest();
   patchGradleFiles();
