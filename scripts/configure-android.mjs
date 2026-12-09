@@ -16,8 +16,588 @@ function ensureDir(dirPath) {
 }
 
 /* ============================================================================
- * 1. توليد إضافة أندرويد الأصلية SaadNativePlugin.java
- *    (FLAG_SECURE + FLAG_KEEP_SCREEN_ON + BiometricPrompt + FCM Topics + PDF/EPUB/TXT)
+ * 1. توليد خدمة مشغّل الوسائط الأصلية SaadMediaService.java
+ *    (MediaSessionCompat + MediaStyle + إشعار وشاشة القفل + السماعات والبلوتوث)
+ * ========================================================================== */
+function writeSaadMediaService() {
+  ensureDir(JAVA_PKG_DIR);
+
+  const serviceCode = `package com.safaqatkitabiya.saad;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class SaadMediaService extends Service {
+
+    public static final String ACTION_UPDATE_META = "com.safaqatkitabiya.saad.media.UPDATE_META";
+    public static final String ACTION_UPDATE_STATE = "com.safaqatkitabiya.saad.media.UPDATE_STATE";
+    public static final String ACTION_CMD_TOGGLE = "com.safaqatkitabiya.saad.media.CMD_TOGGLE";
+    public static final String ACTION_CMD_REWIND = "com.safaqatkitabiya.saad.media.CMD_REWIND";
+    public static final String ACTION_CMD_FORWARD = "com.safaqatkitabiya.saad.media.CMD_FORWARD";
+    public static final String ACTION_CMD_STOP = "com.safaqatkitabiya.saad.media.CMD_STOP";
+
+    private static final String CUSTOM_ACTION_REWIND = "saad_custom_rewind";
+    private static final String CUSTOM_ACTION_FORWARD = "saad_custom_forward";
+    private static final String CUSTOM_ACTION_STOP = "saad_custom_stop";
+
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_ARTIST = "artist";
+    public static final String EXTRA_ALBUM = "album";
+    public static final String EXTRA_ARTWORK_URL = "artworkUrl";
+    public static final String EXTRA_DURATION_MS = "durationMs";
+    public static final String EXTRA_POSITION_MS = "positionMs";
+    public static final String EXTRA_IS_PLAYING = "isPlaying";
+    public static final String EXTRA_PLAYBACK_RATE = "playbackRate";
+
+    private static final String CHANNEL_ID = "saad_media_playback_channel";
+    private static final int NOTIFICATION_ID = 4109;
+    private static final int MAX_ARTWORK_BYTES = 4 * 1024 * 1024;
+
+    private static volatile boolean running = false;
+
+    private MediaSessionCompat mediaSession;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
+
+    private String currentTitle = "بودكاست منصة ص";
+    private String currentArtist = "منصة ص";
+    private String currentAlbum = "بودكاست منصة ص";
+    private String currentArtworkUrl = "";
+    private String loadedArtworkUrl = "";
+    private Bitmap currentArtworkBitmap = null;
+    private long currentDurationMs = 0L;
+    private long currentPositionMs = 0L;
+    private boolean currentIsPlaying = false;
+    private float currentPlaybackRate = 1.0f;
+    private boolean isInForeground = false;
+    private boolean noisyReceiverRegistered = false;
+
+    private final BroadcastReceiver becomingNoisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && currentIsPlaying) {
+                SaadNativePlugin.emitMediaControlAction("pause", -1L, 0);
+            }
+        }
+    };
+
+    public static boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        createNotificationChannel();
+        initMediaSession();
+        registerNoisyReceiver();
+    }
+
+    private void registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            ContextCompat.registerReceiver(
+                this,
+                becomingNoisyReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+            noisyReceiverRegistered = true;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void initMediaSession() {
+        mediaSession = new MediaSessionCompat(this, "SAAD_PODCAST_MEDIA_SESSION");
+        mediaSession.setFlags(
+            MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
+                | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+        );
+
+        mediaSession.setCallback(new MediaSessionCompat.Callback() {
+            @Override
+            public void onPlay() {
+                SaadNativePlugin.emitMediaControlAction("play", -1L, 0);
+            }
+
+            @Override
+            public void onPause() {
+                SaadNativePlugin.emitMediaControlAction("pause", -1L, 0);
+            }
+
+            @Override
+            public void onRewind() {
+                SaadNativePlugin.emitMediaControlAction("rewind", -1L, 0);
+            }
+
+            @Override
+            public void onFastForward() {
+                SaadNativePlugin.emitMediaControlAction("forward", -1L, 0);
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                SaadNativePlugin.emitMediaControlAction("rewind", -1L, 0);
+            }
+
+            @Override
+            public void onSkipToNext() {
+                SaadNativePlugin.emitMediaControlAction("forward", -1L, 0);
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                currentPositionMs = Math.max(0L, pos);
+                updatePlaybackStateCompat();
+                SaadNativePlugin.emitMediaControlAction("seekto", currentPositionMs, 0);
+            }
+
+            @Override
+            public void onStop() {
+                SaadNativePlugin.emitMediaControlAction("stop", -1L, 0);
+                shutdownService();
+            }
+
+            @Override
+            public void onCustomAction(String action, Bundle extras) {
+                if (CUSTOM_ACTION_REWIND.equals(action)) {
+                    SaadNativePlugin.emitMediaControlAction("rewind", -1L, 0);
+                } else if (CUSTOM_ACTION_FORWARD.equals(action)) {
+                    SaadNativePlugin.emitMediaControlAction("forward", -1L, 0);
+                } else if (CUSTOM_ACTION_STOP.equals(action)) {
+                    SaadNativePlugin.emitMediaControlAction("stop", -1L, 0);
+                    shutdownService();
+                }
+            }
+        });
+
+        mediaSession.setActive(true);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || intent.getAction() == null) {
+            return START_NOT_STICKY;
+        }
+
+        String action = intent.getAction();
+
+        if (ACTION_CMD_STOP.equals(action)) {
+            boolean fromSystemButton = intent.getBooleanExtra("fromNotification", false);
+            if (fromSystemButton) {
+                SaadNativePlugin.emitMediaControlAction("stop", -1L, 0);
+            }
+            shutdownService();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_CMD_TOGGLE.equals(action)) {
+            SaadNativePlugin.emitMediaControlAction("toggle", -1L, 0);
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_CMD_REWIND.equals(action)) {
+            SaadNativePlugin.emitMediaControlAction("rewind", -1L, 0);
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_CMD_FORWARD.equals(action)) {
+            SaadNativePlugin.emitMediaControlAction("forward", -1L, 0);
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_UPDATE_META.equals(action)) {
+            String title = intent.getStringExtra(EXTRA_TITLE);
+            String artist = intent.getStringExtra(EXTRA_ARTIST);
+            String album = intent.getStringExtra(EXTRA_ALBUM);
+            String artworkUrl = intent.getStringExtra(EXTRA_ARTWORK_URL);
+
+            if (title != null && !title.trim().isEmpty()) currentTitle = title.trim();
+            if (artist != null && !artist.trim().isEmpty()) currentArtist = artist.trim();
+            if (album != null && !album.trim().isEmpty()) currentAlbum = album.trim();
+
+            currentDurationMs = Math.max(0L, intent.getLongExtra(EXTRA_DURATION_MS, currentDurationMs));
+            currentPositionMs = Math.max(0L, intent.getLongExtra(EXTRA_POSITION_MS, currentPositionMs));
+            currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
+            float rate = intent.getFloatExtra(EXTRA_PLAYBACK_RATE, currentPlaybackRate);
+            if (rate > 0f) currentPlaybackRate = rate;
+
+            String nextArtwork = artworkUrl != null ? artworkUrl.trim() : "";
+            if (!nextArtwork.equals(currentArtworkUrl)) {
+                currentArtworkUrl = nextArtwork;
+                if (nextArtwork.isEmpty()) {
+                    loadedArtworkUrl = "";
+                    currentArtworkBitmap = null;
+                } else if (!nextArtwork.equals(loadedArtworkUrl)) {
+                    currentArtworkBitmap = null;
+                    fetchArtworkAsync(nextArtwork);
+                }
+            }
+
+            updateMediaMetadataCompat();
+            updatePlaybackStateCompat();
+            publishNotification();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_UPDATE_STATE.equals(action)) {
+            long dur = intent.getLongExtra(EXTRA_DURATION_MS, -1L);
+            if (dur >= 0L) currentDurationMs = dur;
+            currentPositionMs = Math.max(0L, intent.getLongExtra(EXTRA_POSITION_MS, currentPositionMs));
+            currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
+            float rate = intent.getFloatExtra(EXTRA_PLAYBACK_RATE, currentPlaybackRate);
+            if (rate > 0f) currentPlaybackRate = rate;
+
+            updateMediaMetadataCompat();
+            updatePlaybackStateCompat();
+            publishNotification();
+            return START_NOT_STICKY;
+        }
+
+        return START_NOT_STICKY;
+    }
+
+    private void updateMediaMetadataCompat() {
+        if (mediaSession == null) return;
+        MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs);
+
+        if (currentArtworkBitmap != null && !currentArtworkBitmap.isRecycled()) {
+            meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, currentArtworkBitmap);
+            meta.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, currentArtworkBitmap);
+        }
+
+        mediaSession.setMetadata(meta.build());
+    }
+
+    private void updatePlaybackStateCompat() {
+        if (mediaSession == null) return;
+
+        long actions = PlaybackStateCompat.ACTION_PLAY
+            | PlaybackStateCompat.ACTION_PAUSE
+            | PlaybackStateCompat.ACTION_PLAY_PAUSE
+            | PlaybackStateCompat.ACTION_SEEK_TO
+            | PlaybackStateCompat.ACTION_REWIND
+            | PlaybackStateCompat.ACTION_FAST_FORWARD
+            | PlaybackStateCompat.ACTION_STOP;
+
+        int state = currentIsPlaying
+            ? PlaybackStateCompat.STATE_PLAYING
+            : PlaybackStateCompat.STATE_PAUSED;
+
+        float speed = currentIsPlaying ? currentPlaybackRate : 0f;
+
+        PlaybackStateCompat.Builder stateBuilder = new PlaybackStateCompat.Builder()
+            .setActions(actions)
+            .setState(state, currentPositionMs, speed, SystemClock.elapsedRealtime())
+            .addCustomAction(
+                new PlaybackStateCompat.CustomAction.Builder(
+                    CUSTOM_ACTION_REWIND,
+                    "ترجيع",
+                    R.drawable.ic_media_rew_saad
+                ).build()
+            )
+            .addCustomAction(
+                new PlaybackStateCompat.CustomAction.Builder(
+                    CUSTOM_ACTION_FORWARD,
+                    "تقديم",
+                    R.drawable.ic_media_fwd_saad
+                ).build()
+            )
+            .addCustomAction(
+                new PlaybackStateCompat.CustomAction.Builder(
+                    CUSTOM_ACTION_STOP,
+                    "إغلاق",
+                    R.drawable.ic_media_close_saad
+                ).build()
+            );
+
+        mediaSession.setPlaybackState(stateBuilder.build());
+    }
+
+    private void publishNotification() {
+        Notification notification = buildNotification();
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+
+        if (currentIsPlaying || !isInForeground) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    );
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+                isInForeground = true;
+            } catch (Exception e) {
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, notification);
+                }
+            }
+        } else if (nm != null) {
+            nm.notify(NOTIFICATION_ID, notification);
+        }
+
+        if (!currentIsPlaying && isInForeground) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_DETACH);
+                } else {
+                    stopForeground(false);
+                }
+                isInForeground = false;
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, notification);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private Notification buildNotification() {
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+
+        Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (openIntent == null) {
+            openIntent = new Intent(this, MainActivity.class);
+        }
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent contentPendingIntent = PendingIntent.getActivity(this, 100, openIntent, piFlags);
+
+        PendingIntent rewindPi = buildServiceActionIntent(ACTION_CMD_REWIND, 101, false, piFlags);
+        PendingIntent togglePi = buildServiceActionIntent(ACTION_CMD_TOGGLE, 102, false, piFlags);
+        PendingIntent forwardPi = buildServiceActionIntent(ACTION_CMD_FORWARD, 103, false, piFlags);
+        PendingIntent stopPi = buildServiceActionIntent(ACTION_CMD_STOP, 104, true, piFlags);
+
+        int toggleIcon = currentIsPlaying ? R.drawable.ic_media_pause_saad : R.drawable.ic_media_play_saad;
+        String toggleLabel = currentIsPlaying ? "إيقاف مؤقت" : "تشغيل";
+
+        androidx.media.app.NotificationCompat.MediaStyle mediaStyle =
+            new androidx.media.app.NotificationCompat.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2)
+                .setShowCancelButton(true)
+                .setCancelButtonIntent(stopPi);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_saad)
+            .setContentTitle(currentTitle)
+            .setContentText(currentArtist)
+            .setSubText("SAAD")
+            .setColor(ContextCompat.getColor(this, R.color.saad_crimson))
+            .setColorized(true)
+            .setContentIntent(contentPendingIntent)
+            .setDeleteIntent(stopPi)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setOngoing(currentIsPlaying)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(R.drawable.ic_media_rew_saad, "ترجيع", rewindPi)
+            .addAction(toggleIcon, toggleLabel, togglePi)
+            .addAction(R.drawable.ic_media_fwd_saad, "تقديم", forwardPi)
+            .addAction(R.drawable.ic_media_close_saad, "إغلاق", stopPi)
+            .setStyle(mediaStyle);
+
+        if (currentArtworkBitmap != null && !currentArtworkBitmap.isRecycled()) {
+            builder.setLargeIcon(currentArtworkBitmap);
+        }
+
+        return builder.build();
+    }
+
+    private PendingIntent buildServiceActionIntent(String action, int reqCode, boolean fromNotif, int flags) {
+        Intent i = new Intent(this, SaadMediaService.class);
+        i.setAction(action);
+        if (fromNotif) {
+            i.putExtra("fromNotification", true);
+        }
+        return PendingIntent.getService(this, reqCode, i, flags);
+    }
+
+    private void fetchArtworkAsync(final String urlStr) {
+        artworkExecutor.execute(() -> {
+            Bitmap bmp = downloadBitmap(urlStr);
+            if (bmp == null) return;
+            mainHandler.post(() -> {
+                if (!running || !urlStr.equals(currentArtworkUrl)) {
+                    bmp.recycle();
+                    return;
+                }
+                loadedArtworkUrl = urlStr;
+                currentArtworkBitmap = bmp;
+                updateMediaMetadataCompat();
+                publishNotification();
+            });
+        });
+    }
+
+    private Bitmap downloadBitmap(String urlStr) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(8000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "SAAD-Android/1.0");
+            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+
+            try (InputStream is = conn.getInputStream()) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int read;
+                int total = 0;
+                while ((read = is.read(buf)) != -1) {
+                    total += read;
+                    if (total > MAX_ARTWORK_BYTES) return null;
+                    baos.write(buf, 0, read);
+                }
+                byte[] data = baos.toByteArray();
+
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+
+                int sample = 1;
+                int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                while (maxDim / sample > 512) {
+                    sample *= 2;
+                }
+
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "مشغّل بودكاست SAAD",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            channel.setDescription("أدوات التحكم بالبودكاست في شريط الإشعارات وشاشة القفل");
+            channel.setShowBadge(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private void shutdownService() {
+        currentIsPlaying = false;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Exception ignored) {
+        }
+        isInForeground = false;
+
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(NOTIFICATION_ID);
+        }
+        stopSelf();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        if (!currentIsPlaying) {
+            shutdownService();
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        if (noisyReceiverRegistered) {
+            try {
+                unregisterReceiver(becomingNoisyReceiver);
+            } catch (Exception ignored) {
+            }
+            noisyReceiverRegistered = false;
+        }
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Exception ignored) {
+            }
+            mediaSession = null;
+        }
+        artworkExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Nullable
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
+`;
+
+  fs.writeFileSync(path.join(JAVA_PKG_DIR, "SaadMediaService.java"), serviceCode, "utf8");
+  console.log("[SAAD Android] Generated SaadMediaService.java.");
+}
+
+/* ============================================================================
+ * 2. توليد إضافة أندرويد الأصلية SaadNativePlugin.java
+ *    (FLAG_SECURE + KEEP_SCREEN_ON + BiometricPrompt + FCM + ملفات + مشغّل الوسائط)
  * ========================================================================== */
 function writeSaadNativePlugin() {
   ensureDir(JAVA_PKG_DIR);
@@ -26,6 +606,7 @@ function writeSaadNativePlugin() {
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -78,7 +659,7 @@ public class SaadNativePlugin extends Plugin {
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void setScreenshotProtection(PluginCall call) {
-        boolean enabled = call.getBoolean("enabled", false);
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
         Activity activity = getActivity();
         if (activity == null) {
             call.reject("Activity unavailable");
@@ -106,7 +687,7 @@ public class SaadNativePlugin extends Plugin {
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void setKeepAwake(PluginCall call) {
-        boolean enabled = call.getBoolean("enabled", false);
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
         Activity activity = getActivity();
         if (activity == null) {
             call.reject("Activity unavailable");
@@ -245,7 +826,124 @@ public class SaadNativePlugin extends Plugin {
     }
 
     /* ------------------------------------------------------------------------
-     * 5. استقبال ملفات PDF / EPUB / TXT من الهاتف والواتساب (فتح بواسطة SAAD)
+     * 5. مشغّل الوسائط الأصلي (SaadMediaService) لإشعارات أندرويد وشاشة القفل
+     * ---------------------------------------------------------------------- */
+    @PluginMethod
+    public void updateMediaNotification(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+
+            boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            Double durObj = call.getDouble("durationMs", 0.0);
+            long durationMs = durObj != null ? Math.max(0L, Math.round(durObj)) : 0L;
+            Double posObj = call.getDouble("positionMs", 0.0);
+            long positionMs = posObj != null ? Math.max(0L, Math.round(posObj)) : 0L;
+            Double rateObj = call.getDouble("playbackRate", 1.0);
+            float playbackRate = (rateObj != null && rateObj > 0.0) ? rateObj.floatValue() : 1.0f;
+
+            Intent intent = new Intent(ctx, SaadMediaService.class);
+            intent.setAction(SaadMediaService.ACTION_UPDATE_META);
+            intent.putExtra(SaadMediaService.EXTRA_TITLE, call.getString("title", "بودكاست منصة ص"));
+            intent.putExtra(SaadMediaService.EXTRA_ARTIST, call.getString("artist", "منصة ص"));
+            intent.putExtra(SaadMediaService.EXTRA_ALBUM, call.getString("album", "بودكاست منصة ص"));
+            intent.putExtra(SaadMediaService.EXTRA_ARTWORK_URL, call.getString("artworkUrl", ""));
+            intent.putExtra(SaadMediaService.EXTRA_DURATION_MS, durationMs);
+            intent.putExtra(SaadMediaService.EXTRA_POSITION_MS, positionMs);
+            intent.putExtra(SaadMediaService.EXTRA_IS_PLAYING, isPlaying);
+            intent.putExtra(SaadMediaService.EXTRA_PLAYBACK_RATE, playbackRate);
+
+            if (SaadMediaService.isRunning()) {
+                ctx.startService(intent);
+            } else {
+                ContextCompat.startForegroundService(ctx, intent);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void updateMediaPlaybackState(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.resolve();
+                return;
+            }
+
+            boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            if (!isPlaying && !SaadMediaService.isRunning()) {
+                call.resolve();
+                return;
+            }
+
+            Double durObj = call.getDouble("durationMs", -1.0);
+            long durationMs = (durObj != null && durObj >= 0.0) ? Math.round(durObj) : -1L;
+            Double posObj = call.getDouble("positionMs", 0.0);
+            long positionMs = posObj != null ? Math.max(0L, Math.round(posObj)) : 0L;
+            Double rateObj = call.getDouble("playbackRate", 1.0);
+            float playbackRate = (rateObj != null && rateObj > 0.0) ? rateObj.floatValue() : 1.0f;
+
+            Intent intent = new Intent(ctx, SaadMediaService.class);
+            intent.setAction(SaadMediaService.ACTION_UPDATE_STATE);
+            intent.putExtra(SaadMediaService.EXTRA_DURATION_MS, durationMs);
+            intent.putExtra(SaadMediaService.EXTRA_POSITION_MS, positionMs);
+            intent.putExtra(SaadMediaService.EXTRA_IS_PLAYING, isPlaying);
+            intent.putExtra(SaadMediaService.EXTRA_PLAYBACK_RATE, playbackRate);
+
+            if (SaadMediaService.isRunning()) {
+                ctx.startService(intent);
+            } else if (isPlaying) {
+                ContextCompat.startForegroundService(ctx, intent);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void stopMediaNotification(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (ctx != null && SaadMediaService.isRunning()) {
+                Intent intent = new Intent(ctx, SaadMediaService.class);
+                intent.setAction(SaadMediaService.ACTION_CMD_STOP);
+                ctx.startService(intent);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    public static void emitMediaControlAction(String action, long positionMs, int seekOffsetSec) {
+        SaadNativePlugin inst = activeInstance;
+        if (inst == null || action == null) return;
+
+        JSObject payload = new JSObject();
+        payload.put("action", action);
+        if (positionMs >= 0L) {
+            payload.put("positionMs", positionMs);
+        }
+        if (seekOffsetSec > 0) {
+            payload.put("seekOffsetSec", seekOffsetSec);
+        }
+
+        Activity act = inst.getActivity();
+        if (act != null) {
+            act.runOnUiThread(() -> inst.notifyListeners("mediaControlAction", payload, false));
+        } else {
+            inst.notifyListeners("mediaControlAction", payload, false);
+        }
+    }
+
+    /* ------------------------------------------------------------------------
+     * 6. استقبال ملفات PDF / EPUB / TXT من الهاتف والواتساب (فتح بواسطة SAAD)
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void consumePendingFile(PluginCall call) {
@@ -388,7 +1086,7 @@ public class SaadNativePlugin extends Plugin {
 }
 
 /* ============================================================================
- * 2. تحديث MainActivity.java مع حارس تشخيص أعطال الإقلاع
+ * 3. تحديث MainActivity.java مع حارس تشخيص أعطال الإقلاع
  * ========================================================================== */
 function writeMainActivity() {
   ensureDir(JAVA_PKG_DIR);
@@ -526,7 +1224,7 @@ public class MainActivity extends BridgeActivity {
 }
 
 /* ============================================================================
- * 3. فحص google-services.json وحماية الإقلاع إن كان عميل الويب OAuth ناقصاً
+ * 4. فحص google-services.json وحماية الإقلاع إن كان عميل الويب OAuth ناقصاً
  * ========================================================================== */
 function inspectGoogleServicesAndGuardConfig() {
   const gsPath = path.join(APP_DIR, "google-services.json");
@@ -587,7 +1285,7 @@ function inspectGoogleServicesAndGuardConfig() {
 }
 
 /* ============================================================================
- * 4. ضبط الألوان وأيقونة الإشعارات الرسمية وشاشة الإقلاع القرمزية
+ * 5. ضبط الألوان وأيقونات الإشعارات وأزرار مشغّل الوسائط وشاشة الإقلاع
  * ========================================================================== */
 function writeAndroidResources() {
   const valuesDir = path.join(RES_DIR, "values");
@@ -607,7 +1305,8 @@ function writeAndroidResources() {
 `;
   fs.writeFileSync(path.join(valuesDir, "colors.xml"), colorsXml, "utf8");
 
-  const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
+  const vectorDrawables = {
+    "ic_stat_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -617,8 +1316,67 @@ function writeAndroidResources() {
         android:fillColor="#FFFFFF"
         android:pathData="M4,5.5C4,4.12 5.12,3 6.5,3H19.5C20.33,3 21,3.67 21,4.5V18.5C21,19.33 20.33,20 19.5,20H6.5C5.12,20 4,18.88 4,17.5V5.5ZM6.5,5C6.22,5 6,5.22 6,5.5V16.2C6.45,16.07 6.96,16 7.5,16H19V5H6.5ZM7.5,18C6.67,18 6,18.22 6,18.5C6,18.78 6.22,19 6.5,19H19V18H7.5ZM9,8H16V9.8H9V8ZM9,11.2H14.5V13H9V11.2Z" />
 </vector>
-`;
-  fs.writeFileSync(path.join(drawableDir, "ic_stat_saad.xml"), notifIconXml, "utf8");
+`,
+    "ic_media_play_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,5.14V19.14L19,12.14L8,5.14Z" />
+</vector>
+`,
+    "ic_media_pause_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6,5H10V19H6V5ZM14,5H18V19H14V5Z" />
+</vector>
+`,
+    "ic_media_rew_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11.99,5V1L7,6L11.99,11V7C15.31,7 18,9.69 18,13C18,16.31 15.31,19 11.99,19C8.68,19 6,16.31 6,13H4C4,17.42 7.58,21 11.99,21C16.41,21 20,17.42 20,13C20,8.58 16.41,5 11.99,5Z" />
+</vector>
+`,
+    "ic_media_fwd_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12.01,5V1L17,6L12.01,11V7C8.69,7 6,9.69 6,13C6,16.31 8.69,19 12.01,19C15.32,19 18,16.31 18,13H20C20,17.42 16.42,21 12.01,21C7.59,21 4,17.42 4,13C4,8.58 7.59,5 12.01,5Z" />
+</vector>
+`,
+    "ic_media_close_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" />
+</vector>
+`
+  };
+
+  for (const [filename, content] of Object.entries(vectorDrawables)) {
+    fs.writeFileSync(path.join(drawableDir, filename), content, "utf8");
+  }
 
   const stylesPath = path.join(valuesDir, "styles.xml");
   if (fs.existsSync(stylesPath)) {
@@ -632,11 +1390,11 @@ function writeAndroidResources() {
     }
   }
 
-  console.log("[SAAD Android] Configured colors.xml, styles.xml, and ic_stat_saad.xml.");
+  console.log("[SAAD Android] Configured colors.xml, styles.xml, and notification/media vector icons.");
 }
 
 /* ============================================================================
- * 5. تحديث AndroidManifest.xml بالصلاحيات والروابط العميقة وفتح PDF/EPUB/TXT
+ * 6. تحديث AndroidManifest.xml بالصلاحيات وخدمة الوسائط والروابط العميقة
  * ========================================================================== */
 function patchAndroidManifest() {
   const manifestPath = path.join(MAIN_DIR, "AndroidManifest.xml");
@@ -682,6 +1440,17 @@ function patchAndroidManifest() {
             android:resource="@color/saad_crimson" />
 `;
     xml = xml.replace("</application>", `${fcmMeta}    </application>`);
+  }
+
+  if (!xml.includes("com.safaqatkitabiya.saad.SaadMediaService")) {
+    const mediaServiceXml = `
+        <service
+            android:name="com.safaqatkitabiya.saad.SaadMediaService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+`;
+    xml = xml.replace("</application>", `${mediaServiceXml}    </application>`);
   }
 
   if (!xml.includes("<!-- SAAD_CUSTOM_INTENT_FILTERS -->")) {
@@ -731,11 +1500,11 @@ function patchAndroidManifest() {
   }
 
   fs.writeFileSync(manifestPath, xml, "utf8");
-  console.log("[SAAD Android] Patched AndroidManifest.xml with permissions, App Links & file intents.");
+  console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
 
 /* ============================================================================
- * 6. ضبط variables.gradle وbuild.gradle (minSdk 23 + Firebase BoM + التوقيع)
+ * 7. ضبط variables.gradle وbuild.gradle (minSdk 23 + androidx.media + Firebase BoM)
  * ========================================================================== */
 function patchGradleFiles() {
   const varsGradlePath = path.join(ANDROID_DIR, "variables.gradle");
@@ -778,6 +1547,7 @@ function patchGradleFiles() {
 
   const extraDeps = [
     `implementation "androidx.biometric:biometric:1.1.0"`,
+    `implementation "androidx.media:media:1.7.0"`,
     `implementation platform("com.google.firebase:firebase-bom:33.5.1")`,
     `implementation "com.google.firebase:firebase-messaging"`
   ];
@@ -813,7 +1583,7 @@ function patchGradleFiles() {
   }
 
   fs.writeFileSync(appGradlePath, gradle, "utf8");
-  console.log("[SAAD Android] Patched variables.gradle (minSdk 23) & build.gradle.");
+  console.log("[SAAD Android] Patched variables.gradle (minSdk 23) & build.gradle (+androidx.media).");
 }
 
 function main() {
@@ -821,6 +1591,7 @@ function main() {
     throw new Error("android/ directory does not exist. Run 'npx cap add android' first.");
   }
 
+  writeSaadMediaService();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();
