@@ -1,6 +1,6 @@
 /* ============================================================================
- * منصة «ص» (SAAD) — جسر النظام الأصلي الشامل (Native Bridge v2.0)
- * يربط واجهة التطبيق بإضافات أندرويد الأصلية (Capacitor + SaadNative)
+ * منصة «ص» (SAAD) — جسر النظام الأصلي الشامل (Native Bridge v2.1)
+ * يربط واجهة التطبيق بإضافات أندرويد الأصلية (Capacitor + SaadNative + SaadMediaService)
  * مع تراجع تلقائي سلس لنسخة الويب عند المعاينة والتطوير
  * ========================================================================== */
 
@@ -269,7 +269,6 @@ export const Biometrics = {
   async register(scope = "app", userLabel = "قارئ ص") {
     const nb = getNativeBridge();
 
-    // على أندرويد الأصلي: نتحقق عبر BiometricPrompt مباشرة ونحفظ علامة التفعيل
     if (nb?.isNative && nb.SaadNative?.authenticateBiometric) {
       const res = await nb.SaadNative.authenticateBiometric({
         title: "تفعيل قفل البصمة لتطبيق SAAD",
@@ -283,7 +282,6 @@ export const Biometrics = {
       return true;
     }
 
-    // على متصفح الويب: WebAuthn Platform Authenticator
     if (!window.PublicKeyCredential || !navigator.credentials?.create) {
       throw new Error("المتصفح لا يدعم البصمة الحيوية.");
     }
@@ -410,7 +408,6 @@ export const ShareBridge = {
     if (!file) throw new Error("لا يوجد ملف للمشاركة.");
     const nb = getNativeBridge();
 
-    // 1) المشاركة الأصلية على أندرويد: حفظ مؤقت في مجلد Cache ثم مشاركة URI عبر نظام أندرويد
     if (nb?.isNative && nb.Filesystem && nb.Share) {
       try {
         const safeName = String(file.name || `saad_book_${Date.now()}.pdf`).replace(/[\\/:*?"<>|]+/g, "_");
@@ -434,7 +431,6 @@ export const ShareBridge = {
       } catch (_) {}
     }
 
-    // 2) Web Share API للملفات
     if (
       typeof navigator !== "undefined" &&
       typeof navigator.share === "function" &&
@@ -449,7 +445,6 @@ export const ShareBridge = {
       }
     }
 
-    // 3) تنزيل مباشر للملف بالبيانات المحدّثة كخطة بديلة
     const objUrl = URL.createObjectURL(file);
     const a = document.createElement("a");
     a.href = objUrl;
@@ -563,7 +558,6 @@ export const NotificationsBridge = {
     const nb = getNativeBridge();
     if (!nb?.isNative) return;
 
-    // 1) إنشاء قناة الإشعارات الرسمية في أندرويد 8+
     try {
       if (nb.LocalNotifications?.createChannel) {
         await nb.LocalNotifications.createChannel({
@@ -584,7 +578,6 @@ export const NotificationsBridge = {
       });
     } catch (_) {}
 
-    // 2) تهيئة إشعارات Firebase السحابية (FCM) والاشتراك بقناة الإصدارات الجديدة
     try {
       if (nb.PushNotifications) {
         let perm = await nb.PushNotifications.checkPermissions();
@@ -662,10 +655,6 @@ function base64ToBlob(base64, mimeType) {
 }
 
 export const DeepLinksBridge = {
-  /**
-   * يحوّل أي رابط من safaqatkitabiya.com أو saad:// إلى مسار داخلي نظيف داخل التطبيق
-   * يدعم: الكتب، الكتّاب، برامج البودكاست، الحلقات مع الطابع الزمني (?t=)، المكتبة، الإعدادات
-   */
   parseAppUrlToRoute(rawUrl) {
     const str = String(rawUrl || "").trim();
     if (!str) return "";
@@ -681,13 +670,11 @@ export const DeepLinksBridge = {
 
       if (!isCustomScheme && !isSafaqatHost) return "";
 
-      // 1) إن كان الرابط يحمل Hash داخلي جاهز مثل #book/123 أو #episode/abc?t=90
       const cleanHash = parsed.hash.replace(/^#\/?/, "").trim();
       if (cleanHash && /^(discover|book|author|podcast|episode|library|local-book|settings|my-works)(\/|$|\?)/i.test(cleanHash)) {
         return cleanHash;
       }
 
-      // 2) صيغة استعلام الموقع العام: ?p=book&id=123 أو ?p=author&id=abc أو ?p=podcast&id=...
       const p = (parsed.searchParams.get("p") || parsed.searchParams.get("page") || "").toLowerCase();
       const qId = parsed.searchParams.get("id") || "";
       const tParam = parsed.searchParams.get("t") || "";
@@ -707,7 +694,6 @@ export const DeepLinksBridge = {
         }
       }
 
-      // 3) صيغة المسارات النظيفة: /book/123 أو saad://book/123 أو saad://episode/xyz?t=45
       const rawPath = isCustomScheme
         ? `${host}${parsed.pathname}`.replace(/^\/+|\/+$/g, "")
         : parsed.pathname.replace(/^\/+|\/+$/g, "");
@@ -752,20 +738,17 @@ export const DeepLinksBridge = {
       } catch (_) {}
     };
 
-    // 1) التحقق من رابط الفتح الأولي (Cold Start Deep Link)
     try {
       const launch = await nb.App?.getLaunchUrl?.();
       if (launch?.url) handleUrl(launch.url);
     } catch (_) {}
 
-    // 2) الاستماع لأي رابط عميق يُفتح والتطبيق يعمل في الخلفية
     try {
       nb.App?.addListener?.("appUrlOpen", (event) => {
         if (event?.url) handleUrl(event.url);
       });
     } catch (_) {}
 
-    // 3) استقبال ملفات PDF/EPUB/TXT المفتوحة عبر «فتح بواسطة SAAD» من الواتساب أو مدير الملفات
     try {
       if (nb.SaadNative?.consumePendingFile) {
         const pending = await nb.SaadNative.consumePendingFile().catch(() => null);
@@ -773,5 +756,189 @@ export const DeepLinksBridge = {
       }
       nb.SaadNative?.addListener?.("incomingFile", handleFilePayload);
     } catch (_) {}
+  }
+};
+
+/* ============================================================================
+ * 9. جسر مشغّل الوسائط الأصلي (Android MediaSession + إشعار التشغيل وشاشة القفل)
+ * ========================================================================== */
+
+let mediaHandlers = {};
+let nativeMediaListenerBound = false;
+let lastNativeMediaSyncMs = 0;
+let lastNativePlayingState = null;
+
+function dispatchMediaControlEvent(payload) {
+  const action = String(payload?.action || "").toLowerCase();
+  if (!action) return;
+
+  if (action === "play") mediaHandlers.onPlay?.();
+  else if (action === "pause") mediaHandlers.onPause?.();
+  else if (action === "toggle") mediaHandlers.onToggle?.();
+  else if (action === "rewind" || action === "seekbackward") {
+    const offset = Number(payload?.seekOffsetSec) || 15;
+    mediaHandlers.onSeekBackward?.(offset);
+  } else if (action === "forward" || action === "seekforward") {
+    const offset = Number(payload?.seekOffsetSec) || 30;
+    mediaHandlers.onSeekForward?.(offset);
+  } else if (action === "seekto") {
+    const posMs = Number(payload?.positionMs);
+    if (Number.isFinite(posMs) && posMs >= 0) {
+      mediaHandlers.onSeekTo?.(posMs / 1000);
+    }
+  } else if (action === "stop" || action === "dismiss") {
+    mediaHandlers.onStop?.();
+  }
+}
+
+export const MediaSessionBridge = {
+  setHandlers(handlers = {}) {
+    mediaHandlers = { ...mediaHandlers, ...handlers };
+    const nb = getNativeBridge();
+
+    // 1) أندرويد الأصلي: استقبال أوامر أزرار شريط الإشعارات وشاشة القفل وسماعات البلوتوث
+    if (nb?.isNative && nb.SaadNative?.addListener && !nativeMediaListenerBound) {
+      nativeMediaListenerBound = true;
+      try {
+        nb.SaadNative.addListener("mediaControlAction", (payload) => {
+          dispatchMediaControlEvent(payload);
+        });
+      } catch (_) {}
+    }
+
+    // 2) متصفح الويب: Web MediaSession API القياسي
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      const safeSet = (act, fn) => {
+        try {
+          navigator.mediaSession.setActionHandler(act, fn || null);
+        } catch (_) {}
+      };
+      safeSet("play", () => mediaHandlers.onPlay?.());
+      safeSet("pause", () => mediaHandlers.onPause?.());
+      safeSet("seekbackward", (d) => mediaHandlers.onSeekBackward?.(d?.seekOffset || 15));
+      safeSet("seekforward", (d) => mediaHandlers.onSeekForward?.(d?.seekOffset || 30));
+      safeSet("seekto", (d) => {
+        if (typeof d?.seekTime === "number") mediaHandlers.onSeekTo?.(d.seekTime);
+      });
+      safeSet("stop", () => mediaHandlers.onStop?.());
+    }
+  },
+
+  async updateMetadata({
+    title = "",
+    artist = "",
+    album = "بودكاست منصة ص",
+    artworkUrl = "",
+    durationSec = 0,
+    positionSec = 0,
+    isPlaying = false,
+    playbackRate = 1
+  } = {}) {
+    const safeTitle = String(title || "حلقة بودكاست");
+    const safeArtist = String(artist || "منصة ص");
+    const safeAlbum = String(album || "بودكاست منصة ص");
+    const safeArtwork = String(artworkUrl || "");
+    const safeDuration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+    const safePosition = Number.isFinite(positionSec) && positionSec >= 0 ? positionSec : 0;
+    const safeRate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: safeTitle,
+          artist: safeArtist,
+          album: safeAlbum,
+          artwork: safeArtwork
+            ? [
+                { src: safeArtwork, sizes: "256x256", type: "image/jpeg" },
+                { src: safeArtwork, sizes: "512x512", type: "image/jpeg" }
+              ]
+            : []
+        });
+      } catch (_) {}
+    }
+
+    const nb = getNativeBridge();
+    if (nb?.isNative && nb.SaadNative?.updateMediaNotification) {
+      lastNativeMediaSyncMs = Date.now();
+      lastNativePlayingState = Boolean(isPlaying);
+      try {
+        await nb.SaadNative.updateMediaNotification({
+          title: safeTitle,
+          artist: safeArtist,
+          album: safeAlbum,
+          artworkUrl: safeArtwork,
+          durationMs: Math.round(safeDuration * 1000),
+          positionMs: Math.round(safePosition * 1000),
+          isPlaying: Boolean(isPlaying),
+          playbackRate: safeRate
+        });
+      } catch (_) {}
+    }
+  },
+
+  async updatePlaybackState({
+    isPlaying = false,
+    positionSec = 0,
+    durationSec = 0,
+    playbackRate = 1,
+    force = false
+  } = {}) {
+    const safeDuration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+    const safePosition = Number.isFinite(positionSec) && positionSec >= 0
+      ? (safeDuration > 0 ? Math.min(positionSec, safeDuration) : positionSec)
+      : 0;
+    const safeRate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+        if (typeof navigator.mediaSession.setPositionState === "function" && safeDuration > 0) {
+          navigator.mediaSession.setPositionState({
+            duration: safeDuration,
+            playbackRate: safeRate,
+            position: safePosition
+          });
+        }
+      } catch (_) {}
+    }
+
+    const nb = getNativeBridge();
+    if (nb?.isNative && nb.SaadNative?.updateMediaPlaybackState) {
+      const now = Date.now();
+      const stateChanged = lastNativePlayingState !== Boolean(isPlaying);
+      if (!force && !stateChanged && now - lastNativeMediaSyncMs < 4000) {
+        return;
+      }
+      lastNativeMediaSyncMs = now;
+      lastNativePlayingState = Boolean(isPlaying);
+      try {
+        await nb.SaadNative.updateMediaPlaybackState({
+          isPlaying: Boolean(isPlaying),
+          positionMs: Math.round(safePosition * 1000),
+          durationMs: Math.round(safeDuration * 1000),
+          playbackRate: safeRate
+        });
+      } catch (_) {}
+    }
+  },
+
+  async stop() {
+    lastNativePlayingState = null;
+    lastNativeMediaSyncMs = 0;
+
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.playbackState = "none";
+        navigator.mediaSession.metadata = null;
+      } catch (_) {}
+    }
+
+    const nb = getNativeBridge();
+    if (nb?.isNative && nb.SaadNative?.stopMediaNotification) {
+      try {
+        await nb.SaadNative.stopMediaNotification();
+      } catch (_) {}
+    }
   }
 };
