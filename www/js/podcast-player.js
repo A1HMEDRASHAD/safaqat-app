@@ -15,7 +15,7 @@ import {
   recordActivityMinutes,
   getPodcastShowSettings
 } from "./core-sync.js";
-import { haptic } from "./native-bridge.js";
+import { haptic, MediaSessionBridge } from "./native-bridge.js";
 import { AudioFocus } from "./reader-audio.js";
 
 const BRIDGE_ORIGIN = String(
@@ -214,7 +214,8 @@ class PodcastPlayerEngine {
         this.duration = a.duration;
       }
       this.applyPlaybackRate();
-      this.updateMediaSessionPosition();
+      this.setupMediaSession();
+      this.updateMediaSessionPosition(true);
       this.emit("metadata");
     });
 
@@ -256,6 +257,7 @@ class PodcastPlayerEngine {
       this.isBuffering = false;
       this.isPlaying = true;
       this.watchdogStuckTicks = 0;
+      this.updateMediaSessionState("playing");
       this.emit("playing");
     });
 
@@ -284,7 +286,7 @@ class PodcastPlayerEngine {
       if (now - this.progressThrottleMs >= 5000) {
         this.progressThrottleMs = now;
         this.persistCurrentProgress(false);
-        this.updateMediaSessionPosition();
+        this.updateMediaSessionPosition(false);
       }
 
       if (Store.isVip && this.duration > 60 && this.currentTime / this.duration >= 0.78) {
@@ -337,6 +339,7 @@ class PodcastPlayerEngine {
 
       this.isPlaying = false;
       this.stopStallWatchdog();
+      this.updateMediaSessionState("paused");
       this.ctx?.showToast("تعذر بث هذه الحلقة حالياً، تحقق من الاتصال أو نزّلها أوفلاين.", "danger");
       this.emit("error");
     });
@@ -454,6 +457,7 @@ class PodcastPlayerEngine {
 
     if (this.sleepMode === "end_of_episode") {
       this.cancelSleepTimer(false);
+      this.updateMediaSessionState("paused");
       this.ctx?.showToast("توقف التشغيل تلقائياً عند نهاية الحلقة (مؤقت النوم).", "default", 3200);
       this.emit("ended");
       return;
@@ -462,6 +466,7 @@ class PodcastPlayerEngine {
     if (Store.podcastQueue.length > 0) {
       await this.playNextInQueue();
     } else {
+      this.updateMediaSessionState("paused");
       this.emit("ended");
     }
   }
@@ -599,6 +604,7 @@ class PodcastPlayerEngine {
     } catch (_) {
       this.isBuffering = false;
       this.isPlaying = false;
+      this.updateMediaSessionState("paused");
       this.emit("pause");
     }
 
@@ -618,6 +624,7 @@ class PodcastPlayerEngine {
       await this.audio.play();
     } catch (_) {
       this.isBuffering = false;
+      this.updateMediaSessionState("paused");
       this.ctx?.showToast("اضغط زر التشغيل مجدداً لاستئناف الصوت.", "default");
       this.emit("pause");
     }
@@ -641,7 +648,7 @@ class PodcastPlayerEngine {
     this.audio.currentTime = clamped;
     this.currentTime = clamped;
     this.lastGoodTime = clamped;
-    this.updateMediaSessionPosition();
+    this.updateMediaSessionPosition(true);
     this.emit("seek");
   }
 
@@ -661,7 +668,7 @@ class PodcastPlayerEngine {
     const clamped = Math.max(0.8, Math.min(2.5, Number(nextSpeed || 1)));
     await updatePreferences({ podcastSpeed: clamped });
     this.applyPlaybackRate();
-    this.updateMediaSessionPosition();
+    this.updateMediaSessionPosition(true);
     this.emit("speed");
   }
 
@@ -1019,55 +1026,74 @@ class PodcastPlayerEngine {
   }
 
   /* ==========================================================================
-   * 8. ربط شاشة القفل وإشعارات النظام (MediaSession API)
+   * 8. ربط شاشة القفل وإشعارات النظام (Android MediaSession الأصلي + Web MediaSession)
    * ======================================================================== */
 
   setupMediaSession() {
-    if (!("mediaSession" in navigator) || !this.currentEpisode) return;
+    if (!this.currentEpisode) return;
     const ep = this.currentEpisode;
     const backSec = Number(Store.prefs.podcastSkipBackSec || 15);
     const fwdSec = Number(Store.prefs.podcastSkipFwdSec || 30);
+    const dur = this.duration || Number(ep.durationSec || 0);
 
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: ep.title || "حلقة بودكاست",
-        artist: ep.podcastTitle || ep.author || "منصة ص",
-        album: "بودكاست منصة ص",
-        artwork: ep.artwork ? [{ src: ep.artwork, sizes: "512x512", type: "image/jpeg" }] : []
-      });
+    MediaSessionBridge.setHandlers({
+      onPlay: () => this.resume(),
+      onPause: () => this.pause(),
+      onToggle: () => this.togglePlayPause(),
+      onSeekBackward: (offset) => this.skipBy(-(offset || backSec)),
+      onSeekForward: (offset) => this.skipBy(offset || fwdSec),
+      onSeekTo: (timeSec) => this.seekTo(timeSec),
+      onStop: () => this.stopAndDismiss()
+    });
 
-      navigator.mediaSession.setActionHandler("play", () => this.resume());
-      navigator.mediaSession.setActionHandler("pause", () => this.pause());
-      navigator.mediaSession.setActionHandler("seekbackward", (d) => this.skipBy(-(d?.seekOffset || backSec)));
-      navigator.mediaSession.setActionHandler("seekforward", (d) => this.skipBy(d?.seekOffset || fwdSec));
-      navigator.mediaSession.setActionHandler("seekto", (d) => {
-        if (typeof d?.seekTime === "number") this.seekTo(d.seekTime);
-      });
-      navigator.mediaSession.setActionHandler("nexttrack", () => {
-        if (Store.podcastQueue.length > 0) this.playNextInQueue();
-        else this.skipBy(fwdSec);
-      });
-      navigator.mediaSession.setActionHandler("previoustrack", () => this.skipBy(-backSec));
-    } catch (_) {}
+    MediaSessionBridge.updateMetadata({
+      title: ep.title || "حلقة بودكاست",
+      artist: ep.podcastTitle || ep.author || "منصة ص",
+      album: "بودكاست منصة ص",
+      artworkUrl: ep.artwork || "",
+      durationSec: dur,
+      positionSec: this.currentTime || 0,
+      isPlaying: this.isPlaying,
+      playbackRate: this.audio.playbackRate || this.getEffectiveSpeed()
+    }).catch(() => {});
+
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.setActionHandler("nexttrack", () => {
+          if (Store.podcastQueue.length > 0) this.playNextInQueue();
+          else this.skipBy(fwdSec);
+        });
+        navigator.mediaSession.setActionHandler("previoustrack", () => this.skipBy(-backSec));
+      } catch (_) {}
+    }
   }
 
   updateMediaSessionState(state) {
-    if (!("mediaSession" in navigator)) return;
-    try {
-      navigator.mediaSession.playbackState = state;
-    } catch (_) {}
+    if (state === "none") {
+      MediaSessionBridge.stop().catch(() => {});
+      return;
+    }
+
+    const dur = this.duration || Number(this.currentEpisode?.durationSec || 0);
+    MediaSessionBridge.updatePlaybackState({
+      isPlaying: state === "playing",
+      positionSec: this.currentTime || 0,
+      durationSec: dur,
+      playbackRate: this.audio.playbackRate || this.getEffectiveSpeed(),
+      force: true
+    }).catch(() => {});
   }
 
-  updateMediaSessionPosition() {
-    if (!("mediaSession" in navigator) || typeof navigator.mediaSession.setPositionState !== "function") return;
-    if (!Number.isFinite(this.duration) || this.duration <= 0) return;
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: this.duration,
-        playbackRate: this.audio.playbackRate || 1,
-        position: Math.min(this.duration, Math.max(0, this.currentTime))
-      });
-    } catch (_) {}
+  updateMediaSessionPosition(force = false) {
+    if (!this.currentEpisode) return;
+    const dur = this.duration || Number(this.currentEpisode?.durationSec || 0);
+    MediaSessionBridge.updatePlaybackState({
+      isPlaying: this.isPlaying,
+      positionSec: this.currentTime || 0,
+      durationSec: dur,
+      playbackRate: this.audio.playbackRate || this.getEffectiveSpeed(),
+      force
+    }).catch(() => {});
   }
 
   /* ==========================================================================
