@@ -1,7 +1,7 @@
 /* ============================================================================
  * منصة «ص» (SAAD) — إعدادات Firebase والمصادقة الأصلية والجسر السحابي
  * يدعم مصادقة Google الأصلية عبر @capacitor-firebase/authentication في أندرويد
- * مع بقاء مصادقة المتصفح العادية لنسخة الويب تلقائياً بلا أي تعارض
+ * ويعيد كائن الاستجابة الكامل المتوافق مع محرك القارئ (Range + Preview + Bytes)
  * ========================================================================== */
 
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
@@ -206,6 +206,11 @@ export function extractBookStorageKey(bookObj) {
   return "";
 }
 
+function parseTotalFromContentRange(contentRange) {
+  const match = /\/(\d+)\s*$/i.exec(String(contentRange || ""));
+  return match ? Number(match[1]) : 0;
+}
+
 export const BridgeClient = {
   baseUrl: BRIDGE_BASE_URL,
 
@@ -249,12 +254,142 @@ export const BridgeClient = {
     return url.toString();
   },
 
-  async fetchProtectedBook({ bookId = "", key = "", preview = false, signal } = {}) {
-    const token = await this.getIdToken(false);
-    const headers = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+  /**
+   * يجلب ملف الكتاب المحمي من الجسر السحابي مع دعم Range ووضع المعاينة
+   * ويعيد الكائن المنظّم الذي ينتظره محرك القارئ ({ response, accessMode, previewPercent, status, contentRange, contentLength })
+   */
+  async fetchProtectedBook({ bookId = "", key = "", preview = false, range = "", signal } = {}) {
     const url = this.buildReadUrl({ bookId, key, preview });
-    return await fetch(url, { method: "GET", headers, mode: "cors", signal });
+
+    const doRequest = async (forceTokenRefresh = false) => {
+      const token = await this.getIdToken(forceTokenRefresh);
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (range) headers.Range = String(range);
+      return await fetch(url, { method: "GET", headers, mode: "cors", signal });
+    };
+
+    let res = await doRequest(false);
+
+    // تجديد تلقائي للتوكن مرة واحدة إن انتهت صلاحيته أثناء الجلسة
+    if (res.status === 401 && auth.currentUser) {
+      res = await doRequest(true);
+    }
+
+    if (!res.ok) {
+      let errMsg = "تعذر تحميل ملف الكتاب من الخزنة السحابية.";
+      let errCode = "";
+      try {
+        const ct = String(res.headers.get("Content-Type") || "");
+        if (ct.includes("application/json")) {
+          const data = await res.json();
+          errMsg = data?.message || data?.error || errMsg;
+          errCode = data?.code || "";
+        } else {
+          const txt = (await res.text()).trim();
+          if (txt && txt.length < 240) errMsg = txt;
+        }
+      } catch (_) {}
+
+      if (res.status === 401) {
+        errMsg = "يرجى تسجيل الدخول للوصول إلى هذا الكتاب.";
+      } else if (res.status === 403) {
+        errMsg = errMsg || "هذا الكتاب متاح للمشتركين أو بعد الشراء.";
+      } else if (res.status === 404) {
+        errMsg = "ملف الكتاب غير متوفر حالياً في الخزنة السحابية.";
+      }
+
+      const err = new Error(errMsg);
+      err.status = res.status;
+      err.code = errCode;
+      err.accessMode = res.headers.get("X-Access-Mode") || "";
+      throw err;
+    }
+
+    const accessMode = (
+      res.headers.get("X-Access-Mode") || (preview ? "preview" : "full")
+    ).toLowerCase();
+    const previewPercent = Number(res.headers.get("X-Preview-Percent") || 0) || 0;
+    const contentRange = res.headers.get("Content-Range") || "";
+    const contentLength =
+      Number(res.headers.get("Content-Length") || 0) || parseTotalFromContentRange(contentRange);
+    const contentType = res.headers.get("Content-Type") || "application/pdf";
+
+    return {
+      ok: true,
+      response: res,
+      status: res.status,
+      accessMode,
+      previewPercent,
+      contentRange,
+      contentLength,
+      contentType,
+      arrayBuffer: () => res.arrayBuffer(),
+      blob: () => res.blob()
+    };
+  },
+
+  /**
+   * يجلب مصفوفة البايتات الكاملة للكتاب (مع متابعة نسبة التقدم إن توفّر onProgress)
+   */
+  async fetchProtectedBookBytes({
+    bookId = "",
+    key = "",
+    preview = false,
+    range = "",
+    signal,
+    onProgress = null
+  } = {}) {
+    const result = await this.fetchProtectedBook({ bookId, key, preview, range, signal });
+    const { response, contentLength, contentType, accessMode, previewPercent, status, contentRange } = result;
+
+    let buffer;
+    if (typeof onProgress === "function" && response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      const total = contentLength || 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loaded += value.byteLength;
+          const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+          try {
+            onProgress(pct, loaded, total);
+          } catch (_) {}
+        }
+      }
+
+      const merged = new Uint8Array(loaded);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      buffer = merged.buffer;
+    } else {
+      buffer = await response.arrayBuffer();
+      if (typeof onProgress === "function") {
+        try {
+          onProgress(100, buffer.byteLength, buffer.byteLength);
+        } catch (_) {}
+      }
+    }
+
+    return {
+      buffer,
+      bytes: new Uint8Array(buffer),
+      blob: new Blob([buffer], { type: contentType }),
+      accessMode,
+      previewPercent,
+      status,
+      contentRange,
+      contentLength: contentLength || buffer.byteLength,
+      contentType
+    };
   },
 
   async uploadFile(file, folder = "public/avatars", extraFields = {}) {
