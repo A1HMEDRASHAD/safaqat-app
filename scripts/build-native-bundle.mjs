@@ -281,6 +281,10 @@ async function main() {
   ensureDir(DIST_DIR);
 
   copyDirRecursive(WWW_DIR, DIST_DIR, { skipDirs: new Set(["js"]) });
+  // مساعدة «مي/راوي» ملف مستقل يُحمَّل من index.html: يُنسخ كما هو إلى dist-native/js
+  // (landing/ خارج www أصلاً فلا تدخل APK؛ webDir=dist-native)
+  ensureDir(path.join(DIST_DIR, "js"));
+  fs.copyFileSync(path.join(WWW_DIR, "js", "assistant.js"), path.join(DIST_DIR, "js", "assistant.js"));
   const copiedHtml = path.join(DIST_DIR, "index.html");
   if (fs.existsSync(copiedHtml)) fs.rmSync(copiedHtml);
 
