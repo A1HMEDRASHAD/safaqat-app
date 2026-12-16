@@ -49,7 +49,7 @@
     flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null,
     pose: "walk", authed: null, authCheckedAt: 0,
     /* منزل المساعد مفعّل افتراضياً؛ التحكم به وبكل المساعد من إعدادات الحساب فقط */
-    prefs: { home: true, visible: true, motion: "live" }
+    prefs: { home: true, visible: true, motion: "live", together: false }
   };
   try { var p = localStorage.getItem("safaqat_assistant_persona_v1"); if (p === "rawi" || p === "mai") state.persona = p; } catch (e) {}
   var PREFS_KEY = "safaqat_assistant_prefs_v1";
@@ -59,6 +59,7 @@
       if (savedPrefs.home === false) state.prefs.home = false;
       if (savedPrefs.visible === false) state.prefs.visible = false;
       if (savedPrefs.motion === "calm") state.prefs.motion = "calm";
+      if (savedPrefs.together === true) state.prefs.together = true;
     }
   } catch (e) {}
   function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch (e) {} }
@@ -139,7 +140,7 @@ function buildMaiSittingSvg(u, pose) {
   return `
   <span class="sa-mai-home">
     <span class="sa-mai-frame"><img class="sa-mai-img" src="${MAI_AVATAR}" alt="" aria-hidden="true" draggable="false" /></span>
-    <svg class="sa-mai-svg sa-mai-overlay" viewBox="0 0 98 130" aria-hidden="true">
+    <svg class="sa-mai-svg sa-mai-overlay" viewBox="0 0 98 130" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <ellipse class="sa-mai-shadow" cx="49" cy="127" rx="20" ry="3" fill="rgba(45,16,16,0.18)" />
       <!-- وسادة الاتكاء خلفها في الجلوس -->
       <g class="sa-cushion">
@@ -196,6 +197,30 @@ function buildMaiSittingSvg(u, pose) {
       <g class="sa-pose sa-pose-wave">
         <g class="sa-note sa-note-1" fill="#C62828"><path d="M80 30 L82.4 36.6 L89 39 L82.4 41.4 L80 48 L77.6 41.4 L71 39 L77.6 36.6 Z" /></g>
       </g>
+      <!-- ساقا المشي: خطوات متزامنة مع المسافة المقطوعة، قدمان على سطح الشريط -->
+      <g class="sa-walk-legs" aria-hidden="true">
+        <g class="sa-step sa-step-l">
+          <path d="M36 98 L34 120 Q34 124 38 124 L43 124 Q46 124 45 120 L45 98 Z" fill="#F3E9D8" stroke="rgba(120,90,60,0.25)" />
+          <path d="M32 121 Q31 128 38 128 L47 128 Q50 128 48 122 Q40 118 32 121 Z" fill="#E8E8EA" stroke="rgba(90,90,100,0.35)" />
+        </g>
+        <g class="sa-step sa-step-r">
+          <path d="M53 98 L53 120 Q53 124 57 124 L62 124 Q65 124 64 120 L62 98 Z" fill="#F3E9D8" stroke="rgba(120,90,60,0.25)" />
+          <path d="M51 121 Q50 128 57 128 L66 128 Q69 128 67 122 Q59 118 51 121 Z" fill="#E8E8EA" stroke="rgba(90,90,100,0.35)" />
+        </g>
+      </g>
+      <!-- مشي: كتاب تحت الذراع -->
+      <g class="sa-pose sa-pose-walk">
+        <rect x="66" y="72" width="15" height="21" rx="3" transform="rotate(10 73 82)" fill="#8E161C" stroke="#FFFFFF" stroke-width="1.2" />
+        <path d="M70 77 L78 79 M70 82 L78 84" stroke="rgba(255,255,255,0.75)" stroke-width="1.3" stroke-linecap="round" />
+      </g>
+      <!-- خوف عند الحافة: ذراعان مرفوعتان ونجمة تنبيه -->
+      <g class="sa-pose sa-pose-fear">
+        <path d="M30 78 C20 70 14 60 12 48 L20 44 C24 54 30 62 38 68 Z" fill="#F6D9D4" stroke="rgba(165,29,36,0.30)" />
+        <circle cx="15" cy="44" r="4.6" fill="#F2C9A4" />
+        <path d="M68 78 C78 70 84 60 86 48 L78 44 C74 54 68 62 60 68 Z" fill="#F6D9D4" stroke="rgba(165,29,36,0.30)" />
+        <circle cx="83" cy="44" r="4.6" fill="#F2C9A4" />
+        <path d="M49 6 L51.6 13.4 L59 16 L51.6 18.6 L49 26 L46.4 18.6 L39 16 L46.4 13.4 Z" fill="#D97706" />
+      </g>
     </svg>
   </span>`;
 }
@@ -208,7 +233,7 @@ function buildMaiSittingSvg(u, pose) {
  */
 function buildRawiSittingSvg(u, pose) {
   return `
-    <svg class="sa-rawi-svg" viewBox="0 0 170 185" role="img" aria-label="راوي جالس فوق الشريط السفلي">
+    <svg class="sa-rawi-svg" viewBox="0 0 170 185" preserveAspectRatio="xMidYMax meet" role="img" aria-label="راوي جالس فوق الشريط السفلي">
       <defs>
         <linearGradient id="rawi-sit-shirt-${u}" x1="15%" y1="10%" x2="85%" y2="95%">
           <stop offset="0%" stop-color="#33343B" /><stop offset="55%" stop-color="#17181D" /><stop offset="100%" stop-color="#0B0C0F" />
@@ -344,6 +369,15 @@ function buildRawiSittingSvg(u, pose) {
         <g class="sa-note sa-note-1" fill="#C62828"><ellipse cx="132" cy="34" rx="4.6" ry="3.4" transform="rotate(-18 132 34)" /><path d="M136 33 L136 18 L144 21 L144 27 L136 24 Z" /></g>
         <g class="sa-note sa-note-2" fill="#A51D24"><ellipse cx="26" cy="44" rx="4" ry="3" transform="rotate(-18 26 44)" /><path d="M29.6 43 L29.6 30 L36.6 32.6 L36.6 37.6 L29.6 35 Z" /></g>
         <g class="sa-note sa-note-3" fill="#D97706"><ellipse cx="140" cy="62" rx="3.4" ry="2.6" transform="rotate(-18 140 62)" /><path d="M143 61 L143 49 L149 51.4 L149 55.4 L143 53 Z" /></g>
+      </g>
+
+      <!-- خوف عند الحافة: ذراعان مرفوعتان ونجمة تنبيه -->
+      <g class="sa-pose sa-pose-fear">
+        <path d="M58 82 C44 72 34 58 30 42 L42 36 C47 50 56 62 66 70 Z" fill="url(#rawi-sit-shirt-${u})" />
+        <circle cx="35" cy="37" r="6" fill="url(#rawi-sit-skin-${u})" />
+        <path d="M112 82 C126 72 136 58 140 42 L128 36 C123 50 114 62 104 70 Z" fill="url(#rawi-sit-shirt-${u})" />
+        <circle cx="135" cy="37" r="6" fill="url(#rawi-sit-skin-${u})" />
+        <path d="M85 2 L88 10.6 L97 13.6 L88 16.6 L85 25 L82 16.6 L73 13.6 L82 10.6 Z" fill="#D97706" />
       </g>
     </svg>
   `;
@@ -540,6 +574,65 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-mai-overlay .sa-leg-r{transform-origin:57px 102px}",
     ".sa-mai-overlay .sa-page-flip{transform-origin:49px 94px}",
     "body.sa-calm .sa-mai-img{animation:none!important}",
+    /* ===== تحسينات منزل المساعد: جسمان أكبر، 3D بطبقات/منظور/ظل، فيزياء مشي، بلا اهتزاز ===== */
+    ".sa-home-layer{width:118px;height:158px;perspective:760px;perspective-origin:50% 88%}",
+    ".sa-home-layer.is-together{width:194px}",
+    ".sa-home-flip{width:100%;height:100%;display:flex;align-items:flex-end;justify-content:center;transform-style:preserve-3d;transition:transform .62s cubic-bezier(.45,0,.2,1);backface-visibility:visible}",
+    ".sa-actor{position:relative;flex:0 0 auto;width:118px;height:158px;display:flex;align-items:flex-end;justify-content:center;transform:rotate(var(--sa-lean,0deg));transform-origin:50% 96%;transform-style:preserve-3d}",
+    ".sa-home-layer.is-together .sa-actor{width:104px;height:142px}",
+    ".sa-home-layer.is-together .sa-actor + .sa-actor{margin-left:-14px}",
+    ".sa-actor-3d{position:relative;width:100%;height:100%;display:flex;align-items:flex-end;justify-content:center;transform-style:preserve-3d;transition:transform .58s cubic-bezier(.4,0,.2,1);transform-origin:50% 96%}",
+    ".sa-actor[data-pose='reading'] .sa-actor-3d,.sa-actor[data-pose='coffee'] .sa-actor-3d,.sa-actor[data-pose='headphones'] .sa-actor-3d,.sa-actor[data-pose='wave'] .sa-actor-3d{transform:rotateX(7deg) translateY(2px)}",
+    ".sa-actor[data-pose='walk'] .sa-actor-3d{transform:rotateX(0deg) translateY(0)}",
+    ".sa-actor[data-pose='fear'] .sa-actor-3d{transform:rotateX(-7deg) rotate(-4.5deg) translateY(0)}",
+    ".sa-home-layer .sa-mai-sitting,.sa-home-layer .sa-rawi-sitting{position:relative;left:auto;bottom:auto;transform:none;animation:none;width:100%;display:block;pointer-events:auto;cursor:pointer}",
+    ".sa-home-layer .sa-mai-sitting{height:100%}",
+    ".sa-home-layer .sa-rawi-sitting{height:100%}",
+    ".sa-mai-home{width:100%;height:100%}",
+    ".sa-mai-frame{left:0;bottom:0;width:100%;height:100%;transform:none}",
+    ".sa-mai-img{height:97%;transition:transform .58s cubic-bezier(.4,0,.2,1)}",
+    "[data-pose='reading'] .sa-mai-img,[data-pose='coffee'] .sa-mai-img,[data-pose='headphones'] .sa-mai-img,[data-pose='wave'] .sa-mai-img{transform:translateX(-50%) translateY(46px)}",
+    "[data-pose='walk'] .sa-mai-img,[data-pose='fear'] .sa-mai-img{animation:none;transform:translateX(-50%) translateY(24px)}",
+    ".sa-mai-svg,.sa-rawi-svg{filter:drop-shadow(0 16px 14px rgba(45,16,16,.26)) drop-shadow(0 3px 4px rgba(45,16,16,.20))}",
+    ".sa-ground-shadow{position:absolute;left:50%;bottom:2px;width:74%;height:15px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(45,16,16,.34) 0%,rgba(45,16,16,.16) 55%,rgba(45,16,16,0) 72%);transform:translateX(-50%) translateZ(-46px) scaleX(.82);opacity:.85;transition:bottom .58s cubic-bezier(.4,0,.2,1),transform .58s cubic-bezier(.4,0,.2,1),opacity .58s ease;pointer-events:none}",
+    ".sa-home-layer[data-pose='reading'] .sa-ground-shadow,.sa-home-layer[data-pose='coffee'] .sa-ground-shadow,.sa-home-layer[data-pose='headphones'] .sa-ground-shadow,.sa-home-layer[data-pose='wave'] .sa-ground-shadow{bottom:42px;transform:translateX(-50%) translateZ(-46px) scaleX(1.08);opacity:.6}",
+    ".sa-home-layer.is-together .sa-ground-shadow{width:88%}",
+    ".sa-speech{transform:translate(calc(-50% + var(--sa-bubble-shift,0px)),5px) translateZ(52px)}",
+    ".sa-speech.is-show{transform:translate(calc(-50% + var(--sa-bubble-shift,0px)),0) translateZ(52px)}",
+    /* خطوات فيزيائية: زوايا الساقين/الذراعين يقودها JS من المسافة والسرعة، لا مؤقّت اهتزازي */
+    ".sa-mai-svg .sa-step,.sa-rawi-svg .sa-step{animation:none;transform:rotate(var(--sa-swing,0deg))}",
+    ".sa-mai-svg .sa-step-r,.sa-rawi-svg .sa-step-r{animation:none;transform:rotate(var(--sa-swing-r,0deg))}",
+    ".sa-mai-overlay .sa-step{transform-origin:41px 100px}",
+    ".sa-mai-overlay .sa-step-r{transform-origin:57px 100px}",
+    ".sa-mai-svg .sa-arm,.sa-rawi-svg .sa-arm{animation:none;transform:rotate(var(--sa-arm,0deg))}",
+    ".sa-mai-svg .sa-arm-r,.sa-rawi-svg .sa-arm-r{animation:none;transform:rotate(var(--sa-arm-r,0deg))}",
+    ".sa-mai-sitting[data-pose='fear'] .sa-pose-fear,.sa-rawi-sitting[data-pose='fear'] .sa-pose-fear,.sa-mai-sitting[data-pose='walk'] .sa-pose-walk{opacity:1;visibility:visible}",
+    "[data-pose='fear'] .sa-walk-legs{display:block}",
+    "[data-pose='fear'] .sa-leg,[data-pose='fear'] .sa-dangle{display:none}",
+    "[data-pose='fear'] .sa-cushion,[data-pose='walk'] .sa-cushion{opacity:0}",
+    "[data-pose='wave'] .sa-dangle{opacity:1}",
+    /* جلوس هادئ ثابت: لا تمايل ولا رجفة */
+    ".sa-mai-sitting[data-pose='headphones'] .sa-mai-svg,.sa-rawi-sitting[data-pose='headphones'] .sa-rawi-svg{animation:none;transform:rotate(-1.2deg)}",
+    ".sa-mai-svg .sa-leg,.sa-rawi-svg .sa-leg{animation-duration:3.4s}",
+    "@keyframes saLegSwing{from{transform:rotate(-3deg)}to{transform:rotate(4deg)}}",
+    /* دخول/خروج من أيقونة الشريط: نموّ وانكماش سلسان بلا ارتداد */
+    "@keyframes saActorIn{from{opacity:0;transform:translateY(54px) scale(.16) rotateX(26deg)}55%{opacity:1}to{opacity:1;transform:translateY(0) scale(1) rotateX(0deg)}}",
+    "@keyframes saActorOut{from{opacity:1;transform:translateY(0) scale(1) rotateX(0deg)}to{opacity:0;transform:translateY(54px) scale(.16) rotateX(26deg)}}",
+    ".sa-actor.is-entering .sa-actor-3d{animation:saActorIn .68s cubic-bezier(.22,.9,.28,1) both;transform-origin:50% 100%}",
+    ".sa-actor.is-entering + .sa-actor.is-entering .sa-actor-3d{animation-delay:.09s}",
+    ".sa-actor.is-exiting .sa-actor-3d{animation:saActorOut .52s cubic-bezier(.55,0,.8,.4) both;transform-origin:50% 100%}",
+    ".sa-chosen-star{position:absolute;top:2px;right:8px;z-index:8;width:19px;height:19px;border-radius:50%;background:linear-gradient(145deg,#E53935,#A51D24);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1;box-shadow:0 5px 12px rgba(165,29,36,.38);pointer-events:none;transform:translateZ(34px)}",
+    /* أيقونة الشريط: نجمة ذكاء اصطناعي، لا أيقونة محادثة */
+    ".sa-ai-icon{width:35px;height:35px;flex:0 0 auto;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:radial-gradient(circle at 32% 28%,#F26B64,#C62828 58%,#8E161C);box-shadow:0 7px 16px rgba(165,29,36,.34),inset 0 1px 0 rgba(255,255,255,.45);color:#fff}",
+    ".sa-ai-icon svg{width:21px;height:21px;display:block}",
+    ".sa-dock-btn.is-open .sa-ai-icon{box-shadow:0 7px 18px rgba(165,29,36,.46),0 0 0 3px rgba(198,40,40,.18),inset 0 1px 0 rgba(255,255,255,.45)}",
+    ".sa-dock-btn .sa-dock-label{font-size:.72rem;white-space:nowrap}",
+    ".sa-dock-btn.is-mai,.sa-dock-btn.is-rawi{padding:6px 8px}",
+    "body.sa-dock-mode .sa-widget-root{bottom:calc(238px + env(safe-area-inset-bottom,0px))}",
+    ".sa-panel{height:min(600px,calc(100dvh - 266px));max-height:min(600px,calc(100dvh - 266px))}",
+    "@media (max-width:480px){.sa-home-layer{width:104px;height:142px}.sa-home-layer.is-together{width:176px}.sa-actor{width:104px;height:142px}.sa-home-layer.is-together .sa-actor{width:96px;height:132px}.sa-home-layer.is-together .sa-actor + .sa-actor{margin-left:-16px}[data-pose='reading'] .sa-mai-img,[data-pose='coffee'] .sa-mai-img,[data-pose='headphones'] .sa-mai-img,[data-pose='wave'] .sa-mai-img{transform:translateX(-50%) translateY(41px)}[data-pose='walk'] .sa-mai-img,[data-pose='fear'] .sa-mai-img{transform:translateX(-50%) translateY(21px)}body.sa-dock-mode .sa-widget-root{bottom:calc(222px + env(safe-area-inset-bottom,0px))}.sa-panel{height:min(600px,calc(100dvh - 250px));max-height:min(600px,calc(100dvh - 250px))}}",
+    "body.sa-calm .sa-actor-3d,body.sa-calm .sa-home-flip,body.sa-calm .sa-ground-shadow{animation:none!important;transition:none!important}",
+    "@media (prefers-reduced-motion:reduce){.sa-actor-3d,.sa-home-flip,.sa-ground-shadow,.sa-mai-img{animation:none!important;transition:none!important}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";
@@ -630,8 +723,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (action.type !== "same-url") {
           setTimeout(function () {
             showBubble(done ? (action.doneText || "وصلنا، أنا معك هنا.") : "لم أجد الوجهة، جرّب مرة أخرى.", 4600);
-            applyPose("wave");
-            setTimeout(function () { applyPose(homeLive() ? "reading" : "reading"); schedulePose(); }, 1700);
+            requestPose("wave");
+            setTimeout(function () { requestPose("reading"); schedulePose(); }, 1700);
           }, external ? 900 : 1500);
         }
         return done;
@@ -966,7 +1059,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       var quotes = f["assistant.quotes"] !== false;
       var changed = mai !== state.flags.mai || quotes !== state.flags.quotes;
       state.flags.mai = mai; state.flags.quotes = quotes;
-      if (changed) { if (!mai) state.open = false; applyQuotePlacement(); syncDock(); paint(); schedulePose(); }
+      if (changed) { if (!mai) { state.open = false; forceHideHome(); } applyQuotePlacement(); syncDock(); paint(); if (mai && homeShown() && homeLive()) beginHomeEnter(true); else schedulePose(); }
     }).catch(function () {});
   }
 
@@ -1082,12 +1175,13 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       '<h2><i data-lucide="sparkles"></i><span>إعدادات المساعد</span></h2>' +
       '<p class="sa-settings-note">' + (guest
         ? "المساعد متاح لصاحب حساب مسجّل فقط. سجّل دخولك من بطاقة حسابك أعلاه، ثم اختر شخصية مساعدك من هنا."
-        : "كل ما يخص مساعدك يُتحكَّم به من هنا فقط: الشخصية (مي/راوي) لا تتبدل إلا من إعدادات حسابك، ومنزل المساعد مفعّل افتراضياً ويمكنك إلغاؤه أو إخفاء المساعد كلياً أو تهدئة حركته متى شئت.") + "</p>" +
+        : "كل ما يخص مساعدك يُتحكَّم به من هنا فقط: الشخصية (مي/راوي) لا تتبدل إلا من إعدادات حسابك، ومنزل المساعد مفعّل افتراضياً، ويمكنك أن يعيشا معاً فوق الشريط، أو إلغاء المنزل أو إخفاء المساعد كلياً أو تهدئة حركته متى شئت.") + "</p>" +
       '<div class="sa-settings-opts" role="radiogroup" aria-label="اختيار شخصية المساعد">' +
         '<button type="button" class="sa-settings-opt' + (state.persona === "mai" ? " active" : "") + '" data-sa-set-persona="mai" role="radio" aria-checked="' + (state.persona === "mai") + '"' + (guest ? " disabled" : "") + ">" + maiAv + "<span><strong>مي</strong><small>مساعدة القراءة والكتب</small></span></button>" +
         '<button type="button" class="sa-settings-opt' + (state.persona === "rawi" ? " active" : "") + '" data-sa-set-persona="rawi" role="radio" aria-checked="' + (state.persona === "rawi") + '"' + (guest ? " disabled" : "") + ">" + rawiAv + "<span><strong>راوي</strong><small>مساعد القراءة والكتب</small></span></button>" +
       "</div>" +
       switchRow("home", "منزل المساعد", "جسم حي فوق الشريط السفلي: يمشي ويجلس متكئاً يقرأ ويشرب قهوته ويركب سماعته. إلغاؤه يبقي أيقونة المساعد في الشريط.", state.prefs.home, guest) +
+      switchRow("together", "يعيشان معاً", "مي وراوي معاً فوق الشريط: يجلسان على حافته ويدخلان ويخرجان من أيقونة الذكاء الاصطناعي. الرد دائماً من الشخصية المختارة فقط.", state.prefs.together, guest) +
       switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل الأفاتار والأيقونة فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, guest) +
       switchRow("motion", "الحركة الحية", "إيقافها يعني الهدوء: جلوس ثابت بلا مشي ولا تبدّل وضعيات.", state.prefs.motion === "live", guest);
     if (existing) existing.remove();
@@ -1097,23 +1191,51 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     card.querySelectorAll("[data-sa-set-persona]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         if (state.authed !== true) { openLoginGate(); return; }
-        state.persona = btn.getAttribute("data-sa-set-persona") === "rawi" ? "rawi" : "mai";
-        savePersona(state.persona);
-        state.messages = [];
-        injectAssistantSettings(); syncDock(); paint();
-        if (state.prefs.visible && state.prefs.home) showBubble("أنا " + meta().name + "، معك هنا دائماً.", 3400);
+        var nextPersona = btn.getAttribute("data-sa-set-persona") === "rawi" ? "rawi" : "mai";
+        if (nextPersona === state.persona) return;
+        var finishPersona = function () {
+          state.persona = nextPersona;
+          savePersona(state.persona);
+          state.messages = [];
+          syncHomeAvatar(); injectAssistantSettings(); syncDock(); paint();
+          if (homeShown()) { beginHomeEnter(true); showBubble("أنا " + meta().name + "، معك هنا دائماً.", 3400); }
+        };
+        /* وحده: يخرج الحالي إلى أيقونة الشريط ويدخل المختار منها؛ معاً: تتغير النجمة والرد فقط */
+        if (homeShown() && !effectiveTogether()) beginHomeExit(finishPersona);
+        else finishPersona();
       });
     });
     card.querySelectorAll("[data-sa-set-pref]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         if (state.authed !== true) { openLoginGate(); return; }
         var pref = btn.getAttribute("data-sa-set-pref"), announce = "";
+        if (pref === "together") {
+          state.prefs.together = !state.prefs.together;
+          announce = state.prefs.together ? "نعيش معاً هنا فوق الشريط، وأنا من يردّ عليك." : "عدت وحدي معك هنا.";
+          savePrefs(); injectAssistantSettings();
+          if (homeShown()) {
+            /* يدخلان/يخرجان من أيقونة الشريط عند تفعيل «يعيشان معاً» وإلغائه */
+            beginHomeExit(function () {
+              homeRenderTogether = effectiveTogether();
+              syncHomeAvatar(); applyPrefs(announce); beginHomeEnter(true);
+            });
+          } else {
+            homeRenderTogether = effectiveTogether();
+            syncHomeAvatar(); applyPrefs("");
+          }
+          return;
+        }
         if (pref === "home") { state.prefs.home = !state.prefs.home; announce = state.prefs.home ? "عدت إلى بيتي فوق الشريط." : ""; }
         else if (pref === "visible") { state.prefs.visible = !state.prefs.visible; announce = state.prefs.visible ? "أنا هنا، عدت إليك." : ""; }
         else if (pref === "motion") { state.prefs.motion = state.prefs.motion === "live" ? "calm" : "live"; announce = state.prefs.motion === "live" ? "حركة حية من جديد." : "هدوء تام، أجلس وأقرأ."; }
         savePrefs();
         injectAssistantSettings();
-        applyPrefs(announce);
+        if ((pref === "home" && !state.prefs.home) || (pref === "visible" && !state.prefs.visible)) {
+          beginHomeExit(function () { applyPrefs(""); }); /* ينكمش داخل أيقونة الشريط ثم يختفي */
+        } else {
+          applyPrefs(announce);
+          if ((pref === "home" || pref === "visible") && homeShown()) beginHomeEnter(true);
+        }
       });
     });
     refreshIcons(card);
@@ -1157,63 +1279,134 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       state.open = true;
       ensureGreeting(); loadCatalog(); setVisual("welcome", 2400);
       /* أثناء المحادثة يبقى المرافق حاضراً جالساً فوق الشريط يقرأ، لا يختفي */
-      hideBubble(); if (poseTimer) clearTimeout(poseTimer); applyPose("reading");
+      hideBubble(); if (poseTimer) clearTimeout(poseTimer); requestPose("reading");
       paint(); syncDock();
       setTimeout(function () { var i = host && host.querySelector("#sa-widget-input"); if (i) i.focus(); }, 80);
     });
   }
 
-  /* ---------- منزل المساعد: جسم حي فوق الشريط العائم كجسر (overlay ثابت الأبعاد) ---------- */
-  var homeLayer = null, homeFlip = null, homeAvatar = null, speechEl = null;
-  var homeX = null, homeY = null, homeDir = 1, homeTargetX = null, homeSpeedBoost = 1;
+  /* ---------- منزل المساعد: جسم حي (أو جسمان «يعيشان معاً») فوق الشريط كجسر ----------
+     فيزياء مشي حقيقية: سرعة وتسارع/تباطؤ، خطوات متزامنة مع المسافة، قدمان على
+     سطح الشريط، خوف عند الحافة ثم دوران ثلاثي وعودة، وجلوس على الحافة بساقين
+     متدليتين. كل الحركة transform على overlay فقط — بلا أي اهتزاز في الصفحة. */
+  var homeLayer = null, homeFlip = null, homeActors = [], speechEl = null;
+  var homeX = null, homeY = null, homeDir = 1, homeVel = 0, homePhase = 0, homeLean = 0;
+  var homeTargetX = null, homePendingSit = null, homeFearUntil = 0, homeTurnUntil = 0, homeFearSeen = false;
+  var homeRenderTogether = null, homeEntering = false, homeExiting = false, homeSnapToIcon = false;
+  var homeEnterTimer = null, homeExitTimer = null, homePoseMsOverride = 0;
   var poseTimer = null, bubbleTimer = null, rafId = null, lastTick = 0;
   var suppressRouteUntil = 0, lastRouteBubbleAt = 0;
   var POSE_CYCLE = ["walk", "reading", "coffee", "headphones"];
   var POSE_MS = { walk: 9500, reading: 8500, coffee: 9500, headphones: 8500, wave: 2200 };
+  var SIT_POSES = { reading: 1, coffee: 1, headphones: 1, wave: 1 };
+
+  /* «يعيشان معاً» إعداد اختياري من إعدادات الحساب فقط (داخل التطبيق) */
+  function effectiveTogether() { return MODE === "app" && !!state.prefs.together; }
+  function renderTogether() {
+    if (homeRenderTogether === null) homeRenderTogether = effectiveTogether();
+    return homeRenderTogether;
+  }
+  function homeShown() { return !!(state.flags.mai && state.prefs.visible && state.prefs.home); }
+  function companionPose(pose) {
+    /* الرفيق يجلس بوضعية مختلفة عن المختار؛ المشي/الخوف/التلويح معاً */
+    if (pose === "reading") return "coffee";
+    if (pose === "coffee") return "headphones";
+    if (pose === "headphones") return "reading";
+    return pose;
+  }
+  function aiIconHtml() {
+    /* نجمة/رمز ذكاء اصطناعي — لا أيقونة محادثة */
+    return '<span class="sa-ai-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor">' +
+      '<path d="M10.2 2.6c.35-1 1.65-1 2 0l1.15 3.35c.22.64.72 1.14 1.36 1.36l3.35 1.15c1 .35 1 1.65 0 2l-3.35 1.15a2.05 2.05 0 0 0-1.36 1.36l-1.15 3.35c-.35 1-1.65 1-2 0l-1.15-3.35a2.05 2.05 0 0 0-1.36-1.36L4.34 10.46c-1-.35-1-1.65 0-2l3.35-1.15c.64-.22 1.14-.72 1.36-1.36z"/>' +
+      '<path d="M18.6 13.2c.22-.62 1.02-.62 1.24 0l.62 1.8c.12.36.4.64.76.76l1.8.62c.62.22.62 1.02 0 1.24l-1.8.62a1.28 1.28 0 0 0-.76.76l-.62 1.8c-.22.62-1.02.62-1.24 0l-.62-1.8a1.28 1.28 0 0 0-.76-.76l-1.8-.62c-.62-.22-.62-1.02 0-1.24l1.8-.62c.36-.12.64-.4.76-.76z" opacity=".85"/>' +
+      "</svg></span>";
+  }
 
   function ensureHomeLayer() {
     if (homeLayer && homeLayer.parentNode === document.body) return homeLayer;
     homeLayer = document.createElement("div");
     homeLayer.id = "sa-home-layer";
     homeLayer.className = "sa-home-layer";
+    homeLayer.dataset.pose = state.pose;
     homeLayer.innerHTML = '<div class="sa-speech" role="status" aria-live="polite"></div>' +
+      '<div class="sa-ground-shadow" aria-hidden="true"></div>' +
       '<div class="sa-home-flip"></div>';
     document.body.appendChild(homeLayer);
     speechEl = homeLayer.querySelector(".sa-speech");
     homeFlip = homeLayer.querySelector(".sa-home-flip");
-    homeLayer.dataset.persona = "";
+    homeLayer.dataset.renderKey = "";
     return homeLayer;
   }
-  /* الجسم يُبنى مرة لكل شخصية؛ تبدّل الوضعية مجرد data-pose (لا إعادة رسم ولا قفز) */
+  function actorHtml(id) {
+    var pose = id === state.persona ? state.pose : companionPose(state.pose);
+    var body = id === "mai"
+      ? '<span class="sa-mai-sitting" data-pose="' + esc(pose) + '" role="button" tabindex="0" aria-label="مي — افتح المحادثة">' + buildMaiSittingSvg(++svgUidSeed, pose) + "</span>"
+      : '<span class="sa-rawi-sitting" data-pose="' + esc(pose) + '" role="button" tabindex="0" aria-label="راوي — افتح المحادثة">' + buildRawiSittingSvg(++svgUidSeed, pose) + "</span>";
+    /* نجمة صغيرة تميّز الشخص المختار: هو وحده من يردّ دائماً */
+    var star = renderTogether() && id === state.persona ? '<span class="sa-chosen-star" aria-hidden="true">✦</span>' : "";
+    return '<div class="sa-actor" data-persona="' + id + '" data-pose="' + esc(pose) + '">' +
+      '<div class="sa-actor-3d">' + body + star + "</div></div>";
+  }
+  /* الجسم/الجسمان يُبنيان مرة لكل تركيبة؛ تبدّل الوضعية مجرد data-pose */
   function syncHomeAvatar() {
     ensureHomeLayer();
-    if (homeLayer.dataset.persona !== state.persona) {
-      homeLayer.dataset.persona = state.persona;
-      homeFlip.innerHTML = state.persona === "mai"
-        ? '<span class="sa-mai-sitting" data-pose="' + esc(state.pose) + '" role="button" tabindex="0" aria-label="مي — افتح المحادثة">' + buildMaiSittingSvg(++svgUidSeed, state.pose) + "</span>"
-        : '<span class="sa-rawi-sitting" data-pose="' + esc(state.pose) + '" role="button" tabindex="0" aria-label="راوي — افتح المحادثة">' + buildRawiSittingSvg(++svgUidSeed, state.pose) + "</span>";
-      homeAvatar = homeFlip.firstChild;
-      homeAvatar.addEventListener("click", toggleAssistant);
-      homeAvatar.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleAssistant(); }
+    var together = renderTogether();
+    var key = (together ? "both" : state.persona) + ":" + state.persona;
+    homeLayer.classList.toggle("is-together", together);
+    if (homeLayer.dataset.renderKey !== key) {
+      homeLayer.dataset.renderKey = key;
+      homeFlip.innerHTML = together ? actorHtml("mai") + actorHtml("rawi") : actorHtml(state.persona);
+      homeActors = Array.prototype.slice.call(homeFlip.querySelectorAll(".sa-actor"));
+      homeActors.forEach(function (actor) {
+        var btn = actor.querySelector("[data-pose][role='button']");
+        if (!btn) return;
+        /* الضغط على أيٍّ منهما يفتح المحادثة، والرد من الشخص المختار فقط */
+        btn.addEventListener("click", toggleAssistant);
+        btn.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleAssistant(); }
+        });
       });
+      if (homeEntering) homeActors.forEach(function (a) { a.classList.add("is-entering"); });
+      if (homeExiting) homeActors.forEach(function (a) { a.classList.add("is-exiting"); });
     }
-    if (homeAvatar && homeAvatar.dataset.pose !== state.pose) homeAvatar.dataset.pose = state.pose;
+    paintActorPoses();
+  }
+  function paintActorPoses() {
+    homeActors.forEach(function (actor) {
+      var pose = actor.dataset.persona === state.persona ? state.pose : companionPose(state.pose);
+      if (actor.dataset.pose !== pose) actor.dataset.pose = pose;
+      var btn = actor.querySelector("[data-pose][role='button']");
+      if (btn && btn.dataset.pose !== pose) btn.dataset.pose = pose;
+    });
+    if (homeLayer && homeLayer.dataset.pose !== state.pose) homeLayer.dataset.pose = state.pose;
   }
   function applyPose(pose) {
     state.pose = pose;
-    if (homeAvatar && homeAvatar.dataset.pose !== pose) homeAvatar.dataset.pose = pose;
+    if (pose !== "walk") homePendingSit = null;
+    paintActorPoses();
   }
-  /* دورة الحياة: مشي ← جلوس متكئ يقرأ ← قهوة+قراءة ← سماعة رأس، ثم تعود */
+  /* طلب جلوس أثناء المشي: يتباطأ فيزيائياً حتى يقف، ثم يجلس — لا توقف مفاجئ */
+  function requestPose(pose) {
+    if (SIT_POSES[pose] && homeLive() && Math.abs(homeVel) > 9 && state.pose === "walk") {
+      homePendingSit = pose;
+      return;
+    }
+    applyPose(pose);
+  }
+  /* دورة الحياة: مشي ← جلوس على الحافة يقرأ ← قهوة+قراءة ← سماعة رأس، ثم تعود */
   function schedulePose() {
     if (poseTimer) { clearTimeout(poseTimer); poseTimer = null; }
     if (!homeLive()) { if (state.pose !== "wave") applyPose("reading"); return; }
+    var ms = homePoseMsOverride || POSE_MS[state.pose] || 8500;
+    homePoseMsOverride = 0;
     poseTimer = setTimeout(function () {
-      if (document.hidden || !homeLive()) { schedulePose(); return; }
+      poseTimer = null;
+      if (document.hidden || !homeLive() || homeEntering || homeExiting || state.pose === "fear") { schedulePose(); return; }
       var idx = POSE_CYCLE.indexOf(state.pose);
-      applyPose(POSE_CYCLE[(idx + 1) % POSE_CYCLE.length]);
-      schedulePose();
-    }, POSE_MS[state.pose] || 8500);
+      var next = idx < 0 ? "reading" : POSE_CYCLE[(idx + 1) % POSE_CYCLE.length];
+      requestPose(next);
+      if (!homePendingSit) schedulePose(); /* عند اكتمال الوقوف/الجلوس تُجدول الدورة */
+    }, ms);
   }
   function showBubble(text, ms) {
     if (!state.prefs.visible || !state.prefs.home || !state.flags.mai) return;
@@ -1226,10 +1419,57 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
   function hideBubble() { if (speechEl) speechEl.classList.remove("is-show"); if (bubbleTimer) clearTimeout(bubbleTimer); }
   function suppressRouteBubble() { suppressRouteUntil = Date.now() + 2600; }
-  /* مرافقة التنقّل: يمشي نحو تبويب الوجهة في الشريط ويؤكدها بالفقاعة، ويبقى ظاهراً */
+  /* دخول من أيقونة الشريط: ينمو الجسم/الجسمان من الأيقونة ويجلسان على الحافة */
+  function beginHomeEnter(snapToIcon) {
+    ensureHomeLayer(); syncHomeAvatar();
+    if (reducedMotion() || state.prefs.motion !== "live" || !homeShown()) return;
+    homeExiting = false;
+    if (homeExitTimer) { clearTimeout(homeExitTimer); homeExitTimer = null; }
+    homeEntering = true;
+    homeSnapToIcon = !!snapToIcon;
+    homeVel = 0; homeTargetX = null;
+    applyPose("reading");
+    homeActors.forEach(function (a) { a.classList.remove("is-exiting"); a.classList.add("is-entering"); });
+    if (homeEnterTimer) clearTimeout(homeEnterTimer);
+    homeEnterTimer = setTimeout(function () {
+      homeEntering = false;
+      homeActors.forEach(function (a) { a.classList.remove("is-entering"); });
+      schedulePose();
+    }, 760);
+    if (!rafId) rafId = requestAnimationFrame(homeTick);
+  }
+  /* خروج إلى أيقونة الشريط: ينكمش الجسم/الجسمان داخلها ثم يُخفى/يُبدَّل */
+  function beginHomeExit(done) {
+    var canAnimate = homeLayer && homeLayer.style.visibility === "visible" &&
+      state.flags.mai && state.prefs.motion === "live" && !reducedMotion();
+    if (!canAnimate) { if (done) done(); return; }
+    homeEntering = false;
+    if (homeEnterTimer) { clearTimeout(homeEnterTimer); homeEnterTimer = null; }
+    homeExiting = true;
+    homeVel = 0; homeTargetX = null; homePendingSit = null;
+    hideBubble();
+    homeActors.forEach(function (a) { a.classList.remove("is-entering"); a.classList.add("is-exiting"); });
+    if (!rafId) rafId = requestAnimationFrame(homeTick);
+    if (homeExitTimer) clearTimeout(homeExitTimer);
+    homeExitTimer = setTimeout(function () {
+      homeExitTimer = null;
+      homeExiting = false;
+      homeActors.forEach(function (a) { a.classList.remove("is-exiting"); });
+      if (done) done();
+    }, 560);
+  }
+  /* إخفاء kontrol فوري: بلا أي أنيميشن خروج */
+  function forceHideHome() {
+    homeEntering = false; homeExiting = false; homeVel = 0; homeTargetX = null; homePendingSit = null;
+    if (homeEnterTimer) { clearTimeout(homeEnterTimer); homeEnterTimer = null; }
+    if (homeExitTimer) { clearTimeout(homeExitTimer); homeExitTimer = null; }
+    if (homeLayer) homeLayer.style.visibility = "hidden";
+    hideBubble();
+  }
+  /* مرافقة التنقّل: يمشي (بتسارع وتباطؤ) نحو تبويب الوجهة ويؤكدها بالفقاعة */
   function escortTo(action, text) {
     showBubble(text, 5200);
-    if (!homeLive()) return;
+    if (!homeLive() || homeEntering || homeExiting) return;
     var target = null;
     if (action && action.type === "app-route") {
       var base = String(action.route || "").split("/")[0];
@@ -1237,14 +1477,14 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       if (tab) target = tab.getBoundingClientRect();
     }
     var dock = findDock();
-    if (dock) {
-      var dr = dock.getBoundingClientRect(), w = homeLayer ? homeLayer.offsetWidth : 98;
+    if (dock && homeLayer) {
+      var dr = dock.getBoundingClientRect(), w = homeLayer.offsetWidth;
       homeTargetX = target ? (target.left + target.width / 2 - w / 2) : (dr.left + dr.width / 2 - w / 2);
-      homeSpeedBoost = 2.1;
     }
+    homePendingSit = null;
     applyPose("walk");
     if (poseTimer) clearTimeout(poseTimer);
-    poseTimer = setTimeout(function () { homeTargetX = null; homeSpeedBoost = 1; }, 2600);
+    poseTimer = setTimeout(function () { homeTargetX = null; }, 3400);
   }
   /* تنقّل المستخدم بنفسه (تبويبات/روابط): المرافق يؤكد الوجهة ويبقى حاضراً */
   function routeBubble() {
@@ -1261,15 +1501,22 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     escortTo({ type: "app-route", route: base }, "وصلنا إلى " + name + "، وأنا معك هنا.");
     setTimeout(function () {
       if (Date.now() < suppressRouteUntil) return;
-      applyPose("wave");
-      setTimeout(function () { applyPose("reading"); schedulePose(); }, 1600);
-    }, 1500);
+      requestPose("wave");
+      setTimeout(function () { requestPose("reading"); schedulePose(); }, 1600);
+    }, 1700);
   }
-  /* حلقة الموضع: transform فقط على overlay ثابت الحجم — الشريط والموقع لا يتحركان أبداً */
+  function startFear() {
+    homeVel = 0;
+    applyPose("fear");
+    homeFearUntil = Date.now() + 980;
+    if (poseTimer) { clearTimeout(poseTimer); poseTimer = null; }
+    if (!homeFearSeen) { homeFearSeen = true; showBubble("أوه… الحافة! أرجع من هنا.", 1900); }
+  }
+  /* حلقة الموضع والفيزياء: transform فقط على overlay — الشريط والصفحة لا يهتزان أبداً */
   function homeTick(t) {
     rafId = requestAnimationFrame(homeTick);
     if (!homeLayer || document.hidden) { lastTick = t; return; }
-    var show = state.flags.mai && state.prefs.visible && state.prefs.home;
+    var show = state.flags.mai && ((state.prefs.visible && state.prefs.home) || homeExiting);
     var dock = show ? findDock() : null;
     if (!dock || !dockVisible() || dock.classList.contains("dock-hidden")) {
       if (homeLayer.style.visibility !== "hidden") homeLayer.style.visibility = "hidden";
@@ -1278,43 +1525,102 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (homeLayer.style.visibility !== "visible") homeLayer.style.visibility = "visible";
     var dr = dock.getBoundingClientRect();
     var w = homeLayer.offsetWidth, h = homeLayer.offsetHeight;
-    var minX = dr.left + 2, maxX = dr.right - w - 2;
-    if (maxX < minX) { minX = maxX = dr.left + dr.width / 2 - w / 2; }
-    if (homeX === null) homeX = Math.min(maxX, Math.max(minX, dr.left + dr.width / 2 - w / 2));
-    var dt = Math.min(64, t - (lastTick || t)) / 1000; lastTick = t;
-    if (homeLive() && state.pose === "walk" && dt > 0) {
-      var speed = 30 * homeSpeedBoost;
-      if (homeTargetX !== null) {
-        var dest = Math.min(maxX, Math.max(minX, homeTargetX));
-        var diff = dest - homeX;
-        if (Math.abs(diff) <= speed * dt) { homeX = dest; homeDir = diff < 0 ? -1 : 1; }
-        else { homeDir = diff < 0 ? -1 : 1; homeX += homeDir * speed * dt; }
-      } else {
-        homeX += homeDir * speed * dt;
-        if (homeX >= maxX) { homeX = maxX; homeDir = -1; } /* انعكاس الاتجاه عند طرف الجسر */
-        if (homeX <= minX) { homeX = minX; homeDir = 1; }
-      }
-    } else {
-      /* جلوس/هدوء: يستقر بهدوء فوق أيقونته في الشريط دون قفزة */
-      var btn = document.getElementById("sa-dock-btn");
-      var wantX = btn ? btn.getBoundingClientRect().left + btn.offsetWidth / 2 - w / 2 : (minX + maxX) / 2;
-      wantX = Math.min(maxX, Math.max(minX, wantX));
-      homeX += (wantX - homeX) * (reducedMotion() ? 1 : 0.08);
-      if (Math.abs(wantX - homeX) < 0.4) homeX = wantX;
+    var vw = window.innerWidth || dr.right;
+    var minX = Math.max(4, dr.left + 2), maxX = Math.min(vw - w - 4, dr.right - w - 2);
+    if (maxX < minX) { minX = maxX = Math.min(Math.max(4, dr.left + dr.width / 2 - w / 2), Math.max(4, vw - w - 4)); }
+    var btn = document.getElementById("sa-dock-btn");
+    var iconX = btn ? btn.getBoundingClientRect().left + btn.offsetWidth / 2 - w / 2 : (minX + maxX) / 2;
+    iconX = Math.min(maxX, Math.max(minX, iconX));
+    if (homeX === null || homeSnapToIcon) { homeX = iconX; homeSnapToIcon = false; homeVel = 0; }
+    var dt = Math.min(50, Math.max(0, t - (lastTick || t))) / 1000; lastTick = t;
+    var now = Date.now();
+    /* انتهى الخوف: دوران ثلاثي لتغيير الاتجاه ثم مشي عائد بتسارع */
+    if (state.pose === "fear" && homeLive() && !homeEntering && !homeExiting && now >= homeFearUntil) {
+      homeDir = -homeDir;
+      homeTurnUntil = now + 430;
+      applyPose("walk");
+      homePoseMsOverride = 5200;
+      schedulePose();
     }
-    if (homeX < minX) homeX += (minX - homeX) * (reducedMotion() ? 1 : 0.2);
-    if (homeX > maxX) homeX += (maxX - homeX) * (reducedMotion() ? 1 : 0.2);
-    var overlap = state.pose === "walk" ? 6 : 38; /* مشياً: قدماه على حافة الشريط؛ جالساً: ساقاه متدليتان */
+    if (dt > 0) {
+      if (homeEntering || homeExiting) {
+        homeVel = 0;
+        homeX += (iconX - homeX) * (1 - Math.exp(-dt * 11));
+        if (Math.abs(iconX - homeX) < 0.4) homeX = iconX;
+      } else if (homeLive() && state.pose === "walk") {
+        var cruise = homeTargetX !== null ? 68 : (renderTogether() ? 32 : 36);
+        var desired = homeDir * cruise;
+        if (now < homeTurnUntil) {
+          desired = 0; /* يكمل دورانه قبل أن يخطو */
+        } else if (homeTargetX !== null) {
+          var dest = Math.min(maxX, Math.max(minX, homeTargetX));
+          var diff = dest - homeX;
+          if (Math.abs(diff) <= 2 && Math.abs(homeVel) < 9) {
+            homeX = dest; homeVel = 0; homeTargetX = null; desired = 0;
+          } else {
+            homeDir = diff < 0 ? -1 : 1;
+            var brakeSpeed = Math.sqrt(2 * 170 * Math.max(Math.abs(diff) - 2, 0));
+            desired = homeDir * Math.min(cruise, Math.max(brakeSpeed, Math.abs(diff) > 4 ? 11 : 0));
+          }
+        } else if (homePendingSit) {
+          desired = 0;
+        } else {
+          /* الاقتراب من الحافة: تباطؤ محسوب حتى الوقوف قبلها، ثم خوف وعودة */
+          var edgeDist = homeDir > 0 ? maxX - homeX : homeX - minX;
+          var brakeDist = (homeVel * homeVel) / (2 * 170) + 24;
+          if (edgeDist < brakeDist) {
+            desired = homeDir * Math.min(cruise, Math.sqrt(2 * 170 * Math.max(edgeDist - 5, 0)));
+          }
+          if (edgeDist <= 6 && Math.abs(homeVel) <= 8) { homeX = homeDir > 0 ? maxX : minX; startFear(); desired = 0; }
+        }
+        if (state.pose === "walk") {
+          var rate = Math.abs(desired) > Math.abs(homeVel) ? 115 : 175; /* تسارع ألطف من التباطؤ */
+          var dv = desired - homeVel, maxDv = rate * dt;
+          homeVel += Math.max(-maxDv, Math.min(maxDv, dv));
+          var dx = homeVel * dt;
+          homeX += dx;
+          homePhase += Math.abs(dx) * Math.PI / 24; /* خطوة كاملة كل ٤٨px: تزامن تام مع المسافة */
+          if (homeX < minX) { homeX = minX; if (homeVel < 0) homeVel = 0; }
+          if (homeX > maxX) { homeX = maxX; if (homeVel > 0) homeVel = 0; }
+          if (homePendingSit && Math.abs(homeVel) < 5) {
+            homeVel = 0;
+            var sitPose = homePendingSit;
+            applyPose(sitPose);
+            schedulePose();
+          }
+        }
+      } else {
+        /* جلوس/هدوء: يقف حيث جلس على الحافة؛ الهدوء/تقليل الحركة يستقر فوق أيقونته */
+        homeVel = 0;
+        if (!homeLive()) {
+          homeX += (iconX - homeX) * (reducedMotion() ? 1 : (1 - Math.exp(-dt * 8)));
+          if (Math.abs(iconX - homeX) < 0.4) homeX = iconX;
+        } else if (homeX < minX) homeX += (minX - homeX) * (1 - Math.exp(-dt * 8));
+        else if (homeX > maxX) homeX += (maxX - homeX) * (1 - Math.exp(-dt * 8));
+      }
+    }
+    /* دوس على سطح الشريط مشياً/خوفاً؛ جلوساً تتدلى الساقان فوق حافته الأمامية */
+    var overlap = (state.pose === "walk" || state.pose === "fear") && !homeEntering && !homeExiting ? 3 : 46;
     var wantY = dr.top - h + overlap;
     if (homeY === null || reducedMotion()) homeY = wantY;
-    else { homeY += (wantY - homeY) * 0.12; if (Math.abs(wantY - homeY) < 0.4) homeY = wantY; }
+    else { homeY += (wantY - homeY) * (1 - Math.exp(-Math.max(dt, 0.008) * 7)); if (Math.abs(wantY - homeY) < 0.4) homeY = wantY; }
     homeLayer.style.transform = "translate3d(" + homeX.toFixed(1) + "px," + homeY.toFixed(1) + "px,0)";
+    /* دوران ثلاثي سلس عند تغيير الاتجاه (بدل قلب فوري) */
     if (homeFlip) {
-      var flip = "scaleX(" + homeDir + ")";
-      if (homeFlip.style.transform !== flip) homeFlip.style.transform = flip;
+      var rot = "rotateY(" + (homeDir > 0 ? 0 : 180) + "deg)";
+      if (homeFlip.style.transform !== rot) homeFlip.style.transform = rot;
     }
+    /* زوايا الخطوات والذراعين والميلان الأمامي من السرعة الحالية فقط */
+    var speedFactor = Math.min(1, Math.abs(homeVel) / 36);
+    var swing = Math.sin(homePhase) * 16 * speedFactor;
+    homeLean += (Math.min(3.2, Math.abs(homeVel) / 20) - homeLean) * 0.12;
+    homeLayer.style.setProperty("--sa-swing", swing.toFixed(2) + "deg");
+    homeLayer.style.setProperty("--sa-swing-r", (-swing).toFixed(2) + "deg");
+    homeLayer.style.setProperty("--sa-arm", (-swing * 0.72).toFixed(2) + "deg");
+    homeLayer.style.setProperty("--sa-arm-r", (swing * 0.72).toFixed(2) + "deg");
+    homeLayer.style.setProperty("--sa-lean", homeLean.toFixed(2) + "deg");
     /* فقاعة الكلام تبقى داخل الشاشة مهما مشى */
-    var center = homeX + w / 2, vw = window.innerWidth || center;
+    var center = homeX + w / 2;
     var shift = Math.min(Math.max(center, 132), Math.max(132, vw - 132)) - center;
     homeLayer.style.setProperty("--sa-bubble-shift", shift.toFixed(1) + "px");
   }
@@ -1323,12 +1629,13 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     document.body.classList.toggle("sa-calm", state.prefs.motion !== "live" || reducedMotion());
     if (!homeLive()) applyPose("reading");
     if (!rafId) rafId = requestAnimationFrame(homeTick);
-    schedulePose();
+    if (homeShown() && homeLive()) beginHomeEnter(true); /* يخرج من أيقونة الشريط ويجلس على الحافة */
+    else schedulePose();
   }
 
   function syncDock() {
     /* الإخفاء الكلي من إعدادات الحساب فقط: لا أيقونة ولا جسم ولا محادثة */
-    var dock = (state.flags.mai && state.prefs.visible) ? ensureDock() : null;
+    var dock = (state.flags.mai && (state.prefs.visible || homeExiting)) ? ensureDock() : null;
     var existing = document.getElementById("sa-dock-btn");
     if (!dock) {
       if (existing) existing.remove();
@@ -1350,21 +1657,20 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     }
     var cls = (MODE === "app" ? "dock-item " : "") + "sa-dock-btn" + (state.persona === "mai" ? " is-mai" : " is-rawi") + (state.open ? " is-open" : "");
     if (existing.className !== cls) existing.className = cls;
-    existing.setAttribute("aria-label", MODE === "landing" ? meta().name + " — سجّل دخولك في متجر الدار لاستخدام المساعد" : "افتح المحادثة مع " + meta().name);
+    existing.setAttribute("aria-label", MODE === "landing" ? meta().name + " — سجّل دخولك في متجر الدار لاستخدام المساعد" : "افتح المحادثة مع " + meta().name + (effectiveTogether() ? " (مي وراوي معاً، والرد من " + meta().name + ")" : ""));
     existing.setAttribute("aria-expanded", String(state.open));
-    /* أيقونة المساعد تبقى داخل الشريط دائماً (قابلة للضغط) حتى عند إلغاء المنزل،
-       والجسم الحي فوق الشريط قابل للضغط أيضاً — مرونة كاملة */
-    if (existing.dataset.persona !== state.persona) {
-      existing.innerHTML = buildAvatarHtml(state.persona, { size: "sm", state: state.visual }) +
-        '<span class="sa-dock-label">' + esc(meta().name) + "</span>";
-      existing.dataset.persona = state.persona;
+    /* أيقونة الشريط نجمة ذكاء اصطناعي دائماً (لا محادثة)، وتبقى قابلة للضغط
+       حتى عند إلغاء المنزل؛ والجسم الحي فوق الشريط قابل للضغط أيضاً */
+    var dockKey = state.persona + ":" + (effectiveTogether() ? "both" : "one");
+    if (existing.dataset.dockKey !== dockKey) {
+      existing.innerHTML = aiIconHtml() +
+        '<span class="sa-dock-label">' + esc(effectiveTogether() ? "مي وراوي" : meta().name) + "</span>";
+      existing.dataset.dockKey = dockKey;
     }
-    var iconFrame = existing.querySelector("[data-sa-avatar]");
-    if (iconFrame && iconFrame.dataset.state !== state.visual) iconFrame.dataset.state = state.visual;
     /* الجسم الحي: يظهر فقط مع تفعيل المنزل؛ إلغاؤه يبقي الأيقونة وحدها */
     ensureHomeLayer(); syncHomeAvatar();
-    if (state.prefs.home) { if (!rafId) rafId = requestAnimationFrame(homeTick); }
-    else { homeLayer.style.visibility = "hidden"; hideBubble(); }
+    if ((state.prefs.home && state.prefs.visible) || homeExiting) { if (!rafId) rafId = requestAnimationFrame(homeTick); }
+    else if (!homeExiting) { homeLayer.style.visibility = "hidden"; hideBubble(); }
   }
 
   /* ---------- الإقلاع ---------- */
