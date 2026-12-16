@@ -1,0 +1,209 @@
+/* ============================================================================
+ * صاد — الهوية الزجاجية الفاخرة v2 (أحمد 2026-12-16: لوك 360° للأفضل)
+ * طبقة تعزيز فوق الأنماط الحالية تُحمَّل أخيرة؛ لا تمس سطح القراءة
+ * (.reader-stage/.reader-viewport/الكانفس) ولا منطق FLAG_SECURE إطلاقاً.
+ * ========================================================================== */
+
+:root {
+  --glass-frame-border: linear-gradient(135deg, rgba(255,255,255,.9), rgba(255,255,255,.25) 40%, rgba(198,40,40,.22));
+  --glass-inner-highlight: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(255,255,255,.35);
+  --glass-cover-sheen: linear-gradient(115deg, rgba(255,255,255,.30), transparent 42%);
+  --glass-blur-strong: 28px;
+  --glass-saturate: 1.35;
+  --shadow-cover: 0 18px 38px rgba(45,18,18,.20), 0 4px 10px rgba(45,18,18,.10);
+}
+
+/* هالة لونية محيطة خلف الزجاج — تعطي الشفافية ما تنكسر عليه */
+body.saad-body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(560px 420px at 88% -6%, rgba(198,40,40,.20), transparent 65%),
+    radial-gradient(520px 420px at 4% 30%, rgba(224,123,57,.16), transparent 65%),
+    radial-gradient(640px 480px at 70% 108%, rgba(155,28,28,.14), transparent 65%);
+}
+.app-shell { position: relative; z-index: 1; }
+
+/* سطوح وبطاقات: زجاج أعمق بلمعة داخلية وإطار مضيء */
+.glass-surface {
+  background: rgba(255,255,255,.58);
+  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  border-color: rgba(255,255,255,.75);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-md);
+}
+.glass-card,
+.book-card,
+.podcast-card,
+.author-chip-card,
+.episode-row-card,
+.offline-item-card,
+.shelf-folder-card,
+.snippet-card,
+.interaction-card,
+.kpi-stat-card,
+.empty-state-card,
+.footer-card {
+  background: linear-gradient(160deg, rgba(255,255,255,.78), rgba(255,255,255,.52));
+  backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255,255,255,.78);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-sm);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-surface, .glass-card, .book-card, .podcast-card, .author-chip-card,
+  .episode-row-card, .offline-item-card, .shelf-folder-card, .snippet-card,
+  .interaction-card, .kpi-stat-card, .empty-state-card, .footer-card {
+    background: rgba(255,255,255,.96);
+  }
+}
+
+/* إطار زجاجي شفاف حول كل غلاف وصورة — طلب أحمد حرفياً */
+.book-cover-stage,
+.resume-cover-wrap,
+.quick-peek-cover,
+.picker-result-cover,
+.shelf-mini-cover,
+.offline-item-thumb,
+.smart-result-thumb,
+.podcast-art-stage,
+.episode-detail-art,
+.pod-player-cover,
+.pod-recent-art,
+.author-banner,
+.local-studio-cover-wrap {
+  border: 1px solid rgba(255,255,255,.85);
+  outline: 1px solid rgba(198,40,40,.14);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-cover);
+}
+.book-cover-stage::after,
+.resume-cover-wrap::after,
+.quick-peek-cover::after,
+.podcast-art-stage::after,
+.pod-player-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--glass-cover-sheen);
+  pointer-events: none;
+  z-index: 2;
+}
+.book-card:active .book-cover-stage { box-shadow: 0 10px 24px rgba(45,18,18,.18); }
+
+/* هيدر قرمزي بلمعة زجاجية */
+.saad-header {
+  background: linear-gradient(135deg, rgba(127,21,21,.94), rgba(198,40,40,.92));
+  backdrop-filter: blur(22px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(22px) saturate(var(--glass-saturate));
+  border-bottom: 1px solid rgba(255,255,255,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 10px 28px rgba(127,21,21,.26);
+}
+.header-circle-btn, .header-avatar-btn {
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.38);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* دوك عائم زجاجي */
+.morphing-dock {
+  background: rgba(255,255,255,.62);
+  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255,255,255,.82);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-dock);
+}
+
+/* شرائح وحقول وأزرار */
+.filter-chip, .stat-pill, .timestamp-chip-btn, .pod-tool-pill, .local-format-pill {
+  background: rgba(255,255,255,.62);
+  backdrop-filter: blur(14px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(14px) saturate(var(--glass-saturate));
+  border-color: rgba(255,255,255,.82);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+  min-height: 40px;
+}
+.filter-chip.active {
+  background: linear-gradient(135deg, var(--crimson-primary), var(--crimson-deep));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.4), var(--shadow-crimson);
+}
+.field-input, .field-select, .field-textarea, .search-input, .podcast-search-bar {
+  background: rgba(255,255,255,.66);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,.85);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+}
+.field-input:focus, .field-select:focus, .field-textarea:focus, .search-input:focus {
+  border-color: var(--crimson-border);
+  box-shadow: 0 0 0 3px rgba(198,40,40,.16), var(--glass-inner-highlight);
+  outline: none;
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--crimson-primary), var(--crimson-deep));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), var(--shadow-crimson);
+}
+.btn-ghost, .btn-soft, .icon-btn, .section-action-btn {
+  background: rgba(255,255,255,.58);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,.8);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+}
+
+/* أوراق سفلية وبوابات وبحث وتنبيهات */
+.sheet-panel, .search-panel, .pod-player-sheet, .gate-card, .toast-item {
+  background: linear-gradient(170deg, rgba(255,255,255,.86), rgba(255,255,255,.68));
+  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255,255,255,.85);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-lg);
+}
+.sheet-handle { background: rgba(155,28,28,.28); }
+.settings-row {
+  background: rgba(255,255,255,.55);
+  border: 1px solid rgba(255,255,255,.75);
+  box-shadow: var(--glass-inner-highlight);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.resume-hero-card, .author-hero-card, .podcast-show-hero, .greeting-strip,
+.reading-streak-banner, .library-import-banner {
+  border: 1px solid rgba(255,255,255,.7);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-md);
+}
+
+/* أشرطة تقدم بلمعة */
+.progress-fill, .reader-slim-progress-fill, .pod-seek-progress-fill, .rating-bar-fill {
+  background: linear-gradient(90deg, var(--crimson-primary), #E07B39);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.5);
+}
+
+/* القارئ: كروم زجاجي فقط — سطح القراءة نفسه لا يُلمس */
+.reader-topbar, .reader-bottombar, .reader-panel, .reader-floating-pill,
+.reader-selection-bar, .reader-welcome-capsule {
+  backdrop-filter: blur(22px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(22px) saturate(var(--glass-saturate));
+  border-color: rgba(255,255,255,.35);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-md);
+}
+
+/* وصول وأداء */
+@media (prefers-reduced-motion: reduce) {
+  .glass-card, .book-card, .btn { transition: none !important; }
+  html { scroll-behavior: auto; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-surface, .glass-card, .book-card, .morphing-dock, .sheet-panel,
+  .search-panel, .gate-card, .filter-chip, .field-input, .search-input {
+    background: rgba(255,255,255,.97);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
