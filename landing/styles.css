@@ -2114,3 +2114,82 @@ main,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================================
+ * 11. إصلاح تجاوب الجوال: لا قصّ ولا تجاوز أفقي ولا تداخل شريط سفلي
+ * ========================================================================== */
+html, body { max-width: 100%; overflow-x: clip; }
+img, svg, video { max-width: 100%; }
+.container, .hero-shell, .hero-copy-col, .section-head, .catalog-header-card,
+.catalog-head-top, .catalog-toolbar, .features-matrix, .steps-track,
+.final-cta-card, .footer-card { min-width: 0; max-width: 100%; }
+.hero-title, .hero-subtitle, .section-title-lg, .section-lead { overflow-wrap: break-word; }
+
+@media (max-width: 1023px) {
+  .container { width: 100%; padding-inline: 16px; }
+  .site-header { padding-inline: 10px; }
+  .header-island { width: 100%; max-width: 100%; gap: 8px; }
+  .brand-cluster { flex: 1 1 auto; overflow: hidden; }
+  .brand-text-stack { overflow: hidden; }
+  .brand-text-stack strong, .brand-text-stack small {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .header-actions { flex: 0 0 auto; }
+  .header-store-btn { padding-inline: 12px; }
+
+  .hero-shell { grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .hero-copy-col { width: 100%; align-items: stretch; }
+  .status-pill { max-width: 100%; flex-wrap: wrap; justify-content: center; text-align: center; }
+  .hero-title { font-size: clamp(1.7rem, 8vw, 2.3rem); text-align: center; }
+  .hero-subtitle { max-width: 100%; text-align: center; }
+  .mobile-hero-showcase { width: 100%; overflow: hidden; }
+  .mobile-book-fan { max-width: 100%; }
+  .mobile-fan-book { width: min(96px, 27vw); margin-inline: -10px; }
+  .mobile-app-emblem { max-width: calc(100% - 8px); }
+
+  .hero-cta-row { width: 100%; }
+  .hero-cta-row .btn-xl { flex: 1 1 auto; width: 100%; min-width: 0; }
+
+  /* الإحصائيات: ثلاث خانات داخل العرض بدل شريط يوسّع الصفحة */
+  .hero-telemetry-strip {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible; width: 100%; gap: 8px;
+  }
+  .telemetry-chip { min-width: 0; padding: 10px 8px; gap: 6px; }
+  .telemetry-chip strong { font-size: 0.86rem; overflow-wrap: anywhere; }
+  .telemetry-chip span { font-size: 0.68rem; }
+
+  .section-head { flex-direction: column; align-items: stretch; }
+  .features-matrix { width: 100%; max-width: 100%; }
+  .feature-card, .feature-hero-card, .feature-accent-card {
+    flex-basis: min(84vw, 340px); min-width: 0;
+  }
+  .catalog-head-top, .catalog-toolbar { flex-wrap: wrap; width: 100%; }
+  .search-pill-box { flex: 1 1 160px; min-width: 0; }
+  .search-pill-box input { min-width: 0; width: 100%; }
+  .view-toggle-group { flex: 0 0 auto; }
+  .category-pills-strip { max-width: 100%; }
+  .books-live-grid, .catalog-skeleton-grid { width: 100%; }
+  .final-cta-buttons .btn, .catalog-footer-cta .btn { min-width: 0; white-space: normal; }
+
+  /* الشريط السفلي يظهر بعد تجاوز أزرار البطل فقط، فلا يغطيها */
+  .mobile-action-dock {
+    width: auto; max-width: calc(100vw - 24px);
+    transform: translateY(calc(100% + 24px));
+    opacity: 0; pointer-events: none;
+    transition: transform 0.3s var(--spring), opacity 0.25s ease;
+  }
+  .mobile-action-dock.dock-visible {
+    transform: none; opacity: 1; pointer-events: auto;
+  }
+  .dock-cta-btn { min-width: 0; white-space: normal; text-align: center; }
+  body { padding-bottom: 0; }
+}
+
+@media (max-width: 380px) {
+  .brand-text-stack small { display: none; }
+  .header-store-btn span { display: none; }
+  .hero-telemetry-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .telemetry-chip { flex-direction: column; text-align: center; }
+  .dock-cta-btn { font-size: 0.8rem; padding-inline: 6px; }
+}

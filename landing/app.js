@@ -957,3 +957,18 @@ function initLanding() {
 }
 
 initLanding();
+
+/* الشريط السفلي للجوال: يظهر فقط بعد تجاوز أزرار البطل حتى لا يغطيها */
+(function initMobileDock() {
+  var dock = document.querySelector(".mobile-action-dock");
+  var heroCta = document.querySelector(".hero-cta-row");
+  if (!dock || !heroCta || !("IntersectionObserver" in window)) {
+    if (dock) dock.classList.add("dock-visible");
+    return;
+  }
+  new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      dock.classList.toggle("dock-visible", !entry.isIntersecting && entry.boundingClientRect.top < 0);
+    });
+  }, { threshold: 0 }).observe(heroCta);
+})();
