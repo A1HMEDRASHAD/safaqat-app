@@ -14,9 +14,9 @@
  */
 window.SAAD_LANDING_CONFIG = {
   download: {
-    mode: "pending",
-    url: "",
-    versionLabel: ""
+    mode: "apk",
+    url: "https://safaqat-bridge.a1hmedrashad.workers.dev/public/apk/SAAD-v1.0.0.apk",
+    versionLabel: "v1.0.0"
   },
   links: {
     store: "https://safaqatkitabiya.com/",
