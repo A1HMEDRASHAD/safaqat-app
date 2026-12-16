@@ -569,7 +569,7 @@ function applyBrandingAndCopy() {
   const appName = l.appName || "ص";
   const siteName = l.siteName || "دار صفقات كتابية للنشر والتوزيع";
 
-  document.title = `تطبيق ${appName} \vert{}${siteName}`;
+  document.title = `تطبيق ${appName === "ص" ? "صاد" : appName} | ${siteName}`;
   document.getElementById("brand-app-title").textContent = `تطبيق ${appName}`; document.getElementById("brand-site-subtitle").textContent = siteName; document.getElementById("mobile-emblem-name").textContent = `تطبيق ${appName}`;
   document.getElementById("footer-site-name").textContent = siteName;
   document.getElementById("footer-copy").textContent = `© ${new Date().getFullYear()} جميع الحقوق محفوظة لـ ${siteName}`;
@@ -980,7 +980,21 @@ function bindGlobalEvents() {
   });
 }
 
-function initLanding() {
+async function enforceLandingFeature() {
+  try {
+    const res = await fetch("https://api.safaqatkitabiya.com/features", { cache: "no-store" });
+    const data = await res.json();
+    if (data?.flags?.["app.landing"] === false) {
+      document.title = "صفحة التطبيق غير متاحة مؤقتاً | دار صفقات كتابية";
+      document.body.innerHTML = '<main style="min-height:100dvh;display:grid;place-items:center;padding:24px;font-family:system-ui;text-align:center"><div><h1>صفحة التطبيق غير متاحة مؤقتاً</h1><p>أوقفتها إدارة الدار من لوحة التحكم.</p><a href="https://safaqatkitabiya.com/" style="display:inline-block;margin-top:16px;padding:12px 22px;border-radius:999px;background:#C62828;color:#fff;text-decoration:none;font-weight:700">العودة إلى المتجر</a></div></main>';
+      return false;
+    }
+  } catch (_) {}
+  return true;
+}
+
+async function initLanding() {
+  if (!(await enforceLandingFeature())) return;
   refreshIcons(document);
   applyBrandingAndCopy();
   bindGlobalEvents();

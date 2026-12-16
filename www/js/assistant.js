@@ -560,7 +560,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function paint() {
     if (!host) return;
     if (!state.flags.mai || !state.prefs.visible) { state.open = false; host.style.display = "none"; return; }
-    if (MODE === "landing") state.open = false; /* اللاندنغ: لا محادثة للزائر إطلاقاً */
+    if (MODE === "landing" && state.authed !== true) state.open = false; /* اللاندنغ: المحادثة لصاحب جلسة المتجر فقط */
     host.style.display = "";
     var m = meta(), st = m.states[state.visual] || m.states.idle;
     var prevVal = (host.querySelector("#sa-widget-input") || {}).value || "";
@@ -687,7 +687,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function handleUser(text) {
     text = String(text || "").trim();
     if (!text || state.busy) return;
-    if (MODE === "landing" || state.authed !== true) { toggleAssistant(); return; } /* الاستخدام لصاحب حساب مسجّل فقط */
+    if (state.authed !== true) { toggleAssistant(); return; } /* الاستخدام لصاحب حساب مسجّل فقط */
     pushMsg("user", text);
     state.busy = true; setVisual("thinking"); paint();
     loadCatalog().then(function () {
@@ -750,7 +750,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     return false;
   }
   function checkSignedIn() {
-    if (MODE !== "app") return Promise.resolve(false);
+    if (MODE === "landing") {
+      return fetch(API + "/session/me", { credentials: "include", cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { state.authed = !!(d && d.ok && d.user); state.authCheckedAt = Date.now(); if (state.authed) { state.userName = d.user.name || ""; } return state.authed; })
+        .catch(function () { state.authed = false; return false; });
+    }
     if (syncAuthSignals()) { state.authed = true; state.authCheckedAt = Date.now(); return Promise.resolve(true); }
     /* جلسة Firebase Auth في التطبيق محفوظة في IndexedDB */
     return new Promise(function (resolve) {
@@ -902,10 +907,9 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function toggleAssistant() {
     if (!state.prefs.visible) return; /* الإخفاء الكلي من إعدادات الحساب فقط */
     /* اللاندنغ: الضغط على صورة الشخصية يوجّه لحساب المتجر / تسجيل الدخول، ولا محادثة للزائر */
-    if (MODE === "landing") { window.location.href = STORE + "/?p=account"; return; }
     if (state.open) { state.open = false; paint(); syncDock(); schedulePose(); return; }
     checkSignedIn().then(function (ok) {
-      if (!ok) { openLoginGate(); return; } /* بوابة تسجيل الدخول الموجودة في التطبيق */
+      if (!ok) { if (MODE === "landing") window.location.href = STORE + "/?p=account"; else openLoginGate(); return; } /* بوابة تسجيل الدخول الموجودة في التطبيق */
       state.open = true;
       state.justOpened = true; /* الصورة تكبر داخل المحادثة نفسها، لا صفحة جديدة */
       ensureGreeting(); loadCatalog();
@@ -1013,7 +1017,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       var onMq = function () { document.body.classList.toggle("sa-calm", state.prefs.motion !== "live" || reducedMotion()); schedulePose(); };
       if (mq.addEventListener) mq.addEventListener("change", onMq);
     }
-    if (MODE === "app") checkSignedIn().then(function () { injectAssistantSettings(); });
+    checkSignedIn().then(function () { injectAssistantSettings(); });
     window.SafaqatAssistant = { open: function () { if (!state.open) toggleAssistant(); }, mode: MODE };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
