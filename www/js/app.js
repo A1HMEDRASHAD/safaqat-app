@@ -5,7 +5,9 @@ import {
   loginWithEmail,
   registerWithEmail,
   resetPassword,
-  onAuthStateChanged
+  onAuthStateChanged,
+  PRIVACY_POLICY_URL,
+  DELETE_ACCOUNT_URL
 } from "./firebase-config.js";
 import {
   Store,
@@ -624,10 +626,19 @@ export async function openOfficialPage(pageId) {
   const titleEl = els.sheetRoot.querySelector(".sheet-title");
   if (titleEl && data?.title) titleEl.textContent = data.title;
 
+  const publicLinks =
+    pageId === "privacy"
+      ? `<p style="margin-top:14px;line-height:1.9;">
+           <a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">سياسة الخصوصية على موقعنا</a>
+           ·
+           <a href="${DELETE_ACCOUNT_URL}" target="_blank" rel="noopener">صفحة حذف الحساب والبيانات</a>
+         </p>`
+      : "";
   slot.innerHTML = `
     <div style="white-space:pre-line;line-height:1.95;font-size:0.93rem;color:var(--text-secondary);">
       ${escapeHtml(data?.content || "جاري تحديث محتوى هذه الصفحة من إدارة دار صفقات كتابية.")}
     </div>
+    ${publicLinks}
   `;
 }
 
