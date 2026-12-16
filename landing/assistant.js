@@ -106,13 +106,15 @@ function getSavedPersona() {
   }
 }
 
-function savePersona(personaId) {
+function savePersona(personaId, at) {
   const safe = personaId === "rawi" ? "rawi" : "mai";
   try {
     localStorage.setItem(PERSONA_STORAGE_KEY, safe);
+    localStorage.setItem(PERSONA_STORAGE_KEY + "_at", String(at || Date.now()));
   } catch (_) {}
   return safe;
 }
+function personaAt() { try { return Number(localStorage.getItem(PERSONA_STORAGE_KEY + "_at") || 0); } catch (_) { return 0; } }
 
 function getPersonaMeta(personaId) {
   return PERSONAS[personaId === "rawi" ? "rawi" : "mai"];
@@ -751,7 +753,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
 
   window.addEventListener("focus",function(){checkSignedIn().then(function(){syncDock();paint();});});
   document.addEventListener("visibilitychange",function(){if(!document.hidden)checkSignedIn().then(function(){syncDock();paint();});});
-  window.addEventListener("storage",function(e){if(e.key&&e.key.indexOf("persona")>-1){state.persona=e.newValue==="rawi"?"rawi":"mai";if(state.messages.length<=1)state.messages=[];syncDock();paint();}});
+  window.addEventListener("storage",function(e){if(e.key==="safaqat_assistant_persona_v1"&&(e.newValue==="rawi"||e.newValue==="mai")){state.persona=e.newValue;if(state.messages.length<=1)state.messages=[];syncDock();paint();}});
   /* ---------- بوابة الحساب: لا استخدام إلا لصاحب حساب مسجّل ---------- */
   function syncAuthSignals() {
     try {
@@ -775,8 +777,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (MODE === "landing") {
       return fetch(API + "/session/me?t=" + Date.now(), { credentials: "include", cache: "no-store" })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { state.authed = !!(d && d.ok && d.user); state.authCheckedAt = Date.now(); if (state.authed) { state.userName = d.user.name || ""; if (d.assistant && (d.assistant.persona === "mai" || d.assistant.persona === "rawi") && d.assistant.persona !== state.persona) { state.persona = d.assistant.persona; savePersona(state.persona); if (state.messages.length <= 1) state.messages = []; } if (d.assistant && typeof d.assistant.visible === "boolean") state.prefs.visible = d.assistant.visible; } return state.authed; })
-        .catch(function () { state.authed = false; return false; });
+        .then(function (d) { state.authed = !!(d && d.ok && d.user); state.authCheckedAt = Date.now(); if (state.authed) { state.userName = d.user.name || ""; if (d.assistant && (d.assistant.persona === "mai" || d.assistant.persona === "rawi")) { var at = Number(d.assistant.personaUpdatedAt || 0); if (at >= personaAt() || !personaAt()) { if (d.assistant.persona !== state.persona) { state.persona = d.assistant.persona; if (state.messages.length <= 1) state.messages = []; } savePersona(state.persona, at || Date.now()); } } if (d.assistant && typeof d.assistant.visible === "boolean") state.prefs.visible = d.assistant.visible; } return state.authed; })
+        .catch(function () { return new Promise(function (res) { setTimeout(function () { fetch(API + "/session/me?t=" + Date.now(), { credentials: "include", cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { state.authed = !!(d && d.ok && d.user); if (state.authed && d.assistant && (d.assistant.persona === "mai" || d.assistant.persona === "rawi")) { state.persona = d.assistant.persona; savePersona(state.persona, Number(d.assistant.personaUpdatedAt || 0) || Date.now()); } res(state.authed); }).catch(function () { state.authed = false; res(false); }); }, 900); }); });
     }
     if (syncAuthSignals()) { state.authed = true; state.authCheckedAt = Date.now(); return Promise.resolve(true); }
     /* جلسة Firebase Auth في التطبيق محفوظة في IndexedDB */
