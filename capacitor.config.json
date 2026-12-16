@@ -1,16 +1,16 @@
 {
   "appId": "com.safaqatkitabiya.saad",
-  "appName": "SAAD",
+  "appName": "صاد | صفقات كتابية",
   "webDir": "dist-native",
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https",
     "hostname": "localhost",
-    "cleartext": true
+    "cleartext": false
   },
   "android": {
     "backgroundColor": "#9B1C1C",
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false
   },
