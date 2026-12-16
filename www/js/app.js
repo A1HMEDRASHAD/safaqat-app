@@ -19,6 +19,7 @@ import {
   normalizeArabic,
   isKidsModeActive,
   canReadBookFull,
+  isPaperOnlyBook,
   getBookCoverUrl,
   getAuthorAvatarUrl,
   getBrandLogoUrl,
@@ -327,7 +328,9 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
   const isFav = Store.favorites.includes(book.id);
   const prog = Store.readingProgress[book.id];
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
-  const badgeHtml = book.isFree
+  const badgeHtml = isPaperOnlyBook(book)
+    ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
+    : book.isFree
     ? `<span class="book-badge-top book-badge-free">مجاني</span>`
     : canReadBookFull(book)
     ? `<span class="book-badge-top book-badge-vip">متاح لك</span>`
@@ -1087,6 +1090,10 @@ export function getAppContext() {
     els,
     Engines,
     openReader: async (opts) => {
+      if (opts?.book && isPaperOnlyBook(opts.book)) {
+        window.open(`https://safaqatkitabiya.com/?p=book&id=${encodeURIComponent(opts.book.id)}`, "_blank");
+        return;
+      }
       if (!Engines.reader || typeof Engines.reader.open !== "function") {
         showToast("محرك القارئ غير جاهز حالياً.", "default");
         return;

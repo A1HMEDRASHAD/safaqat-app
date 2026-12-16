@@ -16,6 +16,7 @@ import {
   getActiveProfile,
   isKidsModeActive,
   canReadBookFull,
+  isPaperOnlyBook,
   getBookCoverUrl,
   getBookBackCoverUrl,
   getAuthorAvatarUrl,
@@ -293,6 +294,7 @@ function openQuickPeekSheet(book, ctx) {
   if (!book) return;
   const cover = getBookCoverUrl(book);
   const fullAccess = canReadBookFull(book);
+  const paperOnly = isPaperOnlyBook(book);
   const isFav = Store.favorites.includes(book.id);
   const isLater = Store.readLater.includes(book.id);
 
@@ -312,7 +314,9 @@ function openQuickPeekSheet(book, ctx) {
           <div class="quick-peek-tags">
             <span class="stat-pill">${ctx.escapeHtml(book.category || "إصدار")}</span>
             ${
-              book.isFree
+              paperOnly
+                ? `<span class="stat-pill neutral">نسخة ورقية</span>`
+                : book.isFree
                 ? `<span class="stat-pill neutral">مجاني</span>`
                 : fullAccess
                 ? `<span class="stat-pill neutral">متاح لاشتراكك</span>`
@@ -346,8 +350,8 @@ function openQuickPeekSheet(book, ctx) {
 
       <div class="quick-peek-actions">
         <button type="button" class="btn btn-primary btn-block" id="qp-read-now">
-          <i data-lucide="book-open"></i>
-          <span>${fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
+          <i data-lucide="${paperOnly ? "shopping-bag" : "book-open"}"></i>
+          <span>${paperOnly ? "شراء نسخة ورقية من الموقع" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
         </button>
         <div style="display:flex;gap:10px;">
           <button type="button" class="btn btn-ghost" style="flex:1;" id="qp-full-page">
@@ -380,6 +384,10 @@ function openQuickPeekSheet(book, ctx) {
 
   slot.querySelector("#qp-read-now")?.addEventListener("click", () => {
     ctx.closeSheet();
+    if (paperOnly) {
+      window.open(`${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`, "_blank");
+      return;
+    }
     ctx.openReader({
       source: "cloud",
       book,
@@ -558,7 +566,9 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
   const full = canReadBookFull(book);
 
-  const badgeHtml = book.isFree
+  const badgeHtml = isPaperOnlyBook(book)
+    ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
+    : book.isFree
     ? `<span class="book-badge-top book-badge-free">مجاني</span>`
     : full
     ? `<span class="book-badge-top book-badge-vip">متاح لك</span>`
@@ -1389,6 +1399,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   const cover = getBookCoverUrl(book);
   const backCover = getBookBackCoverUrl(book);
   const fullAccess = canReadBookFull(book);
+  const paperOnly = isPaperOnlyBook(book);
   const isFav = Store.favorites.includes(book.id);
   const isLater = Store.readLater.includes(book.id);
   const authorRouteId = resolveAuthorRouteId(book.authorId, book.authorName);
@@ -1398,6 +1409,10 @@ export async function renderBookDetail(container, ctx, bookId) {
   const similarBooks = getSimilarBooks(book, visibleBooks, 6);
 
   const openBookInReader = () => {
+    if (paperOnly) {
+      window.open(`${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`, "_blank");
+      return;
+    }
     ctx.openReader({
       source: "cloud",
       book,
@@ -1420,8 +1435,8 @@ export async function renderBookDetail(container, ctx, bookId) {
       { id: "back", icon: "arrow-right", label: "رجوع", onClick: () => ctx.goBack("discover") },
       {
         id: "read",
-        icon: "book-open",
-        label: progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
+        icon: paperOnly ? "shopping-bag" : "book-open",
+        label: paperOnly ? "شراء نسخة ورقية" : progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
         showLabel: true,
         tone: "primary",
         onClick: openBookInReader
@@ -1489,6 +1504,7 @@ export async function renderBookDetail(container, ctx, bookId) {
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <span class="stat-pill">${ctx.escapeHtml(book.category || "إصدار")}</span>
+          ${paperOnly ? `<span class="stat-pill neutral">نسخة ورقية</span>` : ""}
           ${book.branchName ? `<span class="stat-pill neutral">${ctx.escapeHtml(book.branchName)}</span>` : ""}
           ${(book.tags || []).slice(0, 4).map((t) => `<span class="stat-pill neutral"># ${ctx.escapeHtml(t)}</span>`).join("")}
         </div>
@@ -1513,10 +1529,12 @@ export async function renderBookDetail(container, ctx, bookId) {
 
         <div style="display:flex;flex-direction:column;gap:10px;">
           <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
-            <i data-lucide="book-open"></i>
+            <i data-lucide="${paperOnly ? "shopping-bag" : "book-open"}"></i>
             <span>
               ${
-                progPct > 0 && progPct < 100
+                paperOnly
+                  ? "شراء نسخة ورقية من الموقع"
+                  : progPct > 0 && progPct < 100
                   ? `أكمل القراءة (${progPct}%)`
                   : fullAccess
                   ? "ابدأ القراءة الآن"
@@ -1526,12 +1544,13 @@ export async function renderBookDetail(container, ctx, bookId) {
           </button>
 
           <div class="detail-secondary-actions">
+            ${paperOnly ? "" : `
             <button type="button" class="btn ${offlineCopy ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-detail-offline">
               <i data-lucide="${offlineCopy ? "check-circle-2" : "download"}"></i>
               <span id="offline-btn-label">
                 ${offlineCopy ? `محفوظ بدون إنترنت (${formatBytes(offlineCopy.sizeBytes)})` : "حفظ للقراءة بدون إنترنت"}
               </span>
-            </button>
+            </button>`}
             <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-detail-fav" aria-label="المفضلة">
               <i data-lucide="heart"></i>
             </button>
@@ -1558,11 +1577,11 @@ export async function renderBookDetail(container, ctx, bookId) {
           </div>
           <div class="meta-tile">
             <small>حالة الوصول</small>
-            <strong>${book.isFree ? "مجاني" : fullAccess ? "متاح بالكامل" : `معاينة ${book.previewPercent}%`}</strong>
+            <strong>${paperOnly ? "نسخة ورقية" : book.isFree ? "مجاني" : fullAccess ? "متاح بالكامل" : `معاينة ${book.previewPercent}%`}</strong>
           </div>
           <div class="meta-tile">
             <small>الصيغة</small>
-            <strong>${ctx.escapeHtml((book.format || "PDF").toUpperCase())}</strong>
+            <strong>${paperOnly ? "ورقي" : ctx.escapeHtml((book.format || "PDF").toUpperCase())}</strong>
           </div>
         </div>
       </section>

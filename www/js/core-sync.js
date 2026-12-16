@@ -223,8 +223,16 @@ export function isSubscriptionActive(sub = Store.subscription) {
   return Number.isFinite(expMs) ? expMs > Date.now() : true;
 }
 
-export function canReadBookFull(book) {
+export function isPaperOnlyBook(book) {
   if (!book) return false;
+  const availability = String(book.availability || "").trim();
+  if (availability === "paper_only") return true;
+  if (availability === "both" || availability === "ebook_only") return false;
+  return !String(book.ebookKey || "").trim() && !String(book.ebookUrl || "").trim();
+}
+
+export function canReadBookFull(book) {
+  if (!book || isPaperOnlyBook(book)) return false;
   if (book.isFree === true) return true;
   if (Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
     return true;
@@ -384,6 +392,7 @@ export function normalizeBookRecord(id, data) {
     backCoverKey: d.backCoverKey || "",
     ebookKey,
     ebookUrl: d.ebookUrl || "",
+    availability: String(d.availability || "").trim(),
     format: String(
       d.format ||
         (ebookKey.toLowerCase().endsWith(".epub")

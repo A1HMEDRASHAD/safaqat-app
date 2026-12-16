@@ -1101,6 +1101,11 @@ svg.lucide {
   color: #FFFFFF;
 }
 
+.book-badge-paper {
+  background: rgba(120, 72, 20, 0.92);
+  color: #FFFFFF;
+}
+
 .book-badge-local {
   background: rgba(31, 25, 24, 0.82);
   color: #FFFFFF;
