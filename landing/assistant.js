@@ -128,11 +128,20 @@
     const nav = /وديني|ودني|خذني|افتح|روح|انتقل|دلني/.test(q);
     if (pendingAction && /^(نعم|ايوه|أيوه|تمام|اكد|أكد|موافق)/.test(q)) { const a = pendingAction; pendingAction = null; return a(); }
     if (pendingAction && /^(لا|الغ|إلغ)/.test(q)) { pendingAction = null; return "ألغيت الإجراء، لم يتغير شيء."; }
+    if (/^اوافق|^أوافق|موافق على التنفيذ/.test(q)) {
+      localStorage.setItem("sq_consent", new Date().toISOString());
+      (async () => { try { const f = await fb(); const u = f?.auth?.currentUser;
+        if (u) await f.addDoc(f.collection(f.db, "users", u.uid, "assistant_consents"), { granted: true, scope: "تنفيذ داخل الموقع بطلب المستخدم وموافقة كل إجراء", at: f.serverTimestamp() });
+        await f?.addDoc(f.collection(f.db, "assistant_audit"), { type: "consent", uid: u?.uid || "guest", at: f.serverTimestamp() }).catch(()=>{});
+      } catch {} })();
+      return "سُجّل إذنك ✓ من الآن أنفّذ بطلبك، وكل إجراء يحتاج موافقتك قبل تنفيذه.";
+    }
     if (/طلباتي|فواتيري|فاتورتي|طلبات|فواتير/.test(q)) return myData("orders");
     if (/اشتراكي|اشتراك vip|باقتي/.test(q)) return myData("sub");
     if (/اضف|ضيف|حط/.test(q) && /سلة|السلة/.test(q)) {
       const b = books.find(x => q.includes(norm(x.title))) || ranked0(books, q);
       if (!b) return "قل اسم الكتاب بالضبط وأضيفه لسلتك.";
+      if (!localStorage.getItem("sq_consent")) return "قبل أول تنفيذ قل «أوافق» على إذن التنفيذ المسجل، ثم أعيد طلبك.";
       pendingAction = () => addToCart(b);
       return `أضيف «${b.title}» (${b.paperPrice || 0} ج.م ورقي) إلى سلتك؟ قل «نعم» للتأكيد أو «لا» للإلغاء.`;
     }
@@ -215,6 +224,7 @@
     const item = { type: "book", id: book.id, title: book.title, qty: 1, unitPrice: book.paperPrice || 0, image: book.cover || "" };
     if (user && f) await f.setDoc(f.doc(f.db, "users", user.uid, "cart", "book_" + book.id), item);
     else { const cart = JSON.parse(localStorage.getItem("safaqat_guest_cart_v2") || "[]"); cart.push({ cartKey: "book_" + book.id, ...item }); localStorage.setItem("safaqat_guest_cart_v2", JSON.stringify(cart)); }
+    try { if (user && f) await f.addDoc(f.collection(f.db, "users", user.uid, "assistant_actions"), { action: "add_to_cart", bookId: book.id, title: book.title, consent: true, at: f.serverTimestamp() }); } catch {}
     return `أضفت «${book.title}» إلى سلتك ✓ أكمل من حسابك، والدفع لا يتم إلا بتأكيدك هناك.\n` + STORE + "/?p=account";
   }
   async function askModel(q) { // نموذج حقيقي إن فعّله الجسر بمفتاح خادمي
@@ -226,12 +236,25 @@
     } catch { return null; }
   }
 
+
+  /* ---------- الشخصية: مي افتراضياً، راوي بديل، تخصيص كامل ---------- */
+  const AVATARS = {
+    mai: `<svg viewBox="0 0 100 100" width="44" height="44"><circle cx="50" cy="50" r="48" fill="#f7e8e4"/><path d="M22 78 Q18 30 50 24 Q82 30 78 78 L68 78 Q72 44 50 40 Q28 44 32 78Z" fill="#4a2c2a"/><circle cx="50" cy="56" r="19" fill="#f2c9a4"/><circle cx="42" cy="55" r="7" fill="none" stroke="#7a0a1e" stroke-width="2.4"/><circle cx="58" cy="55" r="7" fill="none" stroke="#7a0a1e" stroke-width="2.4"/><path d="M49 55h2M35 53l-6-2M65 53l6-2" stroke="#7a0a1e" stroke-width="2.4"/><circle cx="42" cy="55" r="1.8" fill="#222"/><circle cx="58" cy="55" r="1.8" fill="#222"/><path d="M45 66 Q50 69 55 66" stroke="#b3543f" fill="none" stroke-width="2"/><path d="M28 92 Q50 82 72 92 L72 100 L28 100Z" fill="#c8102e"/><path d="M38 88 Q50 84 62 88 L62 97 Q50 93 38 97Z" fill="#fff"/></svg>`,
+    rawi: `<svg viewBox="0 0 100 100" width="44" height="44"><circle cx="50" cy="50" r="48" fill="#e8eef7"/><path d="M30 44 Q32 24 52 24 Q72 26 70 44 Q60 34 50 35 Q38 34 30 44Z" fill="#222"/><circle cx="50" cy="56" r="19" fill="#e8b98d"/><circle cx="42" cy="55" r="7" fill="none" stroke="#123" stroke-width="2.4"/><circle cx="58" cy="55" r="7" fill="none" stroke="#123" stroke-width="2.4"/><path d="M49 55h2" stroke="#123" stroke-width="2.4"/><circle cx="42" cy="55" r="1.8" fill="#222"/><circle cx="58" cy="55" r="1.8" fill="#222"/><path d="M45 66 Q50 69 55 66" stroke="#8a4b2f" fill="none" stroke-width="2"/><path d="M28 92 Q50 82 72 92 L72 100 L28 100Z" fill="#17365d"/><path d="M38 88 Q50 84 62 88 L62 97 Q50 93 38 97Z" fill="#fff"/></svg>`
+  };
+  let persona = { name: "مي", avatar: "mai" };
+  try { persona = { ...persona, ...JSON.parse(localStorage.getItem("sq_persona") || "{}") }; } catch {}
+  function applyPersona() {
+    bubble.innerHTML = AVATARS[persona.avatar] + `<small>${esc(persona.name)}</small>`;
+    const t = page.querySelector(".sq-head b"); if (t) t.textContent = persona.name + " — مساعدتك الشخصية في صفقات كتابية";
+    const av = page.querySelector(".sq-avatar"); if (av) av.innerHTML = AVATARS[persona.avatar];
+  }
   const bubble = document.createElement("button");
-  bubble.className = "sq-bubble"; bubble.innerHTML = "✦<small>المساعد</small>";
+  bubble.className = "sq-bubble"; bubble.innerHTML = "";
   bubble.setAttribute("aria-label", "مساعد صفقات كتابية");
   const page = document.createElement("div");
   page.className = "sq-page"; page.dir = "rtl";
-  page.innerHTML = `<div class="sq-head"><div><b>مساعد صفقات كتابية</b><span>يعرف المكتبة والكتّاب والاشتراك، ويوجّهك فعلياً</span></div><button class="sq-x" aria-label="إغلاق">✕</button></div>
+  page.innerHTML = `<div class="sq-head"><span class="sq-avatar"></span><div><b>مي — مساعدتك الشخصية في صفقات كتابية</b><span>يعرف المكتبة والكتّاب والاشتراك، ويوجّهك فعلياً</span></div><button class="sq-chip" id="sq-settings">⚙ تخصيص</button><button class="sq-x" aria-label="إغلاق">✕</button></div>
     <div class="sq-msgs"></div>
     <div class="sq-chips">${["وديني للمكتبة","رشح لي رواية فانتازيا","كيف أشترك VIP؟","وش الفئات عندكم؟","كتب مجانية"].map(c => `<button class="sq-chip">${c}</button>`).join("")}</div>
     <form class="sq-form"><input placeholder="اسأل أو قل: وديني لكتاب…" autocomplete="off"><button>إرسال</button></form>`;
@@ -243,7 +266,19 @@
     msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
   }
   let greeted = false;
-  bubble.onclick = () => { page.classList.add("open"); if (!greeted) { greeted = true; add("أهلاً بك في دار صفقات كتابية ✦ اسألني عن أي كتاب أو كاتب أو فئة، أو قل «وديني» لأي صفحة وأنقلك إليها."); } input.focus(); };
+  applyPersona();
+  page.querySelector("#sq-settings").onclick = () => {
+    const choice = prompt("اختر مساعدك: اكتب «مي» أو «راوي» أو اسماً مخصصاً", persona.name);
+    if (!choice) return;
+    persona.name = choice.trim().slice(0,24);
+    persona.avatar = /راوي/.test(persona.name) ? "rawi" : "mai";
+    localStorage.setItem("sq_persona", JSON.stringify(persona)); applyPersona();
+    add(`تمام، صرت ${persona.name} مساعدتك الشخصية هنا.`);
+  };
+  bubble.onclick = () => { page.classList.add("open"); if (!greeted) { greeted = true;
+    add(`أهلاً، أنا ${persona.name} مساعدتك الشخصية في دار صفقات كتابية ✦ أعرف المكتبة والكتّاب والاشتراك، وأوجّهك وأنفّذ داخل الموقع بطلبك.`);
+    if (!localStorage.getItem("sq_consent")) add("قبل أول تنفيذ أحتاج إذنك الصريح: سأنفّذ فقط ما تطلبه، وكل إجراء بموافقتك، وبياناتك لك وحدك ولا أصل لأي بيانات حساسة. قل «أوافق» للمتابعة، وسيُسجَّل إذنك في سجلاتنا وسجل حسابك إن كنت مسجلاً.");
+  } input.focus(); };
   page.querySelector(".sq-x").onclick = () => page.classList.remove("open");
   let sentCount=0, nudged=false;
   async function send(q) { sentCount++;
