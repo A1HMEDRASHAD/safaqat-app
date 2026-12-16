@@ -19,7 +19,8 @@ import {
   increment,
   serverTimestamp,
   runTransaction,
-  updateProfile
+  updateProfile,
+  onSnapshot
 } from "./firebase-config.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
@@ -795,6 +796,8 @@ export async function syncUserSession(firebaseUser) {
     }
   }
 
+  window.__saadUserDocUnsub?.();
+  window.__saadUserDocUnsub = onSnapshot(doc(db,"users",uid),(s)=>{ if(s.exists()&&Store.user?.uid===uid){Store.userDoc={...Store.userDoc,...s.data()}; if(Store.user)Store.user.photoURL=Store.userDoc.avatarUrl||Store.userDoc.photoURL||Store.user.photoURL; emitStore("profile_photo");} },()=>{});
   Store.roles = {
     ...roles,
     isAuthor: false,
