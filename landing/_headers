@@ -2,13 +2,13 @@
   Cache-Control: no-cache, must-revalidate
 /index.html
   Cache-Control: no-cache, must-revalidate
-/sw.js
+/app.js
   Cache-Control: no-cache, must-revalidate
-/*.html
+/assistant.js
   Cache-Control: no-cache, must-revalidate
-/*.css
+/config.js
   Cache-Control: no-cache, must-revalidate
-/*.js
+/styles.css
   Cache-Control: no-cache, must-revalidate
-/manifest.json
-  Cache-Control: no-cache, must-revalidate
+/assets/*
+  Cache-Control: public, max-age=86400

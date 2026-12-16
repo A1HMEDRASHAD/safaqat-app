@@ -913,6 +913,52 @@ function renderLivePackages() {
 /* ============================================================================
  * 8. جلب البيانات الحقيقية من الكتالوج العام (قراءة عامة فقط بدون أي تعديل)
  * ========================================================================== */
+
+/* الباقات الحقيقية: قراءة عامة من Firestore REST (نفس مجموعة packages التي
+ * يقرأها المتجر) + settings/public للعملة وإتاحة البيع. بلا مفتاح: قواعد
+ * القراءة العامة تسمح، وأي فشل يبقي القسم مخفياً بدل بيانات مخترعة. */
+function fsValue(v) {
+  if (!v || typeof v !== "object") return null;
+  if ("stringValue" in v) return v.stringValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("nullValue" in v) return null;
+  return null;
+}
+async function loadLivePackages() {
+  const base = "https://firestore.googleapis.com/v1/projects/safaqat-kitabiya/databases/(default)/documents";
+  try {
+    const [pkgRes, setRes] = await Promise.all([
+      fetch(`${base}/packages?pageSize=20`),
+      fetch(`${base}/settings/public`)
+    ]);
+    if (setRes.ok) {
+      const sf = (await setRes.json())?.fields || {};
+      const cur = fsValue(sf.currency);
+      if (cur) State.settings.currency = cur === "EGP" ? "ج.م" : cur;
+      if (fsValue(sf.siteSubscriptionSalesEnabled) === false) State.settings.siteSubscriptionSalesEnabled = false;
+    }
+    if (!pkgRes.ok) return;
+    const docs = (await pkgRes.json())?.documents || [];
+    State.packages = docs.map((d) => {
+      const f = d.fields || {};
+      return {
+        id: String(d.name || "").split("/").pop(),
+        name: fsValue(f.name) || "",
+        price: Number(fsValue(f.price) || 0),
+        durationDays: Number(fsValue(f.durationDays) || 30),
+        maxDevices: Number(fsValue(f.maxDevices) || 5),
+        isPopular: fsValue(f.isPopular) === true,
+        promoTagline: fsValue(f.promoTagline) || "",
+        active: fsValue(f.active)
+      };
+    }).filter((pkg) => pkg.active !== false && pkg.name && pkg.price > 0)
+      .sort((a, b) => a.durationDays - b.durationDays);
+  } catch (_) { /* يبقى القسم مخفياً عند تعذر الجلب */ }
+  renderLivePackages();
+}
+
 let zgEngine = null;
 
 async function loadLiveStoreData() {
@@ -926,7 +972,6 @@ async function loadLiveStoreData() {
     const cats=[...new Set(State.books.map(b=>b.category).filter(Boolean))];
     State.categories=cats.map((name,i)=>({id:"cat"+i,name}));
     State.authorsCount=Number(d.authorsCount||0)||new Set(State.books.map(b=>b.authorName).filter(Boolean)).size;
-    State.packages=[];
     const statBooks=document.getElementById("stat-books-count"); const statAuthors=document.getElementById("stat-authors-count");
     if(statBooks)statBooks.textContent=State.books.length?String(State.books.length):"—";
     if(statAuthors)statAuthors.textContent=State.authorsCount?String(State.authorsCount):"—";
@@ -1001,6 +1046,7 @@ async function initLanding() {
   zgEngine = new ZeroGravityEngine();
   initInteractiveAppCube();
   loadLiveStoreData();
+  loadLivePackages();
 }
 
 initLanding();
