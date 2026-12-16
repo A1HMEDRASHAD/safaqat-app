@@ -129,7 +129,7 @@ function openModal({ title, icon = "sparkles", bodyHtml = "" }) {
   if (!backdrop || !titleEl || !bodyEl) return;
 
   titleEl.textContent = title;
-  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${escapeHtml(icon)}"></i>`; bodyEl.innerHTML = bodyHtml;  backdrop.classList.remove("hidden"); document.body.classList.add("modal-open"); refreshIcons(backdrop); }  function closeModal() { const backdrop = document.getElementById("landing-modal-backdrop"); if (!backdrop) return; backdrop.classList.add("hidden"); document.body.classList.remove("modal-open"); const bodyEl = document.getElementById("landing-modal-body"); if (bodyEl) bodyEl.innerHTML = ""; }  function openDownloadOptionsModal(reasonText = "") { const links = getResolvedAppLinks(); const appName = State.labels.appName || "ص"; const hasAny = Boolean(links.directApkUrl || links.googlePlayUrl || links.appGalleryUrl);  openModal({ title: `تحميل تطبيق «${appName}»`,
+  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${escapeHtml(icon)}"></i>`; bodyEl.innerHTML = bodyHtml;  backdrop.classList.remove("hidden"); document.body.classList.add("modal-open"); refreshIcons(backdrop); }  function closeModal() { const backdrop = document.getElementById("landing-modal-backdrop"); if (!backdrop) return; backdrop.classList.add("hidden"); document.body.classList.remove("modal-open"); const bodyEl = document.getElementById("landing-modal-body"); if (bodyEl) bodyEl.innerHTML = ""; }  function openDownloadOptionsModal(reasonText = "") { const links = getResolvedAppLinks(); const appName = State.labels.appName || "صاد"; const hasAny = Boolean(links.directApkUrl || links.googlePlayUrl || links.appGalleryUrl);  openModal({ title: `تحميل تطبيق «${appName}»`,
     icon: "download",
     bodyHtml: `
       ${reasonText ? `<p style="color:var(--text-secondary);font-size:0.92rem;">${escapeHtml(reasonText)}</p>` : ""}
@@ -182,7 +182,7 @@ function handleDownloadApk() {
 function handleOpenApp(deepPath = "home") {
   const links = getResolvedAppLinks();
   const cleanPath = String(deepPath || "home").replace(/^\/+/, "");
-  const customSchemeUrl = `${links.deepLinkScheme}/${cleanPath}`; const isAndroid = /android/i.test(navigator.userAgent);  const startedAt = Date.now(); let appOpened = false;  const markOpened = () => { appOpened = true; }; window.addEventListener("blur", markOpened, { once: true }); document.addEventListener("visibilitychange", () => { if (document.hidden) appOpened = true; }, { once: true });  window.location.href = isAndroid ? `intent://${cleanPath}#Intent;scheme=saad;package=${LANDING_CONFIG.androidPackageName};S.browser_fallback_url=${encodeURIComponent(location.href)};end` : customSchemeUrl;  setTimeout(() => { window.removeEventListener("blur", markOpened); if (!appOpened && Date.now() - startedAt < 2300) { const appName = State.labels.appName || "ص"; openModal({ title: `فتح تطبيق «${appName}»`,
+  const customSchemeUrl = `${links.deepLinkScheme}/${cleanPath}`; const isAndroid = /android/i.test(navigator.userAgent);  const startedAt = Date.now(); let appOpened = false;  const markOpened = () => { appOpened = true; }; window.addEventListener("blur", markOpened, { once: true }); document.addEventListener("visibilitychange", () => { if (document.hidden) appOpened = true; }, { once: true });  window.location.href = isAndroid ? `intent://${cleanPath}#Intent;scheme=saad;package=${LANDING_CONFIG.androidPackageName};S.browser_fallback_url=${encodeURIComponent(location.href)};end` : customSchemeUrl;  setTimeout(() => { window.removeEventListener("blur", markOpened); if (!appOpened && Date.now() - startedAt < 2300) { const appName = State.labels.appName || "صاد"; openModal({ title: `فتح تطبيق «${appName}»`,
         icon: "smartphone",
         bodyHtml: `
           <p style="color:var(--text-secondary);font-size:0.92rem;line-height:1.75;">
@@ -218,7 +218,7 @@ function handleOpenApp(deepPath = "home") {
 
 function openBookQuickModal(book) {
   const currency = State.settings.currency || "ر.س";
-  const appName = State.labels.appName || "ص";
+  const appName = State.labels.appName || "صاد";
   const storeBookUrl = `${getStoreBaseUrl()}/?p=book&id=${encodeURIComponent(book.id)}`;
   const canBuyPaper =
     (book.availability === "both" || book.availability === "paper_only" || !book.availability) &&
@@ -566,10 +566,10 @@ function applyBrandingAndCopy() {
   root.style.setProperty("--brand-border", hexToRgba(primary, 0.22));
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", primary);
 
-  const appName = l.appName || "ص";
+  const appName = l.appName || "صاد";
   const siteName = l.siteName || "دار صفقات كتابية للنشر والتوزيع";
 
-  document.title = `تطبيق ${appName === "ص" ? "صاد" : appName} | ${siteName}`;
+  document.title = `تطبيق ${appName} | ${siteName}`;
   document.getElementById("brand-app-title").textContent = `تطبيق ${appName}`; document.getElementById("brand-site-subtitle").textContent = siteName; document.getElementById("mobile-emblem-name").textContent = `تطبيق ${appName}`;
   document.getElementById("footer-site-name").textContent = siteName;
   document.getElementById("footer-copy").textContent = `© ${new Date().getFullYear()} جميع الحقوق محفوظة لـ ${siteName}`;
@@ -801,7 +801,7 @@ function renderLiveCatalog() {
   }
 
   const currency = State.settings.currency || "ر.س";
-  const appName = State.labels.appName || "ص";
+  const appName = State.labels.appName || "صاد";
 
   stage.innerHTML = `
     <div class="books-live-grid">

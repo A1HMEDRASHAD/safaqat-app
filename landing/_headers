@@ -5,7 +5,7 @@
 /app.js
   Cache-Control: no-cache, must-revalidate
 /assistant.js
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: public, max-age=31536000, immutable
 /config.js
   Cache-Control: no-cache, must-revalidate
 /styles.css
