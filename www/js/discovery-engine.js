@@ -35,7 +35,9 @@ import {
   fetchBookReviewsAndComments,
   addBookComment,
   submitSupportTicket,
-  refreshBookFromCloud
+  refreshBookFromCloud,
+  refreshEntitlementState,
+  buildOfflineEntitlement
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 
@@ -1405,7 +1407,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   const authorRouteId = resolveAuthorRouteId(book.authorId, book.authorName);
   const prog = Store.readingProgress[book.id];
   const progPct = Math.min(100, Math.round(Number(prog?.percent || 0)));
-  const offlineCopy = await LocalVault.getOfflineCloudBook(book.id).catch(() => null);
+  const offlineCopy = await LocalVault.getOfflineCloudBookMeta(book.id).catch(() => null);
   const similarBooks = getSimilarBooks(book, visibleBooks, 6);
 
   const openBookInReader = () => {
@@ -1723,7 +1725,12 @@ export async function renderBookDetail(container, ctx, bookId) {
 
     offlineBtn.disabled = true;
     try {
+      // إعادة فحص الاستحقاق حياً قبل التنزيل، لا اعتماداً على حالة قديمة
+      if (Store.user) await refreshEntitlementState().catch(() => {});
       const freshBook = (await refreshBookFromCloud(book.id)) || book;
+      if (!canReadBookFull(freshBook)) {
+        throw new Error("الحفظ للقراءة بدون إنترنت متاح للكتب المجانية والمشتركين.");
+      }
       const result = await BridgeClient.fetchProtectedBookBytes({
         bookId: freshBook.id,
         preview: false,
@@ -1734,6 +1741,10 @@ export async function renderBookDetail(container, ctx, bookId) {
         }
       });
 
+      // لا نحفظ معاينة على أنها نسخة كاملة أبداً
+      if (String(result.accessMode || "").toLowerCase() !== "full") {
+        throw new Error("لم يمنح الجسر النسخة الكاملة، لذلك لم تُحفظ أي نسخة أوفلاين.");
+      }
       const blob = new Blob([result.buffer], { type: result.contentType || "application/pdf" });
       currentOfflineRecord = await LocalVault.saveOfflineCloudBook({
         bookId: freshBook.id,
@@ -1741,7 +1752,8 @@ export async function renderBookDetail(container, ctx, bookId) {
         format: freshBook.format || "pdf",
         title: freshBook.title,
         authorName: freshBook.authorName,
-        coverUrl: cover
+        coverUrl: cover,
+        entitlement: buildOfflineEntitlement(freshBook)
       });
 
       offlineBtn.className = "btn btn-soft";

@@ -2,7 +2,6 @@ import {
   auth,
   db,
   APP_VERSION,
-  APP_VERSION_CODE,
   BridgeClient,
   extractBookStorageKey,
   doc,
@@ -23,7 +22,22 @@ import {
   updateProfile,
   onSnapshot
 } from "./firebase-config.js";
-import { getNativeBridge } from "./native-bridge.js";
+import {
+  generateDeviceKey,
+  isUsableDeviceKey,
+  encryptBlobForVault,
+  decryptBlobFromVault,
+  hasVaultCipher,
+  hasPlaintextBlob,
+  VAULT_KEY_ID
+} from "./vault-crypto.js";
+import {
+  mergeProgressMap,
+  shouldApplyRemoteField,
+  computeOfflineVerifyByMs,
+  decideOfflineAccess
+} from "./sync-merge.js";
+import { addRecentSearch, normalizeRecentSearches } from "./search-engine.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
 const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
@@ -86,7 +100,7 @@ export const Store = {
   branding: {},
   labels: {
     siteName: "دار صفقات كتابية للنشر والتوزيع",
-    appName: "SAAD"
+    appName: "منصة ص"
   },
   runtime: {
     maintenanceMode: false,
@@ -112,6 +126,8 @@ export const Store = {
   },
   subscription: null,
   isVip: false,
+  // حالة هذا الجهاز ضمن حد أجهزة الاشتراك (يفرضها الجسر؛ null = لم تُحسم بعد)
+  deviceAccess: { allowed: null, code: "", limit: null, deviceCount: null, devices: [] },
 
   // الملفات الشخصية (أسلوب نتفليكس) والمعزولة تماماً
   profiles: [{ ...DEFAULT_PROFILE }],
@@ -127,6 +143,7 @@ export const Store = {
   podcastSubscriptions: [],
   podcastProgress: {},
   podcastQueue: [],
+  recentSearches: [], // [{ query, atMs }] — متزامنة لحظياً لكل ملف شخصي
   podcastShowSettings: {}, // podcastId -> { skipIntroSec, speed }
   podcastLastSeen: {}, // podcastId -> latestSeenPubDateMs
   podcastInbox: [], // أحدث حلقات البرامج المشترك بها (في الذاكرة)
@@ -154,6 +171,134 @@ export function emitStore(reason = "update") {
     try {
       fn(Store, reason);
     } catch (_) {}
+  }
+}
+
+/* ============================================================================
+ * المزامنة اللحظية (Firestore onSnapshot) — تقدم/مفضلة/إعدادات/بحث أخير
+ * كل حقل/عنصر له طابع زمني والأحدث يفوز، وصدى كتابتنا نفسها يُتجاهل
+ * لأن طابعه لا يتجاوز طابعنا المحلي.
+ * ========================================================================== */
+
+const PROFILE_SYNC_FIELDS = [
+  "favorites",
+  "readLater",
+  "followedAuthors",
+  "shelves",
+  "podcastQueue",
+  "podcastShowSettings",
+  "podcastLastSeen",
+  "stats",
+  "recentSearches"
+];
+const localFieldStamps = {};
+let localPrefsStampMs = 0;
+let realtimeUnsubs = [];
+let realtimeKey = "";
+
+function stopRealtimeSync() {
+  for (const unsub of realtimeUnsubs) {
+    try { unsub(); } catch (_) {}
+  }
+  realtimeUnsubs = [];
+  realtimeKey = "";
+}
+
+function applyRemoteProfileDoc(data) {
+  if (!data || typeof data !== "object") return;
+  let changed = false;
+  for (const field of PROFILE_SYNC_FIELDS) {
+    if (!(field in data)) continue;
+    const remoteStamp = Number(data[`${field}UpdatedAtMs`] || 0);
+    if (!shouldApplyRemoteField(localFieldStamps[field], remoteStamp)) continue;
+    localFieldStamps[field] = remoteStamp;
+    Store[field] =
+      field === "recentSearches"
+        ? normalizeRecentSearches(data[field])
+        : Array.isArray(data[field]) || (data[field] && typeof data[field] === "object")
+          ? data[field]
+          : Store[field];
+    changed = true;
+  }
+  const entry = Store.profiles.find((pr) => pr.id === Store.activeProfileId);
+  if (entry) {
+    for (const k of ["name", "avatar", "isKids"]) {
+      if (k in data && entry[k] !== data[k]) { entry[k] = data[k]; changed = true; }
+    }
+  }
+  if (changed) emitStore("realtime_profile");
+}
+
+function applyRemoteProgressCollection(snap, storeField, idField, reason) {
+  if (!snap) return;
+  const remoteMap = {};
+  snap.docs.forEach((d) => {
+    const data = d.data();
+    if (!belongsToActiveProfile(d.id, data)) return;
+    const itemId = data[idField] || (d.id.includes("__") ? d.id.split("__").slice(1).join("__") : d.id);
+    const prev = remoteMap[itemId];
+    if (!prev || Number(data.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+      remoteMap[itemId] = { ...data, [idField]: itemId };
+    }
+  });
+  const { next, changed } = mergeProgressMap(Store[storeField], remoteMap);
+  if (changed) {
+    Store[storeField] = next;
+    emitStore(reason);
+  }
+}
+
+function startRealtimeSync() {
+  if (!Store.user) { stopRealtimeSync(); return; }
+  const uid = Store.user.uid;
+  const pid = Store.activeProfileId || "main";
+  const email = Store.user.email || "";
+  const key = `${uid}::${pid}`;
+  if (realtimeKey === key && realtimeUnsubs.length) return;
+  stopRealtimeSync();
+  realtimeKey = key;
+  const guard = (fn) => (snap) => { if (realtimeKey === key) fn(snap); };
+  const onErr = () => {};
+  try {
+    realtimeUnsubs.push(
+      onSnapshot(doc(db, "users", uid), guard((snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() || {};
+        Store.userDoc = { ...(Store.userDoc || {}), ...data };
+        const remoteStamp = Number(data.prefsUpdatedAtMs || 0);
+        if (data.prefs && typeof data.prefs === "object" &&
+            shouldApplyRemoteField(localPrefsStampMs, remoteStamp)) {
+          localPrefsStampMs = remoteStamp;
+          Store.prefs = { ...DEFAULT_PREFS, ...data.prefs };
+          try { localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(Store.prefs)); } catch (_) {}
+          emitStore("realtime_prefs");
+        }
+      }), onErr),
+      onSnapshot(doc(db, "users", uid, "profiles", pid), guard((snap) => {
+        if (snap.exists()) applyRemoteProfileDoc(snap.data());
+      }), onErr),
+      onSnapshot(collection(db, "users", uid, "reading_progress"), guard((snap) =>
+        applyRemoteProgressCollection(snap, "readingProgress", "bookId", "realtime_reading_progress")), onErr),
+      onSnapshot(collection(db, "users", uid, "podcast_progress"), guard((snap) =>
+        applyRemoteProgressCollection(snap, "podcastProgress", "episodeId", "realtime_podcast_progress")), onErr)
+    );
+    if (email) {
+      realtimeUnsubs.push(
+        onSnapshot(doc(db, "subscriptions", email), guard((snap) => {
+          const wasVip = Store.isVip;
+          Store.subscription = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+          Store.isVip =
+            isSubscriptionActive(Store.subscription) ||
+            Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+          if (wasVip !== Store.isVip) {
+            emitStore("entitlement_changed");
+            if (!Store.isVip) revalidateAllOfflineEntitlements().catch(() => {});
+          }
+        }), onErr)
+      );
+    }
+  } catch (_) {
+    stopRealtimeSync();
   }
 }
 
@@ -247,6 +392,142 @@ export function canReadBookFull(book) {
   return false;
 }
 
+/* ============================================================================
+ * استحقاق النسخ الأوفلاين: ختم عند التنزيل + إعادة فحص حي عند الاتصال
+ * + قفل بعد موعد إعادة الفحص دون اتصال. الإلغاء المؤكد يحذف النسخة،
+ * أما فشل الشبكة العابر فلا يحذف شيئاً.
+ * ========================================================================== */
+
+export function subscriptionExpiresAtMs(sub = Store.subscription) {
+  if (!sub?.expiresAt) return 0;
+  const expMs =
+    typeof sub.expiresAt === "number"
+      ? sub.expiresAt
+      : typeof sub.expiresAt?.toMillis === "function"
+        ? sub.expiresAt.toMillis()
+        : Date.parse(sub.expiresAt);
+  return Number.isFinite(expMs) ? expMs : 0;
+}
+
+export function currentEntitlementBasis(book) {
+  if (!book || isPaperOnlyBook(book)) return null;
+  if (book.isFree === true) return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };
+  const email = Store.user?.email?.toLowerCase().trim() || "";
+  if (email && book.authorEmail && String(book.authorEmail).toLowerCase().trim() === email) {
+    return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };
+  }
+  if (Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
+    return { basis: "staff", subscriptionExpiresAtMs: 0 };
+  }
+  if (isSubscriptionActive(Store.subscription)) {
+    return { basis: "subscription", subscriptionExpiresAtMs: subscriptionExpiresAtMs() };
+  }
+  return null;
+}
+
+export function buildOfflineEntitlement(book, nowMs = Date.now()) {
+  const ent = currentEntitlementBasis(book);
+  if (!ent) return null;
+  return {
+    ownerUid: Store.user?.uid || "",
+    basis: ent.basis,
+    accessMode: "full",
+    verifiedAtMs: nowMs,
+    subscriptionExpiresAtMs: ent.subscriptionExpiresAtMs,
+    verifyByMs: computeOfflineVerifyByMs({
+      basis: ent.basis,
+      verifiedAtMs: nowMs,
+      subscriptionExpiresAtMs: ent.subscriptionExpiresAtMs
+    })
+  };
+}
+
+/** تحديث الاشتراك والأدوار من السحابة. يرمي عند فشل الشبكة حتى لا يُلغى شيء خطأً. */
+export async function refreshEntitlementState() {
+  if (!Store.user) return false;
+  const email = Store.user.email || "";
+  const [subSnap, roles] = await Promise.all([
+    email ? getDoc(doc(db, "subscriptions", email)) : Promise.resolve(null),
+    resolveCloudRoles(email)
+  ]);
+  Store.roles = { ...Store.roles, ...roles };
+  matchAuthorRoleForCurrentUser();
+  Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
+  Store.isVip =
+    isSubscriptionActive(Store.subscription) ||
+    Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+  emitStore("entitlement_changed");
+  return true;
+}
+
+async function fetchFreshBookDefinitive(bookId) {
+  const snap = await getDoc(doc(db, "books", bookId)); // يرمي عند فشل الشبكة
+  if (!snap.exists()) return null;
+  return normalizeBookRecord(bookId, snap.data());
+}
+
+/**
+ * إعادة فحص نسخة أوفلاين واحدة.
+ * online: فحص حي كامل (اشتراك + كتاب)؛ إلغاء مؤكد => حذف النسخة.
+ * offline: قرار محلي بموعد إعادة الفحص ومالك الحساب فقط.
+ */
+export async function revalidateOfflineBookEntitlement(bookId, profileId = Store.activeProfileId) {
+  const meta = await LocalVault.getOfflineCloudBookMeta(bookId, profileId).catch(() => null);
+  if (!meta) return { status: "missing" };
+  const online = typeof navigator === "undefined" ? true : navigator.onLine;
+  if (!online) {
+    const decision = decideOfflineAccess(meta, { online: false, currentUid: Store.user?.uid || "" });
+    return { status: decision.action === "allow-offline" ? "allowed" : "locked", decision, record: meta };
+  }
+  try {
+    if (Store.user) await refreshEntitlementState();
+    const freshBook = await fetchFreshBookDefinitive(bookId);
+    const idx = Store.books.findIndex((b) => b.id === bookId);
+    if (freshBook) {
+      if (idx !== -1) Store.books[idx] = freshBook; else Store.books.unshift(freshBook);
+      persistCoreCache();
+    }
+    const entitlement = freshBook ? buildOfflineEntitlement(freshBook) : null;
+    const bookGone = !freshBook || freshBook.published === false || freshBook.hidden === true;
+    if (bookGone || !entitlement) {
+      await LocalVault.deleteOfflineCloudBook(bookId, profileId).catch(() => {});
+      emitStore("offline_entitlement_revoked");
+      return { status: "revoked", book: freshBook };
+    }
+    const record = await LocalVault.updateOfflineCloudBookMeta(bookId, { entitlement }, profileId);
+    return { status: "allowed", book: freshBook, record };
+  } catch (err) {
+    // فشل شبكة عابر: لا حذف، ونرجع لقرار الموعد المحلي.
+    const decision = decideOfflineAccess(meta, { online: false, currentUid: Store.user?.uid || "" });
+    return {
+      status: decision.action === "allow-offline" ? "allowed" : "locked",
+      decision,
+      record: meta,
+      transientError: err
+    };
+  }
+}
+
+let offlineSweepPromise = null;
+export async function revalidateAllOfflineEntitlements() {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { checked: 0, revoked: 0 };
+  if (offlineSweepPromise) return offlineSweepPromise;
+  offlineSweepPromise = (async () => {
+    const metas = await LocalVault.listAllOfflineCloudBookMetas().catch(() => []);
+    let revoked = 0;
+    for (const meta of metas) {
+      const res = await revalidateOfflineBookEntitlement(meta.bookId, meta.profileId).catch(() => null);
+      if (res?.status === "revoked") revoked += 1;
+    }
+    return { checked: metas.length, revoked };
+  })();
+  try {
+    return await offlineSweepPromise;
+  } finally {
+    offlineSweepPromise = null;
+  }
+}
+
 export function resolveMediaAssetUrl(rawUrl, fallbackKey = "") {
   const primary = String(rawUrl || "").trim();
   const key = String(fallbackKey || "").trim();
@@ -334,27 +615,9 @@ export function getUserAvatarUrl() {
   );
 }
 
-// منع الإكسسوارات نهائياً من SAAD (تطبيق قراءة فقط): أي سجل مصنّف إكسسوارات
-// بأي لغة/صيغة يُستبعد من الكتالوج والكاش والعرض، مهما كان مصدره.
-const ACCESSORY_RE = /accessor|إكسسوار|اكسسوار|إكسسوارات|اكسسوارات|اكسسورات/i;
-export function isAccessoryRecord(rec) {
-  if (!rec || typeof rec !== "object") return false;
-  const fields = [
-    rec.category, rec.categoryName, rec.branchName, rec.branch, rec.type,
-    rec.productType, rec.kind, rec.classification, rec.section, rec.department,
-    rec.coverKey, rec.ebookKey
-  ];
-  if (fields.some((v) => ACCESSORY_RE.test(String(v || "")))) return true;
-  const cats = rec.categories || rec.categoryIds || rec.tags;
-  return Array.isArray(cats) && cats.some((v) => ACCESSORY_RE.test(String(v?.name || v?.title || v || "")));
-}
-export const isAccessoryCategory = (cat) =>
-  ACCESSORY_RE.test(String(cat?.name || cat?.title || cat?.id || cat || ""));
-
 export function getVisibleBooks() {
   const kidsOnly = isKidsModeActive();
   return Store.books.filter((b) => {
-    if (isAccessoryRecord(b)) return false;
     if (b.published === false || b.hidden === true) return false;
     if (kidsOnly && b.isKids !== true && b.isKidsFriendly !== true) return false;
     return true;
@@ -476,11 +739,11 @@ export function hydrateFromCache() {
       const parsed = JSON.parse(raw);
       if (parsed.settings) Store.settings = parsed.settings;
       if (parsed.branding) Store.branding = parsed.branding;
-      if (parsed.labels) Store.labels = { ...Store.labels, ...parsed.labels, appName: "SAAD" };
+      if (parsed.labels) Store.labels = { ...Store.labels, ...parsed.labels };
       if (parsed.runtime) Store.runtime = { ...Store.runtime, ...parsed.runtime };
       if (Array.isArray(parsed.tagsIndex)) Store.tagsIndex = parsed.tagsIndex;
-      if (Array.isArray(parsed.categories)) Store.categories = parsed.categories.filter((c) => !isAccessoryCategory(c));
-      if (Array.isArray(parsed.books)) Store.books = parsed.books.filter((b) => !isAccessoryRecord(b));
+      if (Array.isArray(parsed.categories)) Store.categories = parsed.categories;
+      if (Array.isArray(parsed.books)) Store.books = parsed.books;
       if (Array.isArray(parsed.authors)) Store.authors = parsed.authors;
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
@@ -534,6 +797,7 @@ function saveGuestStateForActiveProfile() {
       podcastSubscriptions: Store.podcastSubscriptions,
       podcastProgress: Store.podcastProgress,
       podcastQueue: Store.podcastQueue,
+      recentSearches: Store.recentSearches,
       podcastShowSettings: Store.podcastShowSettings,
       podcastLastSeen: Store.podcastLastSeen,
       stats: Store.stats
@@ -567,6 +831,7 @@ function loadGuestStateIntoStore() {
   Store.podcastProgress =
     bucket.podcastProgress && typeof bucket.podcastProgress === "object" ? bucket.podcastProgress : {};
   Store.podcastQueue = Array.isArray(bucket.podcastQueue) ? bucket.podcastQueue : [];
+  Store.recentSearches = normalizeRecentSearches(bucket.recentSearches);
   Store.podcastShowSettings =
     bucket.podcastShowSettings && typeof bucket.podcastShowSettings === "object" ? bucket.podcastShowSettings : {};
   Store.podcastLastSeen =
@@ -610,7 +875,7 @@ export async function loadInitialCoreData() {
 
   if (pubSnap?.exists()) Store.settings = pubSnap.data();
   if (brandSnap?.exists()) Store.branding = brandSnap.data();
-  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data(), appName: "SAAD" };
+  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
   if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
 
   if (tagsSnap?.exists()) {
@@ -623,14 +888,12 @@ export async function loadInitialCoreData() {
   if (catsSnap) {
     Store.categories = catsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((c) => !isAccessoryCategory(c))
       .sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
   }
 
   if (booksSnap) {
     Store.books = booksSnap.docs
       .map((d) => normalizeBookRecord(d.id, d.data()))
-      .filter((b) => !isAccessoryRecord(b))
       .sort((a, b) => b.createdMs - a.createdMs);
   }
 
@@ -664,7 +927,7 @@ export async function loadInitialCoreData() {
             : Date.parse(data.createdAt || 0) || 0;
         return { id: d.id, ...data, createdMs };
       })
-      .sort((a, b) => compareReleases(b, a) || b.createdMs - a.createdMs);
+      .sort((a, b) => b.createdMs - a.createdMs);
     Store.latestRelease = allReleases[0] || null;
   }
 
@@ -684,10 +947,6 @@ export async function refreshBookFromCloud(bookId) {
     const snap = await getDoc(doc(db, "books", id));
     if (!snap.exists()) return Store.books.find((b) => b.id === id) || null;
     const fresh = normalizeBookRecord(id, snap.data());
-    if (isAccessoryRecord(fresh)) {
-      Store.books = Store.books.filter((b) => b.id !== id);
-      return null;
-    }
     const idx = Store.books.findIndex((b) => b.id === id);
     if (idx !== -1) Store.books[idx] = fresh;
     else Store.books.unshift(fresh);
@@ -709,65 +968,24 @@ export async function fetchOfficialPage(pageId) {
   return data;
 }
 
-// --- فحص التحديث: versionCode أولاً (الحاسم في أندرويد)، ثم versionName ---
-let nativeVersion = null; // { versionName, versionCode } من PackageInfo فعلياً
-export async function refreshNativeVersion() {
-  try {
-    const nb = getNativeBridge();
-    const fn = nb?.SaadNative?.getAppVersion || nb?.SaadNative?.getVersionInfo;
-    if (nb?.isNative && fn) {
-      const r = await fn.call(nb.SaadNative);
-      const code = Number(r?.versionCode);
-      if (r?.versionName || Number.isFinite(code)) {
-        nativeVersion = {
-          versionName: String(r.versionName || APP_VERSION).trim(),
-          versionCode: Number.isFinite(code) && code > 0 ? code : APP_VERSION_CODE
-        };
-      }
-    }
-  } catch (_) {}
-  return getCurrentVersion();
-}
-export function getCurrentVersion() {
-  return nativeVersion || { versionName: APP_VERSION, versionCode: APP_VERSION_CODE };
-}
-export function parseVersionName(v) {
-  // يقبل "v1.2.3" و"1.2.3-beta+45" و"1.2" — السابق كان يفشل مع بادئة v
-  const clean = String(v || "").trim().replace(/^v/i, "").split(/[+-]/)[0];
-  const parts = clean.split(".").map((n) => parseInt(n, 10));
-  return parts.every((n) => Number.isFinite(n)) && parts.length ? parts : [];
-}
-export function compareVersionNames(a, b) {
-  const pa = parseVersionName(a), pb = parseVersionName(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0) ? -1 : 1;
-  }
-  return 0;
-}
-export function releaseVersionCode(rel) {
-  const n = Number(rel?.versionCode ?? rel?.code ?? rel?.buildNumber ?? rel?.build);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-export function releaseVersionName(rel) {
-  return String(rel?.versionName || rel?.version || rel?.tag || "").trim();
-}
-function compareReleases(a, b) {
-  const byCode = releaseVersionCode(a) - releaseVersionCode(b);
-  return byCode !== 0 ? byCode : compareVersionNames(releaseVersionName(a), releaseVersionName(b));
-}
 export function checkUpdateAvailable() {
-  const cur = getCurrentVersion();
-  const base = { currentVersion: cur.versionName, currentVersionCode: cur.versionCode, latest: Store.latestRelease || null };
-  if (!Store.latestRelease) return { hasUpdate: false, ...base };
-  const latestCode = releaseVersionCode(Store.latestRelease);
-  const latestName = releaseVersionName(Store.latestRelease);
+  if (!Store.latestRelease) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
+  const latestVer = String(Store.latestRelease.version || Store.latestRelease.tag || "").trim();
+  if (!latestVer) return { hasUpdate: false, currentVersion: APP_VERSION, latest: Store.latestRelease };
+
+  const curParts = APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
+  const latParts = latestVer.split(".").map((n) => parseInt(n, 10) || 0);
   let hasUpdate = false;
-  if (latestCode > 0 && cur.versionCode > 0) {
-    hasUpdate = latestCode > cur.versionCode;
-  } else if (latestName) {
-    hasUpdate = compareVersionNames(latestName, cur.versionName) > 0;
+  for (let i = 0; i < Math.max(curParts.length, latParts.length); i++) {
+    const a = curParts[i] || 0;
+    const b = latParts[i] || 0;
+    if (b > a) {
+      hasUpdate = true;
+      break;
+    }
+    if (b < a) break;
   }
-  return { hasUpdate, ...base, latestVersion: latestName, latestVersionCode: latestCode };
+  return { hasUpdate, currentVersion: APP_VERSION, latest: Store.latestRelease };
 }
 
 /* ============================================================================
@@ -812,10 +1030,12 @@ async function resolveCloudRoles(email) {
 
 export async function syncUserSession(firebaseUser) {
   if (!firebaseUser) {
+    stopRealtimeSync();
     Store.user = null;
     Store.userDoc = null;
     Store.subscription = null;
     Store.isVip = false;
+    Store.deviceAccess = { allowed: null, code: "", limit: null, deviceCount: null, devices: [] };
     Store.roles = {
       isDeveloper: false,
       isAdmin: false,
@@ -857,14 +1077,18 @@ export async function syncUserSession(firebaseUser) {
     Store.userDoc = initialUserDoc;
   } else {
     Store.userDoc = userSnap.data() || {};
+    if (email && (Store.userDoc.email !== email || Store.userDoc.uid !== uid)) {
+      // ربط الحساب ببريده حتى يجد الكنترول أجهزة المشترك من بريده
+      setDoc(doc(db, "users", uid), { uid, email, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+      Store.userDoc = { ...Store.userDoc, uid, email };
+    }
     if (Store.userDoc.prefs && typeof Store.userDoc.prefs === "object") {
+      localPrefsStampMs = Number(Store.userDoc.prefsUpdatedAtMs || 0);
       Store.prefs = { ...DEFAULT_PREFS, ...Store.prefs, ...Store.userDoc.prefs };
       localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(Store.prefs));
     }
   }
 
-  window.__saadUserDocUnsub?.();
-  window.__saadUserDocUnsub = onSnapshot(doc(db,"users",uid),(s)=>{ if(s.exists()&&Store.user?.uid===uid){Store.userDoc={...Store.userDoc,...s.data()}; if(Store.user)Store.user.photoURL=Store.userDoc.avatarUrl||Store.userDoc.photoURL||Store.user.photoURL; emitStore("profile_photo");} },()=>{});
   Store.roles = {
     ...roles,
     isAuthor: false,
@@ -873,24 +1097,34 @@ export async function syncUserSession(firebaseUser) {
   matchAuthorRoleForCurrentUser();
 
   Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
-  Store.isVip =
-    isSubscriptionActive(Store.subscription) ||
-    Store.roles.isDeveloper ||
-    Store.roles.isAdmin ||
-    Store.roles.isStaff;
+  const privileged = Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+  Store.isVip = isSubscriptionActive(Store.subscription) || privileged;
 
-  const deviceId = getDeviceId();
-  setDoc(
-    doc(db, "users", uid, "devices", deviceId),
-    {
-      deviceId,
-      platform: navigator.platform || "web",
-      userAgent: (navigator.userAgent || "").slice(0, 180),
-      appVersion: APP_VERSION,
-      lastSeenAt: serverTimestamp()
-    },
-    { merge: true }
-  ).catch(() => {});
+  // تسجيل هذا الجهاز في سجل الجسر ضمن حد الاشتراك (مشترك ← باقة ← عام).
+  // فوق الحد: تُطفأ VIP على هذا الجهاز وحده وتبقى المعاينة والمجاني.
+  // فشل شبكة/جسر لا يحجب: الحسم النهائي عند /read في الجسر نفسه.
+  Store.deviceAccess = { allowed: null, code: "", limit: null, deviceCount: null, devices: [] };
+  if (Store.isVip) {
+    try {
+      const reg = await BridgeClient.registerDevice();
+      Store.deviceAccess = {
+        allowed: true, code: "",
+        limit: reg.maxDevices ?? null,
+        deviceCount: reg.deviceCount ?? null,
+        devices: Array.isArray(reg.devices) ? reg.devices : []
+      };
+    } catch (err) {
+      if (err?.code === "DEVICE_LIMIT_REACHED") {
+        Store.deviceAccess = {
+          allowed: false, code: err.code,
+          limit: err.maxDevices ?? null,
+          deviceCount: err.deviceCount ?? null,
+          devices: Array.isArray(err.devices) ? err.devices : []
+        };
+        if (!privileged) Store.isVip = false;
+      }
+    }
+  }
 
   if (profilesSnap && !profilesSnap.empty) {
     Store.profiles = profilesSnap.docs
@@ -913,7 +1147,10 @@ export async function syncUserSession(firebaseUser) {
   }
 
   await hydrateActiveProfileCloudData();
+  startRealtimeSync();
   emitStore("auth_synced");
+  // إعادة فحص استحقاق النسخ الأوفلاين عند كل دخول (تُحذف الملغاة)
+  revalidateAllOfflineEntitlements().catch(() => {});
 }
 
 function profileScopedKey(itemId) {
@@ -953,6 +1190,10 @@ export async function hydrateActiveProfileCloudData() {
   Store.followedAuthors = Array.isArray(pData.followedAuthors) ? pData.followedAuthors : [];
   Store.shelves = Array.isArray(pData.shelves) ? pData.shelves : [];
   Store.podcastQueue = Array.isArray(pData.podcastQueue) ? pData.podcastQueue : [];
+  Store.recentSearches = normalizeRecentSearches(pData.recentSearches);
+  for (const field of PROFILE_SYNC_FIELDS) {
+    localFieldStamps[field] = Number(pData[`${field}UpdatedAtMs`] || 0);
+  }
   Store.podcastShowSettings =
     pData.podcastShowSettings && typeof pData.podcastShowSettings === "object"
       ? pData.podcastShowSettings
@@ -1026,14 +1267,38 @@ async function persistActiveProfileMeta(patch) {
   }
   const uid = Store.user.uid;
   const pid = Store.activeProfileId || "main";
+  const stamped = { ...patch };
+  const nowMs = Date.now();
+  for (const field of Object.keys(patch)) {
+    if (PROFILE_SYNC_FIELDS.includes(field)) {
+      localFieldStamps[field] = nowMs;
+      stamped[`${field}UpdatedAtMs`] = nowMs;
+    }
+  }
   await setDoc(
     doc(db, "users", uid, "profiles", pid),
     {
-      ...patch,
+      ...stamped,
       updatedAt: serverTimestamp()
     },
     { merge: true }
   ).catch(() => {});
+}
+
+export async function recordRecentSearch(rawQuery) {
+  const next = addRecentSearch(Store.recentSearches, rawQuery);
+  if (JSON.stringify(next) === JSON.stringify(Store.recentSearches)) return Store.recentSearches;
+  Store.recentSearches = next;
+  emitStore("recent_searches_changed");
+  await persistActiveProfileMeta({ recentSearches: Store.recentSearches });
+  return Store.recentSearches;
+}
+
+export async function clearRecentSearches() {
+  if (!Store.recentSearches.length) return;
+  Store.recentSearches = [];
+  emitStore("recent_searches_changed");
+  await persistActiveProfileMeta({ recentSearches: [] });
 }
 
 /* ============================================================================
@@ -1042,6 +1307,7 @@ async function persistActiveProfileMeta(patch) {
 
 export async function updatePreferences(partial) {
   Store.prefs = { ...Store.prefs, ...partial };
+  localPrefsStampMs = Date.now();
   localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(Store.prefs));
   emitStore("prefs_updated");
 
@@ -1050,6 +1316,7 @@ export async function updatePreferences(partial) {
       doc(db, "users", Store.user.uid),
       {
         prefs: Store.prefs,
+        prefsUpdatedAtMs: localPrefsStampMs,
         updatedAt: serverTimestamp()
       },
       { merge: true }
@@ -1100,6 +1367,7 @@ export async function switchProfile(profileId) {
   Store.activeProfileId = profileId;
   localStorage.setItem(ACTIVE_PROFILE_KEY, profileId);
   await hydrateActiveProfileCloudData();
+  startRealtimeSync();
   emitStore("profile_switched");
   return true;
 }
@@ -1169,6 +1437,7 @@ export async function deleteFamilyProfile(profileId) {
   }
 
   await hydrateActiveProfileCloudData();
+  startRealtimeSync();
   emitStore("profiles_changed");
 }
 
@@ -1673,7 +1942,8 @@ export async function submitSupportTicket({ category = "general", subject, messa
  * ========================================================================== */
 
 const VAULT_DB_NAME = "saad_vault_v3";
-const VAULT_DB_VERSION = 2;
+// v3: مخزن مفتاح الجهاز غير القابل للتصدير لتشفير التنزيلات AES-GCM
+const VAULT_DB_VERSION = 3;
 
 function openVaultDb() {
   return new Promise((resolve, reject) => {
@@ -1707,6 +1977,9 @@ function openVaultDb() {
       if (!idb.objectStoreNames.contains("podcast_feed_cache")) {
         idb.createObjectStore("podcast_feed_cache", { keyPath: "feedUrl" });
       }
+      if (!idb.objectStoreNames.contains("device_keys")) {
+        idb.createObjectStore("device_keys", { keyPath: "id" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -1726,6 +1999,115 @@ function txComplete(tx) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
   });
+}
+
+/* --- تشفير التنزيلات: مفتاح جهاز واحد غير قابل للتصدير --- */
+let deviceKeyPromise = null;
+let vaultMigrationPromise = null;
+function getDeviceKey() {
+  if (!deviceKeyPromise) {
+    deviceKeyPromise = (async () => {
+      const idb = await openVaultDb();
+      try {
+        const readTx = idb.transaction("device_keys", "readonly");
+        const existing = await txRequest(readTx.objectStore("device_keys").get(VAULT_KEY_ID));
+        if (isUsableDeviceKey(existing?.key)) return existing.key;
+        const generated = await generateDeviceKey();
+        // get-or-create ذري داخل معاملة واحدة حتى لا تتسابق تبويبات/نسخ
+        const writeTx = idb.transaction("device_keys", "readwrite");
+        const store = writeTx.objectStore("device_keys");
+        const raced = await txRequest(store.get(VAULT_KEY_ID));
+        if (isUsableDeviceKey(raced?.key)) return raced.key;
+        await txRequest(store.put({ id: VAULT_KEY_ID, key: generated, createdAtMs: Date.now() }));
+        await txComplete(writeTx);
+        return generated;
+      } finally {
+        idb.close();
+      }
+    })().catch((err) => {
+      deviceKeyPromise = null;
+      throw err;
+    });
+  }
+  return deviceKeyPromise;
+}
+
+const vaultContext = {
+  cloudBook: (profileId, bookId) => `offline_cloud_books:${profileId}:${bookId}`,
+  episode: (profileId, episodeId) => `offline_episodes:${profileId}:${episodeId}`,
+  chunk: (profileId, episodeId, index) => `episode_chunks:${profileId}:${episodeId}:${index}`
+};
+
+async function encryptForVault(blob, context) {
+  const key = await getDeviceKey();
+  return encryptBlobForVault(key, blob, context);
+}
+
+async function decryptFromVault(cipher, context) {
+  const key = await getDeviceKey();
+  return decryptBlobFromVault(key, cipher, context);
+}
+
+/** سجل بلا أي بايتات محتوى (للقوائم والفحص دون فك تشفير). */
+function stripVaultPayload(record) {
+  if (!record) return null;
+  const { blob, cipher, ...meta } = record;
+  return { ...meta, encrypted: hasVaultCipher(record) };
+}
+
+async function vaultGetRaw(storeName, key) {
+  const idb = await openVaultDb();
+  const tx = idb.transaction(storeName, "readonly");
+  const item = await txRequest(tx.objectStore(storeName).get(key));
+  idb.close();
+  return item || null;
+}
+
+async function vaultPutRaw(storeName, record) {
+  const idb = await openVaultDb();
+  const tx = idb.transaction(storeName, "readwrite");
+  await txRequest(tx.objectStore(storeName).put(record));
+  await txComplete(tx);
+  idb.close();
+  return record;
+}
+
+async function vaultGetAllRaw(storeName) {
+  const idb = await openVaultDb();
+  const tx = idb.transaction(storeName, "readonly");
+  const items = await txRequest(tx.objectStore(storeName).getAll());
+  idb.close();
+  return items || [];
+}
+
+/**
+ * قراءة سجل تنزيل مع فك التشفير، وترحيل كسول لأي سجل قديم بنص صريح.
+ * فشل فك التشفير (مفتاح مفقود/بيانات تالفة) يحذف السجل غير القابل
+ * للاسترجاع ويرمي خطأً مصنّفاً ليتعامل المستدعي (فتح أونلاين/إعادة تنزيل).
+ */
+async function vaultReadDecrypted(storeName, key, contextFor, deleteFn) {
+  const raw = await vaultGetRaw(storeName, key);
+  if (!raw) return null;
+  const context = contextFor(raw);
+  if (hasVaultCipher(raw)) {
+    try {
+      const blob = await decryptFromVault(raw.cipher, context);
+      return { ...stripVaultPayload(raw), blob };
+    } catch (err) {
+      if (err?.code === "vault_decrypt_failed" || err?.code === "vault_cipher_invalid") {
+        await deleteFn(raw).catch(() => {});
+      }
+      throw err;
+    }
+  }
+  if (hasPlaintextBlob(raw)) {
+    const plainBlob = raw.blob;
+    const cipher = await encryptForVault(plainBlob, context);
+    const { blob: _dropped, ...rest } = raw;
+    await vaultPutRaw(storeName, { ...rest, cipher, sizeBytes: plainBlob.size, encrypted: true });
+    return { ...stripVaultPayload(raw), encrypted: true, blob: plainBlob };
+  }
+  return { ...stripVaultPayload(raw), blob: null };
 }
 
 export const LocalVault = {
@@ -1775,34 +2157,49 @@ export const LocalVault = {
     emitStore("local_books_changed");
   },
 
-  async saveOfflineCloudBook({ bookId, blob, format = "pdf", title = "", authorName = "", coverUrl = "" }) {
-    const idb = await openVaultDb();
+  async saveOfflineCloudBook({ bookId, blob, format = "pdf", title = "", authorName = "", coverUrl = "", entitlement = null }) {
     const profileId = Store.activeProfileId;
+    // فشل مغلق: إن تعذّر التشفير لا يُحفظ الكتاب بنص صريح أبداً.
+    const cipher = await encryptForVault(blob, vaultContext.cloudBook(profileId, bookId));
     const record = {
       key: `${profileId}__${bookId}`,
       bookId,
       profileId,
-      blob,
+      cipher,
+      encrypted: true,
       sizeBytes: blob?.size || 0,
       format,
       title,
       authorName,
       coverUrl,
+      entitlement: entitlement || null,
       savedAtMs: Date.now()
     };
-    const tx = idb.transaction("offline_cloud_books", "readwrite");
-    await txRequest(tx.objectStore("offline_cloud_books").put(record));
-    idb.close();
+    await vaultPutRaw("offline_cloud_books", record);
     emitStore("offline_books_changed");
-    return record;
+    return { ...stripVaultPayload(record), blob };
   },
 
   async getOfflineCloudBook(bookId, profileId = Store.activeProfileId) {
-    const idb = await openVaultDb();
-    const tx = idb.transaction("offline_cloud_books", "readonly");
-    const item = await txRequest(tx.objectStore("offline_cloud_books").get(`${profileId}__${bookId}`));
-    idb.close();
-    return item || null;
+    return vaultReadDecrypted(
+      "offline_cloud_books",
+      `${profileId}__${bookId}`,
+      (raw) => vaultContext.cloudBook(raw.profileId, raw.bookId),
+      () => this.deleteOfflineCloudBook(bookId, profileId)
+    );
+  },
+
+  async getOfflineCloudBookMeta(bookId, profileId = Store.activeProfileId) {
+    const raw = await vaultGetRaw("offline_cloud_books", `${profileId}__${bookId}`);
+    return stripVaultPayload(raw);
+  },
+
+  async updateOfflineCloudBookMeta(bookId, patch, profileId = Store.activeProfileId) {
+    const raw = await vaultGetRaw("offline_cloud_books", `${profileId}__${bookId}`);
+    if (!raw) return null;
+    const next = { ...raw, ...patch, key: raw.key, bookId: raw.bookId, profileId: raw.profileId };
+    await vaultPutRaw("offline_cloud_books", next);
+    return stripVaultPayload(next);
   },
 
   async listOfflineCloudBooks(profileId = Store.activeProfileId) {
@@ -1810,7 +2207,14 @@ export const LocalVault = {
     const tx = idb.transaction("offline_cloud_books", "readonly");
     const items = await txRequest(tx.objectStore("offline_cloud_books").index("by_profile").getAll(profileId));
     idb.close();
-    return (items || []).sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
+    return (items || [])
+      .map(stripVaultPayload)
+      .sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
+  },
+
+  async listAllOfflineCloudBookMetas() {
+    const items = await vaultGetAllRaw("offline_cloud_books");
+    return items.map(stripVaultPayload);
   },
 
   async deleteOfflineCloudBook(bookId, profileId = Store.activeProfileId) {
@@ -1830,7 +2234,7 @@ export const LocalVault = {
       throw new Error(`الحد الأقصى للتنزيل بدون إنترنت هو ${maxAllowed} حلقات. يمكنك حذف حلقة سابقة لتنزيل هذه الحلقة.`);
     }
 
-    const idb = await openVaultDb();
+    const cipher = await encryptForVault(blob, vaultContext.episode(profileId, episodeId));
     const record = {
       key: `${profileId}__${episodeId}`,
       episodeId,
@@ -1840,23 +2244,28 @@ export const LocalVault = {
       podcastTitle,
       artwork,
       durationSec: Number(durationSec || 0),
-      blob,
+      cipher,
+      encrypted: true,
       sizeBytes: blob?.size || 0,
       savedAtMs: Date.now()
     };
-    const tx = idb.transaction("offline_episodes", "readwrite");
-    await txRequest(tx.objectStore("offline_episodes").put(record));
-    idb.close();
+    await vaultPutRaw("offline_episodes", record);
     emitStore("offline_episodes_changed");
-    return record;
+    return { ...stripVaultPayload(record), blob };
   },
 
   async getOfflineEpisode(episodeId, profileId = Store.activeProfileId) {
-    const idb = await openVaultDb();
-    const tx = idb.transaction("offline_episodes", "readonly");
-    const item = await txRequest(tx.objectStore("offline_episodes").get(`${profileId}__${episodeId}`));
-    idb.close();
-    return item || null;
+    return vaultReadDecrypted(
+      "offline_episodes",
+      `${profileId}__${episodeId}`,
+      (raw) => vaultContext.episode(raw.profileId, raw.episodeId),
+      () => this.deleteOfflineEpisode(episodeId, profileId)
+    );
+  },
+
+  async getOfflineEpisodeMeta(episodeId, profileId = Store.activeProfileId) {
+    const raw = await vaultGetRaw("offline_episodes", `${profileId}__${episodeId}`);
+    return stripVaultPayload(raw);
   },
 
   async listOfflineEpisodes(profileId = Store.activeProfileId) {
@@ -1864,7 +2273,9 @@ export const LocalVault = {
     const tx = idb.transaction("offline_episodes", "readonly");
     const items = await txRequest(tx.objectStore("offline_episodes").index("by_profile").getAll(profileId));
     idb.close();
-    return (items || []).sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
+    return (items || [])
+      .map(stripVaultPayload)
+      .sort((a, b) => Number(b.savedAtMs || 0) - Number(a.savedAtMs || 0));
   },
 
   async deleteOfflineEpisode(episodeId, profileId = Store.activeProfileId) {
@@ -1914,6 +2325,7 @@ export const LocalVault = {
   async saveDownloadChunk({ episodeId, index, startByte, endByte, blob, profileId = Store.activeProfileId }) {
     const downloadKey = `${profileId}__${episodeId}`;
     const chunkKey = `${downloadKey}::${index}`;
+    const cipher = await encryptForVault(blob, vaultContext.chunk(profileId, episodeId, Number(index)));
     const record = {
       chunkKey,
       downloadKey,
@@ -1923,22 +2335,38 @@ export const LocalVault = {
       startByte: Number(startByte || 0),
       endByte: Number(endByte || 0),
       sizeBytes: blob?.size || 0,
-      blob
+      cipher,
+      encrypted: true
     };
-    const idb = await openVaultDb();
-    const tx = idb.transaction("episode_chunks", "readwrite");
-    await txRequest(tx.objectStore("episode_chunks").put(record));
-    idb.close();
-    return record;
+    await vaultPutRaw("episode_chunks", record);
+    return { ...stripVaultPayload(record), blob };
   },
 
-  async getDownloadChunks(episodeId, profileId = Store.activeProfileId) {
+  /** بيانات الأجزاء دون فك تشفير (لفحص الاستئناف والتحقق من الأحجام). */
+  async listDownloadChunkMetas(episodeId, profileId = Store.activeProfileId) {
     const downloadKey = `${profileId}__${episodeId}`;
     const idb = await openVaultDb();
     const tx = idb.transaction("episode_chunks", "readonly");
     const chunks = await txRequest(tx.objectStore("episode_chunks").index("by_download").getAll(downloadKey));
     idb.close();
-    return (chunks || []).sort((a, b) => Number(a.index) - Number(b.index));
+    return (chunks || [])
+      .map(stripVaultPayload)
+      .sort((a, b) => Number(a.index) - Number(b.index));
+  },
+
+  async getDownloadChunks(episodeId, profileId = Store.activeProfileId) {
+    const metas = await this.listDownloadChunkMetas(episodeId, profileId);
+    const out = [];
+    for (const meta of metas) {
+      const full = await vaultReadDecrypted(
+        "episode_chunks",
+        meta.chunkKey,
+        (raw) => vaultContext.chunk(raw.profileId, raw.episodeId, raw.index),
+        async () => {}
+      );
+      if (full) out.push(full);
+    }
+    return out.sort((a, b) => Number(a.index) - Number(b.index));
   },
 
   async deleteDownloadTask(episodeId, profileId = Store.activeProfileId) {
@@ -1961,6 +2389,15 @@ export const LocalVault = {
     if (!meta) throw new Error("بيانات التحميل غير موجودة.");
     const chunks = await this.getDownloadChunks(episodeId, profileId);
     if (chunks.length === 0) throw new Error("لا توجد أجزاء محفوظة لتجميع الحلقة.");
+    // تحقق من التسلسل والحجم الكلي قبل التجميع حتى لا تُحفظ حلقة تالفة
+    // (مثلاً أجزاء من ملف تغيّر حجمه أو ردّ 200 كامل بدل Range).
+    const expectedChunks = Number(meta.totalChunks || chunks.length);
+    const contiguous = chunks.every((c, i) => Number(c.index) === i);
+    const totalChunkBytes = chunks.reduce((sum, c) => sum + Number(c.blob?.size || c.sizeBytes || 0), 0);
+    if (!contiguous || chunks.length !== expectedChunks ||
+        (Number(meta.totalBytes || 0) > 0 && totalChunkBytes !== Number(meta.totalBytes))) {
+      throw new Error("أجزاء التحميل غير مكتملة أو غير متطابقة، أكمل التحميل قبل التجميع.");
+    }
 
     const mergedBlob = new Blob(
       chunks.map((c) => c.blob),
@@ -2008,6 +2445,50 @@ export const LocalVault = {
     const item = await txRequest(tx.objectStore("podcast_feed_cache").get(feedUrl));
     idb.close();
     return item || null;
+  },
+
+  /**
+   * ترحيل شامل: تشفير أي تنزيل قديم محفوظ بنص صريح (كتب جسر/حلقات/أجزاء)
+   * في مكانه. آمن للتكرار، وسجلّ فاشل لا يوقف بقية السجلات ولا يُحذف.
+   */
+  async migrateVaultEncryption() {
+    if (vaultMigrationPromise) return vaultMigrationPromise;
+    vaultMigrationPromise = (async () => {
+      const plan = [
+        ["offline_cloud_books", (r) => vaultContext.cloudBook(r.profileId, r.bookId)],
+        ["offline_episodes", (r) => vaultContext.episode(r.profileId, r.episodeId)],
+        ["episode_chunks", (r) => vaultContext.chunk(r.profileId, r.episodeId, r.index)]
+      ];
+      let migrated = 0;
+      let failed = 0;
+      for (const [storeName, contextFor] of plan) {
+        const records = await vaultGetAllRaw(storeName).catch(() => []);
+        for (const raw of records) {
+          if (hasVaultCipher(raw) || !hasPlaintextBlob(raw)) continue;
+          try {
+            const plainBlob = raw.blob;
+            const cipher = await encryptForVault(plainBlob, contextFor(raw));
+            const { blob: _dropped, ...rest } = raw;
+            await vaultPutRaw(storeName, {
+              ...rest,
+              cipher,
+              encrypted: true,
+              sizeBytes: plainBlob.size
+            });
+            migrated += 1;
+          } catch (_) {
+            failed += 1;
+          }
+        }
+      }
+      if (migrated > 0) emitStore("vault_encryption_migrated");
+      return { migrated, failed };
+    })();
+    try {
+      return await vaultMigrationPromise;
+    } finally {
+      vaultMigrationPromise = null;
+    }
   },
 
   async getStorageUsage(profileId = Store.activeProfileId) {

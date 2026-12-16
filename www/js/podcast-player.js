@@ -447,7 +447,7 @@ class PodcastPlayerEngine {
       });
 
       if (Store.prefs.podcastAutoDeletePlayed) {
-        const off = await LocalVault.getOfflineEpisode(finished.id).catch(() => null);
+        const off = await LocalVault.getOfflineEpisodeMeta(finished.id).catch(() => null);
         if (off) {
           await LocalVault.deleteOfflineEpisode(finished.id).catch(() => {});
           this.ctx?.showToast("تم حذف النسخة المحفوظة تلقائياً بعد انتهاء الاستماع.", "default", 2400);

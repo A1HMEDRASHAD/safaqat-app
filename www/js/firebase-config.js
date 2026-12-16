@@ -51,7 +51,6 @@ import {
 import { getNativeBridge, isNativeApp } from "./native-bridge.js";
 
 export const APP_VERSION = "1.0.0";
-export const APP_VERSION_CODE = 1;
 export const PUBLIC_SITE_URL = "https://safaqatkitabiya.com";
 export const PRIVACY_POLICY_URL = "https://safaqatkitabiya.com/privacy.html";
 export const DELETE_ACCOUNT_URL = "https://safaqatkitabiya.com/delete-account.html";
@@ -338,6 +337,7 @@ export async function deleteCurrentAccount({ password = "" } = {}) {
 const PUBLIC_SUBFOLDERS = [
   "covers",
   "avatars",
+  "accessories",
   "bundles",
   "events",
   "brand",
@@ -381,6 +381,21 @@ export function extractBookStorageKey(bookObj) {
 function parseTotalFromContentRange(contentRange) {
   const match = /\/(\d+)\s*$/i.exec(String(contentRange || ""));
   return match ? Number(match[1]) : 0;
+}
+
+/* معرّف جهاز SAAD الثابت لهذا التثبيت — نفس مفتاح core-sync، ويُرسل
+ * للجسر مع كل قراءة كاملة ليفرض حد أجهزة الاشتراك خادمياً. */
+export function getSaadDeviceId() {
+  try {
+    let id = localStorage.getItem("saad_device_id_v3");
+    if (!id) {
+      id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem("saad_device_id_v3", id);
+    }
+    return id;
+  } catch (_) {
+    return "";
+  }
 }
 
 export const BridgeClient = {
@@ -437,6 +452,11 @@ export const BridgeClient = {
       const token = await this.getIdToken(forceTokenRefresh);
       const headers = {};
       if (token) headers.Authorization = `Bearer ${token}`;
+      const deviceId = getSaadDeviceId();
+      if (deviceId) headers["X-Device-Id"] = deviceId;
+      if (typeof navigator !== "undefined" && navigator.platform) {
+        headers["X-Device-Platform"] = String(navigator.platform).slice(0, 40);
+      }
       if (range) headers.Range = String(range);
       return await fetch(url, { method: "GET", headers, mode: "cors", signal });
     };
@@ -585,6 +605,59 @@ export const BridgeClient = {
       throw new Error(data.message || "تعذر رفع الملف عبر الجسر السحابي.");
     }
     return data;
+  },
+
+  /* أجهزة الاشتراك عند الجسر: تسجيل هذا الجهاز ضمن الحد، قائمة، إلغاء.
+   * الردود تحمل maxDevices/limitSource/devices؛ الخطأ يحمل code من الجسر. */
+  async deviceRequest(path, { method = "GET", body = null } = {}) {
+    const token = await this.getIdToken(false);
+    if (!token) {
+      const err = new Error("يرجى تسجيل الدخول أولاً.");
+      err.code = "ACCOUNT_REQUIRED";
+      throw err;
+    }
+    const res = await fetch(`${BRIDGE_BASE_URL}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { "Content-Type": "application/json" } : {})
+      },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) {
+      const err = new Error(data.message || "تعذر الوصول إلى سجل الأجهزة.");
+      err.status = res.status;
+      err.code = data.code || "";
+      err.maxDevices = data.maxDevices ?? null;
+      err.deviceCount = data.deviceCount ?? null;
+      err.devices = Array.isArray(data.devices) ? data.devices : [];
+      throw err;
+    }
+    return data;
+  },
+
+  async registerDevice() {
+    return this.deviceRequest("/devices/register", {
+      method: "POST",
+      body: {
+        deviceId: getSaadDeviceId(),
+        platform: typeof navigator !== "undefined" ? String(navigator.platform || "").slice(0, 40) : "",
+        appVersion: APP_VERSION
+      }
+    });
+  },
+
+  async listDevices() {
+    const deviceId = getSaadDeviceId();
+    return this.deviceRequest(`/devices${deviceId ? `?deviceId=${encodeURIComponent(deviceId)}` : ""}`);
+  },
+
+  async revokeDevice(deviceId) {
+    return this.deviceRequest("/devices/revoke", {
+      method: "POST",
+      body: { deviceId: String(deviceId || "") }
+    });
   },
 
   async healthCheck() {

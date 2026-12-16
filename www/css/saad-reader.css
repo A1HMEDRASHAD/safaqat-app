@@ -1185,3 +1185,22 @@ mark.saad-search-hit {
   box-shadow: var(--shadow-md);
   border: 1px solid var(--reader-border);
 }
+
+/* كتب الجسر (أونلاين/أوفلاين): منع التحديد والنسخ والسحب من مسرح القراءة */
+.reader-root.reader-protected .reader-stage,
+.reader-root.reader-protected .reader-viewport,
+.reader-root.reader-protected .reader-pages-host,
+.reader-root.reader-protected .reader-reflow-page,
+.reader-root.reader-protected .reader-pdf-canvas {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.reader-root.reader-protected .reader-pdf-canvas,
+.reader-root.reader-protected .reader-reflow-page img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+.reader-root.reader-protected .reader-reflow-page img {
+  pointer-events: none;
+}

@@ -5,9 +5,7 @@
  * ========================================================================== */
 
 const BIO_CRED_PREFIX = "saad_bio_cred_v2_";
-export const NOTIF_CHANNEL_ID = "saad";
-export const NOTIF_CHANNEL_NAME = "SAAD";
-export const FCM_TOPICS = ["saad_all", "new_books"];
+const NOTIF_CHANNEL_ID = "saad_general_updates";
 
 /* ============================================================================
  * 1. كشف البيئة والوصول الآمن لإضافات النظام الأصلية
@@ -118,18 +116,52 @@ export const ScreenControl = {
    */
   async setScreenshotProtection(enabled) {
     const next = Boolean(enabled);
-    screenshotProtectionActive = next;
     const nb = getNativeBridge();
 
     if (nb?.isNative && nb.SaadNative?.setScreenshotProtection) {
       try {
-        await nb.SaadNative.setScreenshotProtection({ enabled: next });
-        return true;
+        const res = await nb.SaadNative.setScreenshotProtection({ enabled: next });
+        // لا نصدّق النجاح إلا بتأكيد صريح من الطبقة الأصلية أن العلم
+        // مضبوط فعلاً على النافذة (secure) أو مرفوع فعلاً عند الإطفاء.
+        const confirmed = next ? res?.secure === true : res?.secure === false;
+        screenshotProtectionActive = next && confirmed;
+        return confirmed;
       } catch (_) {
+        // عند فشل التفعيل نبقي الحالة «غير محمية» حتى يفشل الفتح مغلقاً،
+        // وعند فشل الرفع نبقيها «محمية» حتى لا نكشف محتوى ما زال آمناً.
+        if (next) screenshotProtectionActive = false;
         return false;
       }
     }
+    if (!next) screenshotProtectionActive = false;
     return false;
+  },
+
+  /**
+   * فرض FLAG_SECURE قبل عرض أي كتاب جسر (أونلاين أو أوفلاين).
+   * على أندرويد الأصلي: غياب الإضافة أو فشلها أو غياب التأكيد = خطأ
+   * يمنع الفتح (فشل مغلق). على الويب لا توجد آلية مكافئة، فيُسمح
+   * بالفتح مع إعلان صريح أن الحماية غير مفروضة عتادياً.
+   */
+  async enforceScreenshotProtection() {
+    const nb = getNativeBridge();
+    const isAndroidNative =
+      Boolean(nb?.isNative) && String(nb?.platform || "").toLowerCase() === "android";
+    if (!isAndroidNative) {
+      return { enforced: false, reason: nb?.isNative ? "non-android-native" : "web" };
+    }
+    if (!nb.SaadNative?.setScreenshotProtection) {
+      const err = new Error("حماية الشاشة غير متاحة في هذه النسخة، لذلك لن يُفتح الكتاب.");
+      err.code = "flag_secure_unavailable";
+      throw err;
+    }
+    const ok = await this.setScreenshotProtection(true);
+    if (!ok || !screenshotProtectionActive) {
+      const err = new Error("تعذر تفعيل حماية الشاشة، لذلك لن يُفتح الكتاب.");
+      err.code = "flag_secure_failed";
+      throw err;
+    }
+    return { enforced: true, reason: "android-flag-secure" };
   },
 
   isScreenshotProtected() {
@@ -553,7 +585,7 @@ export const NotificationsBridge = {
     return false;
   },
 
-  async init({ topic, topics = FCM_TOPICS, onNavigateRoute } = {}) {
+  async init({ topic = "new_books", onNavigateRoute } = {}) {
     if (notificationsInitialized) return;
     notificationsInitialized = true;
 
@@ -564,21 +596,13 @@ export const NotificationsBridge = {
       if (nb.LocalNotifications?.createChannel) {
         await nb.LocalNotifications.createChannel({
           id: NOTIF_CHANNEL_ID,
-          name: NOTIF_CHANNEL_NAME,
+          name: "إشعارات منصة ص",
           description: "تنبيهات الإصدارات الجديدة وحلقات البودكاست",
           importance: 4,
           visibility: 1,
           vibration: true
         });
       }
-
-      // نقرة إشعار SAAD الأصلي (foreground بالصورة) تصل بمسارها هنا
-      nb.SaadNative?.addListener?.("notificationRoute", (ev) => {
-        if (ev?.route && typeof onNavigateRoute === "function") onNavigateRoute(ev.route);
-      });
-      nb.SaadNative?.consumePendingRoute?.().then((r) => {
-        if (r?.route && typeof onNavigateRoute === "function") onNavigateRoute(r.route);
-      }).catch(() => {});
 
       nb.LocalNotifications?.addListener("localNotificationActionPerformed", (ev) => {
         const route = ev?.notification?.extra?.route;
@@ -596,32 +620,10 @@ export const NotificationsBridge = {
         }
         if (perm?.receive === "granted") {
           await nb.PushNotifications.register();
-          const wanted = [...new Set([...(topics || []), ...(topic ? [topic] : []), ...FCM_TOPICS])];
-          if (nb.SaadNative?.subscribeToTopics) {
-            await nb.SaadNative.subscribeToTopics({ topics: wanted }).catch(() => {});
-          } else if (nb.SaadNative?.subscribeToTopic) {
-            for (const t of wanted) {
-              await nb.SaadNative.subscribeToTopic({ topic: t }).catch(() => {});
-            }
+          if (topic && nb.SaadNative?.subscribeToTopic) {
+            await nb.SaadNative.subscribeToTopic({ topic }).catch(() => {});
           }
         }
-
-        // Foreground: FCM لا يعرض إشعاراً بنفسه والتطبيق مفتوح، فنعرضه محلياً (بصورة إن وُجدت)
-        nb.PushNotifications.addListener("pushNotificationReceived", async (notification) => {
-          const data = notification?.data || {};
-          const route =
-            data.route ||
-            (data.bookId ? `book/${encodeURIComponent(data.bookId)}` : "") ||
-            (data.episodeId ? `episode/${encodeURIComponent(data.episodeId)}` : "") ||
-            (data.podcastId ? `podcast/${encodeURIComponent(data.podcastId)}` : "") ||
-            (data.url ? DeepLinksBridge.parseAppUrlToRoute(data.url) : "");
-          await NotificationsBridge.showLocal({
-            title: notification?.title || data.title || "SAAD",
-            body: notification?.body || data.body || "",
-            route: route || "discover",
-            imageUrl: data.imageUrl || data.image || data.coverUrl || data.cover || notification?.imageUrl || ""
-          }).catch(() => {});
-        });
 
         nb.PushNotifications.addListener("pushNotificationActionPerformed", (ev) => {
           const data = ev?.notification?.data || {};
@@ -639,16 +641,8 @@ export const NotificationsBridge = {
     } catch (_) {}
   },
 
-  async showLocal({ title = "SAAD", body = "", route = "podcast?tab=inbox", id, imageUrl = "" } = {}) {
+  async showLocal({ title = "منصة ص", body = "", route = "podcast?tab=inbox", id } = {}) {
     const nb = getNativeBridge();
-
-    // إشعار أصلي بصورة كبيرة (BigPicture) على قناة SAAD إن أمكن
-    if (nb?.isNative && nb.SaadNative?.showForegroundNotification) {
-      try {
-        await nb.SaadNative.showForegroundNotification({ title, body, route, imageUrl });
-        return true;
-      } catch (_) {}
-    }
 
     if (nb?.isNative && nb.LocalNotifications) {
       try {
@@ -661,8 +655,6 @@ export const NotificationsBridge = {
               title,
               body,
               channelId: NOTIF_CHANNEL_ID,
-              smallIcon: "ic_stat_saad",
-              ...(imageUrl ? { attachments: [{ id: "saad_image", url: imageUrl }] } : {}),
               extra: { route }
             }
           ]
@@ -982,33 +974,5 @@ export const MediaSessionBridge = {
         await nb.SaadNative.stopMediaNotification();
       } catch (_) {}
     }
-  }
-};
-
-/* ============================================================================
- * 9. التحديث المضمّن داخل التطبيق (تنزيل APK وتثبيته عبر SaadNative)
- * ========================================================================== */
-export const UpdateBridge = {
-  isSupported() {
-    const nb = getNativeBridge();
-    return Boolean(nb?.isNative && nb.SaadNative?.downloadAndInstallApk);
-  },
-  async downloadAndInstall(url, onProgress) {
-    const nb = getNativeBridge();
-    if (!this.isSupported()) throw new Error("التحديث المضمّن متاح داخل تطبيق SAAD فقط");
-    let handle = null;
-    try {
-      if (typeof onProgress === "function" && nb.SaadNative.addListener) {
-        handle = await nb.SaadNative.addListener("apkDownloadProgress", onProgress).catch(() => null);
-      }
-      return await nb.SaadNative.downloadAndInstallApk({ url });
-    } finally {
-      try { await handle?.remove?.(); } catch (_) {}
-    }
-  },
-  async installDownloaded() {
-    const nb = getNativeBridge();
-    if (!nb?.SaadNative?.installDownloadedApk) throw new Error("لا يوجد ملف تحديث جاهز");
-    return nb.SaadNative.installDownloadedApk();
   }
 };

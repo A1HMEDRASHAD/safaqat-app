@@ -19,7 +19,8 @@ import {
   addBookmarkOrHighlight,
   deleteBookmarkOrHighlight,
   incrementBookCounter,
-  refreshBookFromCloud
+  refreshBookFromCloud,
+  revalidateOfflineBookEntitlement
 } from "./core-sync.js";
 import {
   haptic,
@@ -129,7 +130,9 @@ const session = {
   edgeHudTimerId: null,
   unsubPomodoro: null,
   unsubAudio: null,
-  abortController: null
+  abortController: null,
+  openSeq: 0,
+  protectedContent: false // كتاب جسر (أونلاين/أوفلاين): لا تحديد ولا نسخ
 };
 
 /* ============================================================================
@@ -618,6 +621,9 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
         const plain = cleanArabicPresentationText(textContent.items.map((it) => it.str || "").join(" "));
         session.pagesTextCache[pageNum - 1] = plain;
 
+        // كتب الجسر: لا طبقة نص قابلة للتحديد/النسخ إطلاقاً (يبقى البحث
+        // داخل الكتاب من ذاكرة الصفحات دون عرض نص قابل للانتقاء).
+        if (!session.protectedContent) {
         const textLayer = document.createElement("div");
         textLayer.className = "reader-pdf-text-layer";
         const cssViewport = page.getViewport({ scale: hostWidth / baseViewport.width });
@@ -634,6 +640,7 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
           textLayer.appendChild(span);
         });
         slotEl.appendChild(textLayer);
+        }
       }
     } else if (!session.pagesTextCache[pageNum - 1]) {
       page
@@ -1272,6 +1279,13 @@ function bindStageGestures(stageEl, vpEl) {
 
 function handleTextSelectionChange() {
   if (!session.isOpen) return;
+  if (session.protectedContent) {
+    session.selectedText = "";
+    session.rootEl?.querySelector("#reader-selection-bar")?.classList.add("hidden");
+    const sel = window.getSelection?.();
+    if (sel && !sel.isCollapsed && session.rootEl?.contains(sel.anchorNode)) sel.removeAllRanges();
+    return;
+  }
   const bar = session.rootEl?.querySelector("#reader-selection-bar");
   if (!bar) return;
 
@@ -2468,7 +2482,8 @@ function mountReaderShell(root) {
       </div>
     </footer>
 
-    <!-- شريط التظليل الدلالي عند تحديد النص -->
+    <!-- شريط التظليل عند تحديد النص: للكتب المحلية فقط، كتب الجسر محمية من التحديد/النسخ -->
+    ${session.protectedContent ? "" : `
     <div id="reader-selection-bar" class="reader-selection-bar hidden">
       ${HIGHLIGHT_COLORS.map(
         (c) => `<button type="button" class="hl-color-dot ${c.id}" data-hl-color="${c.id}" aria-label="${c.label}"></button>`
@@ -2477,7 +2492,7 @@ function mountReaderShell(root) {
       <button type="button" class="sel-action-btn" id="btn-sel-quote"><i data-lucide="image"></i><span>بطاقة</span></button>
       <button type="button" class="sel-action-btn" id="btn-sel-dict"><i data-lucide="book-a"></i><span>معجم</span></button>
       <button type="button" class="sel-action-btn" id="btn-sel-copy"><i data-lucide="copy"></i><span>نسخ</span></button>
-    </div>
+    </div>`}
 
     <!-- حاوية لوحات الطبقة الثانية -->
     <div id="reader-drawer-host"></div>
@@ -2614,6 +2629,17 @@ function bindReaderChromeEvents(root) {
     session.ctx.showToast("تم نسخ النص المحدد.", "success", 1600);
   });
 
+  if (session.protectedContent) {
+    const blockProtected = (e) => {
+      if (e.target?.closest?.("input, textarea")) return;
+      e.preventDefault();
+      window.getSelection?.()?.removeAllRanges();
+    };
+    for (const type of ["copy", "cut", "contextmenu", "selectstart", "dragstart"]) {
+      root.addEventListener(type, blockProtected);
+    }
+  }
+
   bindStageGestures(root.querySelector("#reader-stage"), root.querySelector("#reader-viewport"));
 }
 
@@ -2681,20 +2707,60 @@ export async function openReader(opts = {}, appCtx = null) {
   if (!root || !ctx) return;
 
   if (session.isOpen) closeReader();
+  const openSeq = ++session.openSeq;
+
+  // توحيد عقد المستدعين: {source,book|localBook} و{isLocal,localBookId,bookId}
+  const wantsLocal =
+    opts.source === "local" || opts.isLocal === true || Boolean(opts.localBook || opts.localBookId);
+  let localBook = opts.localBook || null;
+  if (wantsLocal && !localBook?.fileBlob && (opts.localBookId || localBook?.id || opts.bookId)) {
+    localBook =
+      (await LocalVault.getLocalBook(opts.localBookId || localBook?.id || opts.bookId).catch(() => null)) ||
+      localBook;
+  }
+  const bookIdHint = String(opts.book?.id || opts.bookId || "");
+  const cloudBook =
+    opts.book || (bookIdHint ? Store.books.find((b) => b.id === bookIdHint) || null : null);
+
+  session.source = wantsLocal ? "local" : "cloud";
+  session.protectedContent = session.source === "cloud";
+  session.book = cloudBook;
+  session.localBook = localBook;
+  session.bookId =
+    session.source === "local" ? localBook?.id || opts.localBookId || "" : cloudBook?.id || bookIdHint;
+  session.title =
+    opts.title ||
+    (session.source === "local" ? localBook?.title || "مستند محلي" : cloudBook?.title || "كتاب");
+  session.authorName =
+    opts.authorName ||
+    (session.source === "local" ? localBook?.authorName || "" : cloudBook?.authorName || "");
+  session.coverUrl =
+    session.source === "local" ? localBook?.coverDataUrl || "" : getBookCoverUrl(cloudBook);
+  session.format = String(
+    opts.format ||
+      (session.source === "local" ? localBook?.format || "pdf" : cloudBook?.format || "pdf")
+  ).toLowerCase();
+
+  // فرض FLAG_SECURE داخل القارئ نفسه قبل تحميل أو عرض أي صفحة من كتاب
+  // جسر (أونلاين أو أوفلاين)، وفشل مغلق على أندرويد إن لم يُؤكَّد.
+  // الكتب المحلية المستوردة من جهاز المستخدم ليست محمية.
+  try {
+    if (session.protectedContent) {
+      await ScreenControl.enforceScreenshotProtection();
+    } else {
+      await ScreenControl.setScreenshotProtection(false).catch(() => {});
+    }
+  } catch (err) {
+    session.protectedContent = false;
+    ctx.showToast?.(err?.message || "تعذر تفعيل حماية الشاشة، لذلك لن يُفتح الكتاب.", "danger", 4200);
+    return;
+  }
+  if (openSeq !== session.openSeq) return; // أُغلق/استُبدل أثناء التهيئة
 
   session.isOpen = true;
   session.ctx = ctx;
   session.rootEl = root;
-  session.source = opts.source === "local" ? "local" : "cloud";
-  session.book = opts.book || null;
-  session.localBook = opts.localBook || null;
-  session.bookId = session.source === "local" ? session.localBook?.id || "" : session.book?.id || "";
-  session.title = session.source === "local" ? session.localBook?.title || "مستند محلي" : session.book?.title || "كتاب";
-  session.authorName = session.source === "local" ? session.localBook?.authorName || "" : session.book?.authorName || "";
-  session.coverUrl = session.source === "local" ? session.localBook?.coverDataUrl || "" : getBookCoverUrl(session.book);
-  session.format = String(
-    session.source === "local" ? session.localBook?.format || "pdf" : session.book?.format || "pdf"
-  ).toLowerCase();
+  root.classList.toggle("reader-protected", session.protectedContent);
 
   session.accessMode = "full";
   session.previewPercent = 100;
@@ -2788,8 +2854,32 @@ export async function openReader(opts = {}, appCtx = null) {
       const buf = await session.localBook.fileBlob.arrayBuffer();
       await hydrateLoadedBuffer(buf, session.format, setLoadProgress);
     } else {
-      const offline = await LocalVault.getOfflineCloudBook(session.bookId).catch(() => null);
+      // إعادة فحص استحقاق النسخة الأوفلاين قبل فك تشفيرها أو فتحها:
+      // متصل => فحص حي (إلغاء مؤكد يحذف النسخة ونكمل للمعاينة)،
+      // غير متصل => تُفتح فقط قبل موعد إعادة الفحص ولنفس الحساب.
+      let offline = null;
+      const offlineMeta = await LocalVault.getOfflineCloudBookMeta(session.bookId).catch(() => null);
+      if (offlineMeta) {
+        setLoadProgress(30, "جاري التحقق من استحقاق نسختك المحفوظة...");
+        const verdict = await revalidateOfflineBookEntitlement(session.bookId);
+        if (verdict.status === "allowed") {
+          if (verdict.book) session.book = verdict.book;
+          offline = await LocalVault.getOfflineCloudBook(session.bookId).catch((err) => {
+            if (navigator.onLine) return null; // نسخة تالفة/مفتاح مفقود: افتح أونلاين
+            throw new Error("تعذر فك تشفير النسخة المحفوظة على هذا الجهاز.");
+          });
+        } else if (verdict.status === "locked") {
+          throw new Error(
+            verdict.decision?.action === "locked-owner"
+              ? "هذه النسخة المحفوظة مرتبطة بحساب آخر، سجّل دخولك بذلك الحساب أو اتصل للتحقق."
+              : "انتهت مهلة التحقق من اشتراكك لهذه النسخة، اتصل بالإنترنت مرة واحدة لإعادة التحقق ثم تابع القراءة."
+          );
+        }
+        // revoked/missing: النسخة حُذفت، نكمل للفتح أونلاين/المعاينة
+      }
       if (offline?.blob) {
+        session.accessMode = "full";
+        session.previewPercent = 100;
         setLoadProgress(40, "جاري الفتح من نسختك المحفوظة...");
         const buf = await offline.blob.arrayBuffer();
         await hydrateLoadedBuffer(buf, offline.format || session.format, setLoadProgress);
@@ -2856,7 +2946,7 @@ export async function openReader(opts = {}, appCtx = null) {
       }
     }
 
-    if (!session.isOpen) return;
+    if (!session.isOpen || openSeq !== session.openSeq) return;
 
     session.allowedMaxPage =
       session.accessMode === "preview"
@@ -2934,6 +3024,11 @@ async function hydrateLoadedBuffer(arrayBuffer, fmt, setLoadProgress) {
 export function closeReader() {
   if (!session.isOpen) return;
   session.isOpen = false;
+  session.openSeq += 1;
+  const wasProtected = session.protectedContent;
+  session.protectedContent = false;
+  session.selectedText = "";
+  window.getSelection?.()?.removeAllRanges();
 
   session.abortController?.abort();
   clearInterval(session.minutesTickerId);
@@ -2972,9 +3067,16 @@ export function closeReader() {
 
   if (session.rootEl) {
     session.rootEl.classList.add("hidden");
+    session.rootEl.classList.remove("reader-protected");
+    // تفريغ المحتوى بالكامل قبل رفع FLAG_SECURE
     session.rootEl.innerHTML = "";
   }
   document.body.classList.remove("no-scroll");
+  if (wasProtected) {
+    requestAnimationFrame(() => {
+      if (!session.isOpen) ScreenControl.setScreenshotProtection(false).catch(() => {});
+    });
+  }
 }
 
 export const ReaderEngine = {

@@ -24,6 +24,7 @@ import {
   setPodcastInbox
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
+import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
   formatAudioTime,
@@ -214,9 +215,24 @@ async function searchPodcastsLive(term, { country = "SA", limit = 20 } = {}) {
     limit: String(limit),
     term: clean
   });
-  return (Array.isArray(data?.results) ? data.results : [])
+  const shows = (Array.isArray(data?.results) ? data.results : [])
     .map(normalizeItunesShow)
     .filter((s) => s && s.feedUrl);
+  const byFeed = new Map();
+  for (const show of shows) {
+    const key = show.feedUrl.replace(/\/+$/, "").toLowerCase();
+    if (!byFeed.has(key)) byFeed.set(key, show);
+  }
+  return rankSearchItems(
+    [...byFeed.values()].map((show) => ({
+      ...show,
+      subtitle: show.author,
+      keywords: show.genre,
+      popularity: Number(show.trackCount || 0)
+    })),
+    clean,
+    { limit }
+  ).map(({ item }) => item);
 }
 
 async function lookupPodcastById(podcastId) {
@@ -428,10 +444,13 @@ async function probeAudioForChunkedDownload(bridgeUrl, fallbackSize = 0) {
       const len = Number(res.headers.get("Content-Length") || fallbackSize || 0);
       const acceptRanges = String(res.headers.get("Accept-Ranges") || "").toLowerCase();
       const contentType = res.headers.get("Content-Type") || "audio/mpeg";
-      if (len > 0 && acceptRanges !== "none") {
+      if (len > 0 && acceptRanges === "bytes") {
         return { totalBytes: len, supportsRange: true, contentType };
       }
-      return { totalBytes: len, supportsRange: false, contentType };
+      if (len > 0 && acceptRanges === "none") {
+        return { totalBytes: len, supportsRange: false, contentType };
+      }
+      // غياب Accept-Ranges لا يعني الدعم: نتحقق بطلب بايت فعلي أدناه
     }
   } catch (_) {}
 
@@ -516,7 +535,29 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
 
   const bridgeUrl = buildBridgeAudioUrl(episode.audioUrl);
   let meta = await LocalVault.getDownloadMeta(epId).catch(() => null);
-  let existingChunks = meta ? await LocalVault.getDownloadChunks(epId).catch(() => []) : [];
+  // مهمة قديمة لرابط مختلف أو بأحجام غير منطقية لا تُستأنف على ملف جديد
+  if (meta && episode.audioUrl && meta.audioUrl && meta.audioUrl !== episode.audioUrl) {
+    await LocalVault.deleteDownloadTask(epId).catch(() => {});
+    meta = null;
+  }
+  let existingChunks = meta ? await LocalVault.listDownloadChunkMetas(epId).catch(() => []) : [];
+  if (meta) {
+    const validChunks = existingChunks.filter((c) => {
+      const idx = Number(c.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= Number(meta.totalChunks || 0)) return false;
+      const start = idx * Number(meta.chunkSize || 0);
+      const expected = Math.min(Number(meta.chunkSize || 0), Number(meta.totalBytes || 0) - start);
+      return expected > 0 && Number(c.sizeBytes || 0) === expected;
+    });
+    if (validChunks.length !== existingChunks.length) {
+      // أجزاء تالفة/من ملف آخر: نبدأ المهمة نظيفة بدل تجميع ملف فاسد
+      await LocalVault.deleteDownloadTask(epId).catch(() => {});
+      meta = null;
+      existingChunks = [];
+    } else {
+      existingChunks = validChunks;
+    }
+  }
 
   const taskState = {
     paused: false,
@@ -608,11 +649,21 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
           clearTimeout(timer);
           taskState.abortControllers.delete(ctrl);
 
-          if (!res.ok && res.status !== 206) {
-            throw new Error(`HTTP ${res.status}`);
+          // رد 200 يعني أن الخادم تجاهل Range وأرسل الملف كاملاً؛
+          // حفظه كجزء يفسد التجميع، فنرفضه ونعيد المحاولة/نفشل بأمان.
+          if (res.status !== 206) {
+            throw new Error(`HTTP ${res.status} (range ignored)`);
+          }
+          const contentRange = res.headers.get("Content-Range") || "";
+          const crMatch = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(contentRange.trim());
+          if (crMatch && (Number(crMatch[1]) !== startByte || Number(crMatch[3]) !== meta.totalBytes)) {
+            throw new Error("Content-Range mismatch");
           }
 
           const blob = await res.blob();
+          if (blob.size !== endByte - startByte + 1) {
+            throw new Error(`Chunk size mismatch: ${blob.size}`);
+          }
           if (taskState.cancelled) return false;
 
           const elapsedSec = Math.max(0.05, (performance.now() - t0) / 1000);
@@ -800,7 +851,7 @@ async function handleToggleEpisodeOffline(episode, ctx) {
   }
 
   // 2) إذا كان محفوظاً أوفلاين بالكامل -> تأكيد الحذف
-  const existing = await LocalVault.getOfflineEpisode(episode.id).catch(() => null);
+  const existing = await LocalVault.getOfflineEpisodeMeta(episode.id).catch(() => null);
   if (existing) {
     const okDel = await ctx.confirmAction({
       title: "حذف الحلقة المحفوظة",
@@ -2515,9 +2566,24 @@ export async function renderShowDetail(container, ctx, podcastId) {
     const showCfg = getPodcastShowSettings(show.id);
 
     const qNorm = normalizeArabic(podState.showSearchQuery);
+    const searchRankedIds = qNorm
+      ? new Map(
+          rankSearchItems(
+            episodes.map((ep) => ({
+              id: ep.id,
+              title: ep.title,
+              subtitle: ep.podcastTitle || "",
+              keywords: ep.description || "",
+              popularity: Number(ep.pubDateMs || 0) / 1e12
+            })),
+            podState.showSearchQuery,
+            { limit: episodes.length }
+          ).map(({ item, score }) => [item.id, score])
+        )
+      : null;
     let filteredEpisodes = episodes.filter((ep) => {
       if (podState.showHideCompleted && Store.podcastProgress[ep.id]?.completed) return false;
-      if (qNorm && !normalizeArabic(`${ep.title} ${ep.description}`).includes(qNorm)) return false;
+      if (searchRankedIds && !searchRankedIds.has(ep.id)) return false;
 
       const m = Number(ep.durationSec || 0) / 60;
       if (podState.durationFilter === "short") return m > 0 && m <= 15;
@@ -2526,7 +2592,11 @@ export async function renderShowDetail(container, ctx, podcastId) {
       return true;
     });
 
-    if (podState.showSortOrder === "oldest") {
+    if (searchRankedIds) {
+      filteredEpisodes = [...filteredEpisodes].sort(
+        (a, b) => (searchRankedIds.get(b.id) || 0) - (searchRankedIds.get(a.id) || 0)
+      );
+    } else if (podState.showSortOrder === "oldest") {
       filteredEpisodes = [...filteredEpisodes].reverse();
     }
 
@@ -2780,7 +2850,7 @@ async function resolveEpisodeById(episodeId) {
   if (fromQ) return fromQ;
 
   const fromProg = Store.podcastProgress[episodeId];
-  const fromOff = await LocalVault.getOfflineEpisode(episodeId).catch(() => null);
+  const fromOff = await LocalVault.getOfflineEpisodeMeta(episodeId).catch(() => null);
 
   if (fromProg?.feedUrl || fromProg?.podcastId) {
     try {
@@ -2852,7 +2922,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     const isBuff = isThis && PodcastPlayer.isBuffering;
     const isPlayingThis = isThis && PodcastPlayer.isPlaying && !isBuff;
     const [offlineCopy, partialMeta] = await Promise.all([
-      LocalVault.getOfflineEpisode(ep.id).catch(() => null),
+      LocalVault.getOfflineEpisodeMeta(ep.id).catch(() => null),
       LocalVault.getDownloadMeta(ep.id).catch(() => null)
     ]);
     const liveDl = activeDownloadControllers.get(ep.id);

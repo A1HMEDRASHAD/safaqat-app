@@ -1056,7 +1056,8 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
         authorName: ob?.authorName || "",
         coverUrl: ob?.coverUrl || "",
         format: ob?.format || "pdf",
-        isFree: true
+        // لا نفترض مجانية كتاب غائب عن الكتالوج؛ ختم الاستحقاق يقرر
+        isFree: false
       };
       ctx.openReader({ source: "cloud", book: bookObj, previewOnly: false });
     });
@@ -1258,7 +1259,8 @@ function renderMarksTab(slot, cloudById, localById, ctx, refreshView) {
                         <span>${isAudio ? "استمع للحظة" : "افتح الموضع"}</span>
                       </button>
                       ${
-                        m.text
+                        // نسخ نص كتب الجسر ممنوع؛ يبقى للكتب المحلية ولحظات الصوت
+                        m.text && (m.isLocal || String(m.bookId).startsWith("local_") || m.kind === "audio_moment")
                           ? `<button type="button" class="icon-btn" data-mark-copy="${ctx.escapeHtml(m.id)}" aria-label="نسخ"><i data-lucide="copy"></i></button>`
                           : ""
                       }
@@ -1325,6 +1327,10 @@ function renderMarksTab(slot, cloudById, localById, ctx, refreshView) {
     btn.addEventListener("click", async () => {
       const m = allMarks.find((x) => x.id === btn.getAttribute("data-mark-copy"));
       if (!m?.text) return;
+      if (!(m.isLocal || String(m.bookId).startsWith("local_") || m.kind === "audio_moment")) {
+        ctx.showToast("نسخ نص كتب المنصة غير متاح حمايةً لحقوق النشر.", "warning");
+        return;
+      }
       const copyBody = m.bookTitle ? `«${m.text}»\n— ${m.bookTitle}` : m.text;
       await navigator.clipboard?.writeText(copyBody).catch(() => {});
       ctx.showToast("تم نسخ النص.", "success", 1800);

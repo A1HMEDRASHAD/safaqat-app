@@ -31,15 +31,13 @@ import {
   updatePreferences,
   updateUserAccountProfile,
   checkUpdateAvailable,
-  refreshNativeVersion,
   submitSupportTicket,
   loadInitialCoreData
 } from "./core-sync.js";
 import {
   haptic,
   Biometrics,
-  ShareBridge,
-  UpdateBridge
+  ShareBridge
 } from "./native-bridge.js";
 
 const BRIDGE_ORIGIN = String(
@@ -620,7 +618,6 @@ export async function renderSettings(container, ctx) {
   const activeProfile = getActiveProfile();
   const maxProfiles = getMaxProfilesAllowed();
   const avatar = getUserAvatarUrl();
-  await refreshNativeVersion().catch(() => {});
   const updateInfo = checkUpdateAvailable();
   const storage = await LocalVault.getStorageUsage().catch(() => ({
     localCount: 0,
@@ -664,7 +661,7 @@ export async function renderSettings(container, ctx) {
           <div style="min-width:0;flex:1;">
             <strong style="font-size:0.94rem;color:var(--crimson-deep);display:flex;align-items:center;gap:6px;">
               <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
-              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latestVersion || updateInfo.latest.versionName || updateInfo.latest.version || updateInfo.latest.tag || "")})</span>
+              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latest.version || updateInfo.latest.tag)})</span>
             </strong>
             <small style="display:block;color:var(--text-secondary);font-size:0.8rem;margin-top:2px;">
               ${ctx.escapeHtml(updateInfo.latest.notes || "تحسينات جديدة في الأداء واستقرار القارئ والبودكاست.")}
@@ -673,15 +670,15 @@ export async function renderSettings(container, ctx) {
           ${
             updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl
               ? `
-            <button
-              type="button"
-              id="btn-install-update"
-              data-apk-url="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
+            <a
+              href="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
+              target="_blank"
+              rel="noopener"
               class="btn btn-primary btn-sm"
             >
               <i data-lucide="download"></i>
               <span>تحديث الآن</span>
-            </button>
+            </a>
           `
               : ""
           }
@@ -749,6 +746,22 @@ export async function renderSettings(container, ctx) {
           }
         </div>
       </section>
+
+      ${
+        user
+          ? `
+      <!-- أجهزة الاشتراك: الحد يفرضه الجسر، والإلغاء هنا يحرر مقعداً -->
+      <section class="glass-card" id="set-devices-section" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="smartphone" class="section-title-icon"></i>
+            <h2 class="section-title">أجهزة اشتراكي</h2>
+          </div>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);">جارٍ تحميل أجهزتك المسجلة…</p>
+      </section>`
+          : ""
+      }
 
       <!-- شريط إنجازات القراءة والاستماع للملف النشط -->
       <section class="reading-streak-banner">
@@ -969,7 +982,7 @@ export async function renderSettings(container, ctx) {
             <span class="settings-row-icon"><i data-lucide="refresh-cw"></i></span>
             <div class="settings-row-text">
               <strong>التحقق من التحديثات ومزامنة المكتبة</strong>
-              <small>الإصدار الحالي ${ctx.escapeHtml(updateInfo.currentVersion || APP_VERSION)}${updateInfo.currentVersionCode ? ` (${updateInfo.currentVersionCode})` : ""}</small>
+              <small>الإصدار الحالي ${ctx.escapeHtml(APP_VERSION)}</small>
             </div>
           </div>
           <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
@@ -1083,6 +1096,7 @@ export async function renderSettings(container, ctx) {
   `;
 
   ctx.refreshIcons(container);
+  loadSubscriptionDevices(container, ctx);
 
   container.querySelector("#btn-set-back")?.addEventListener("click", () => ctx.goBack("discover"));
   container.querySelector("#btn-set-login")?.addEventListener("click", () => ctx.promptLogin());
@@ -1234,54 +1248,14 @@ export async function renderSettings(container, ctx) {
 
   container.querySelector("#btn-set-support")?.addEventListener("click", () => openSupportSheet(ctx));
 
-  let updateDownloadedAwaitingPermission = false;
-  container.querySelector("#btn-install-update")?.addEventListener("click", async (ev) => {
-    const btn = ev.currentTarget;
-    const label = btn.querySelector("span");
-    const apkUrl = btn.getAttribute("data-apk-url") || "";
-    if (!UpdateBridge.isSupported()) {
-      if (apkUrl) window.open(apkUrl, "_blank", "noopener");
-      return;
-    }
-    btn.disabled = true;
-    try {
-      if (updateDownloadedAwaitingPermission) {
-        if (label) label.textContent = "جارٍ فتح المثبّت...";
-        const res = await UpdateBridge.installDownloaded();
-        if (res?.installPermissionRequired) {
-          ctx.showToast("فعّل «السماح بتثبيت التطبيقات» لـ SAAD ثم اضغط تحديث مجدداً.", "default", 4200);
-        }
-        return;
-      }
-      if (label) label.textContent = "جارٍ تنزيل التحديث...";
-      const res = await UpdateBridge.downloadAndInstall(apkUrl, (prog) => {
-        const pct = Number(prog?.percent);
-        if (label && Number.isFinite(pct) && pct >= 0) label.textContent = `جارٍ التنزيل ${pct}%`;
-      });
-      if (res?.installPermissionRequired) {
-        updateDownloadedAwaitingPermission = true;
-        ctx.showToast("اكتمل التنزيل. فعّل «السماح بتثبيت التطبيقات» لـ SAAD ثم اضغط تحديث مجدداً.", "default", 4600);
-        if (label) label.textContent = "تثبيت التحديث";
-      } else {
-        ctx.showToast("جارٍ تثبيت التحديث...", "success", 3400);
-        if (label) label.textContent = "جارٍ التثبيت...";
-      }
-    } catch (err) {
-      ctx.showToast(`تعذر التحديث: ${err?.message || err}`, "danger", 4600);
-      if (label) label.textContent = "تحديث الآن";
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
   container.querySelector("#btn-set-check-update")?.addEventListener("click", async () => {
     ctx.showToast("جاري المزامنة وفحص التحديثات...", "default", 1800);
-    await Promise.all([loadInitialCoreData().catch(() => {}), refreshNativeVersion().catch(() => {})]);
+    await loadInitialCoreData().catch(() => {});
     const info = checkUpdateAvailable();
     if (info.hasUpdate) {
-      ctx.showToast(`يتوفر إصدار جديد (${info.latestVersion || ""})!`, "success", 3400);
+      ctx.showToast(`يتوفر إصدار جديد (${info.latest?.version || ""})!`, "success", 3400);
     } else {
-      ctx.showToast(`أنت على أحدث إصدار من SAAD (${info.currentVersion || APP_VERSION}).`, "success");
+      ctx.showToast(`أنت على أحدث إصدار من منصة ص (${APP_VERSION}).`, "success");
     }
     refreshSettings();
   });
@@ -1316,6 +1290,89 @@ export async function renderSettings(container, ctx) {
 
   container.querySelector("#btn-set-delete-account")?.addEventListener("click", () => {
     openDeleteAccountSheet(ctx);
+  });
+}
+
+
+/* أجهزة الاشتراك من الجسر: عرض الحد والمسجل، وإلغاء جهاز يحرر مقعداً.
+ * إن كان هذا الجهاز فوق الحد وأُلغي غيره، يُعاد تسجيله فوراً. */
+async function loadSubscriptionDevices(container, ctx) {
+  const section = container.querySelector("#set-devices-section");
+  if (!section) return;
+  const head = (extra = "") => `
+    <div class="section-head" style="margin-bottom:0;">
+      <div class="section-title-group">
+        <i data-lucide="smartphone" class="section-title-icon"></i>
+        <h2 class="section-title">أجهزة اشتراكي</h2>
+      </div>
+      ${extra}
+    </div>`;
+  let data;
+  try {
+    data = await BridgeClient.listDevices();
+  } catch (err) {
+    if (!section.isConnected) return;
+    section.innerHTML = `${head()}
+      <p style="font-size:0.82rem;color:var(--text-secondary);">تعذر تحميل الأجهزة: ${ctx.escapeHtml(err?.message || "")}</p>`;
+    ctx.refreshIcons?.(section);
+    return;
+  }
+  if (!section.isConnected) return;
+  const devices = Array.isArray(data.devices) ? data.devices : [];
+  const limit = data.maxDevices ?? "—";
+  const overLimit = Store.deviceAccess?.allowed === false;
+  section.innerHTML = `${head(`<span class="stat-pill neutral">${devices.length} / ${ctx.escapeHtml(String(limit))}</span>`)}
+    <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.6;">
+      ${data.subscriptionActive
+        ? `اشتراكك يعمل على حتى ${ctx.escapeHtml(String(limit))} أجهزة. إلغاء جهاز يحرر مقعده فوراً لجهاز جديد.`
+        : "لا اشتراك نشطاً حالياً؛ تُسجَّل الأجهزة عند تفعيل الاشتراك وقراءة كتاب كامل."}
+      ${overLimit ? " هذا الجهاز فوق الحد حالياً: ألغِ جهازاً قديماً لتفعيل القراءة الكاملة هنا." : ""}
+    </p>
+    ${devices.length === 0
+      ? `<p style="font-size:0.82rem;color:var(--text-secondary);">لا أجهزة مسجلة بعد.</p>`
+      : devices.map((d) => `
+        <div style="display:flex;align-items:center;gap:10px;">
+          <i data-lucide="smartphone" style="width:18px;height:18px;"></i>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:0.9rem;">${ctx.escapeHtml(d.name || d.platform || "جهاز")}${d.current ? " • هذا الجهاز" : ""}</div>
+            <small style="color:var(--text-secondary);">سُجّل ${ctx.escapeHtml(formatExpiryArabic(d.registeredAt) || "—")} • آخر نشاط ${ctx.escapeHtml(formatExpiryArabic(d.lastSeenAt) || "—")}</small>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" data-revoke-device="${ctx.escapeHtml(d.deviceId)}">إلغاء</button>
+        </div>`).join("")}`;
+  ctx.refreshIcons?.(section);
+
+  section.querySelectorAll("[data-revoke-device]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const deviceId = btn.getAttribute("data-revoke-device");
+      const ok = await ctx.confirmAction({
+        title: "إلغاء جهاز",
+        message: "سيُحذف هذا الجهاز من اشتراكك ويتحرر مقعده فوراً. متابعة؟",
+        confirmLabel: "إلغاء الجهاز",
+        cancelLabel: "تراجع",
+        danger: true,
+        icon: "smartphone"
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        await BridgeClient.revokeDevice(deviceId);
+        ctx.showToast("تم إلغاء الجهاز وتحرير مقعده.", "success");
+        if (Store.deviceAccess?.allowed === false) {
+          // مقعد تحرر: سجّل هذا الجهاز الآن وفعّل VIP دون إعادة دخول
+          try {
+            const reg = await BridgeClient.registerDevice();
+            Store.deviceAccess = { allowed: true, code: "", limit: reg.maxDevices ?? null,
+              deviceCount: reg.deviceCount ?? null, devices: reg.devices || [] };
+            Store.isVip = true;
+            ctx.showToast("فُعّلت القراءة الكاملة على هذا الجهاز.", "success");
+          } catch (_) { /* يبقى فوق الحد؛ القائمة المحدثة توضح */ }
+        }
+        await loadSubscriptionDevices(container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        ctx.showToast(err?.message || "تعذر إلغاء الجهاز.", "danger");
+      }
+    });
   });
 }
 

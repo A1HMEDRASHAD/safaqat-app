@@ -1,0 +1,144 @@
+/* ============================================================================
+ * محرك بحث محلي نقي (قابل للاختبار): تطبيع عربي + مطابقة رموز متعددة
+ * + تسامح إملائي محدود + ترتيب بالأهمية، وعمليات «البحث الأخير».
+ * ========================================================================== */
+
+export function normalizeSearchText(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[^؀-ۿa-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function editDistance(a, b, maxDist) {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = cur[0];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function isSubsequence(needle, hay) {
+  let i = 0;
+  for (const ch of hay) {
+    if (ch === needle[i]) i += 1;
+    if (i === needle.length) return true;
+  }
+  return needle.length === 0;
+}
+
+/**
+ * درجة مطابقة رمز واحد داخل حقل مطبّع. 0 = لا مطابقة.
+ * exact/prefix أعلى، ثم الاحتواء، ثم التسامح الإملائي (رمز طويل فقط
+ * حتى لا تنفجر النتائج الكاذبة في الرموز القصيرة).
+ */
+const stripDefiniteArticle = (w) => (w.length > 4 && w.startsWith("ال") ? w.slice(2) : w);
+
+export function tokenFieldScore(token, normalizedField) {
+  if (!token || !normalizedField) return 0;
+  const words = normalizedField.split(" ").filter(Boolean);
+  // «التاريخ» و«تاريخ» يجب أن يتطابقا: نقارن أيضاً بعد نزع «ال» التعريف
+  const tokenVariants = [...new Set([token, stripDefiniteArticle(token)])];
+  let best = 0;
+  for (const rawWord of words) {
+   for (const word of [...new Set([rawWord, stripDefiniteArticle(rawWord)])]) {
+    for (const token of tokenVariants) {
+    if (word === token) return 100;
+    if (word.startsWith(token)) best = Math.max(best, 72);
+    else if (token.length >= 3 && word.includes(token)) best = Math.max(best, 48);
+    else if (token.length >= 5) {
+      const maxDist = token.length >= 8 ? 2 : 1;
+      if (editDistance(token, word, maxDist) <= maxDist) best = Math.max(best, 30);
+      else if (isSubsequence(token, word)) best = Math.max(best, 14);
+    }
+    }
+   }
+  }
+  if (best === 0 && normalizedField.includes(token)) best = 40;
+  return best;
+}
+
+/**
+ * items: [{ title, subtitle?, keywords?, popularity? , ... }]
+ * كل رمز يجب أن يطابق حقلاً ما (AND)، والعنوان أثقل من الوصف،
+ * والشعبية كاسر تعادل صغير فقط لا يطغى على الصلة.
+ */
+export function rankSearchItems(items, rawQuery, { limit = 20 } = {}) {
+  const normQ = normalizeSearchText(rawQuery);
+  const tokens = normQ.split(" ").filter(Boolean);
+  if (tokens.length === 0 || !Array.isArray(items)) return [];
+
+  const scored = [];
+  for (const item of items) {
+    const title = item._normTitle ?? normalizeSearchText(item.title);
+    const subtitle = item._normSubtitle ?? normalizeSearchText(item.subtitle);
+    const keywords = item._normKeywords ?? normalizeSearchText(item.keywords);
+    let score = 0;
+    let matchedAll = true;
+    for (const token of tokens) {
+      const best = Math.max(
+        tokenFieldScore(token, title) * 3,
+        tokenFieldScore(token, subtitle) * 1.6,
+        tokenFieldScore(token, keywords)
+      );
+      if (best <= 0) {
+        matchedAll = false;
+        break;
+      }
+      score += best;
+    }
+    if (!matchedAll) continue;
+    if (title === normQ) score += 400;
+    else if (title.startsWith(normQ)) score += 160;
+    else if (normQ.length >= 4 && title.includes(normQ)) score += 70;
+    score += Math.min(24, Math.log10(1 + Math.max(0, Number(item.popularity || 0))) * 6);
+    scored.push({ item, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || String(a.item.title).localeCompare(String(b.item.title), "ar"))
+    .slice(0, Math.max(1, limit));
+}
+
+export function addRecentSearch(list, rawQuery, { limit = 12, nowMs = Date.now() } = {}) {
+  const query = String(rawQuery || "").trim().replace(/\s+/g, " ");
+  if (normalizeSearchText(query).length < 2) return Array.isArray(list) ? [...list] : [];
+  const key = normalizeSearchText(query);
+  const rest = (Array.isArray(list) ? list : []).filter(
+    (entry) => normalizeSearchText(entry?.query ?? entry) !== key
+  );
+  return [{ query, atMs: nowMs }, ...rest].slice(0, Math.max(1, limit));
+}
+
+export function normalizeRecentSearches(list, { limit = 12 } = {}) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of Array.isArray(list) ? list : []) {
+    const query = String(entry?.query ?? entry ?? "").trim().replace(/\s+/g, " ");
+    const key = normalizeSearchText(query);
+    if (key.length < 2 || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ query, atMs: Number(entry?.atMs || 0) });
+    if (out.length >= limit) break;
+  }
+  return out;
+}

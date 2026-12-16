@@ -6,7 +6,8 @@
   "scripts": {
     "build:native-web": "node scripts/build-native-bundle.mjs",
     "android:configure": "node scripts/configure-android.mjs",
-    "android:sync": "npm run build:native-web && npx cap sync android && npm run android:configure"
+    "android:sync": "npm run build:native-web && npx cap sync android && npm run android:configure",
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.7.0",
