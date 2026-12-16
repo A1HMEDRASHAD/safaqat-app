@@ -158,6 +158,7 @@ function buildRawiSvg(u) {
       '" data-visual="' + esc(state.visual) + '" role="img" aria-label="أفاتار ' + esc(meta().name) + ' داخل المحادثة">' +
       '<span class="sa-stage-glow" aria-hidden="true"></span>' +
       '<span class="sa-stage-figure"><img class="sa-stage-img" src="' + src + '" alt="" draggable="false" /></span>' +
+      '<span class="sa-stage-arms" aria-hidden="true"><svg viewBox="0 0 220 202"><g class="sa-arm sa-arm-left"><path class="sa-sleeve" d="M58 122 C38 140 42 164 64 178"/><path class="sa-forearm" d="M64 178 C74 188 88 189 98 184"/><g class="sa-hand"><circle cx="101" cy="183" r="8"/><path d="M105 176 l8-5 M107 183 l9-1 M105 190 l8 4"/></g></g><g class="sa-arm sa-arm-right"><path class="sa-sleeve" d="M162 122 C182 140 178 164 156 178"/><path class="sa-forearm" d="M156 178 C146 188 132 189 122 184"/><g class="sa-hand"><circle cx="119" cy="183" r="8"/><path d="M115 176 l-8-5 M113 183 l-9-1 M115 190 l-8 4"/></g></g></svg></span>' +
       stageOverlaysHtml() +
       '<span class="sa-stage-pose">' + esc(poseLabel()) + "</span></div>";
   }
@@ -285,6 +286,15 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-stage[data-visual='typing'] .sa-stage-figure{transform:translateX(-51%) scale(1.05)}",
     /* الجسم الكامل نادراً: تصغير هادئ داخل المسرح نفسه */
     ".sa-stage[data-pose='full'] .sa-stage-figure{transform:translateX(-50%) scale(.455)}",
+    ".sa-stage-arms{position:absolute;left:50%;top:0;width:220px;height:202px;margin-left:-110px;pointer-events:none;filter:drop-shadow(0 6px 8px rgba(38,14,14,.22))}",
+    ".sa-stage-arms svg{width:100%;height:100%;display:block;overflow:visible}",
+    ".sa-arm{transform-box:view-box;transition:transform .7s ease}.sa-arm-left{transform-origin:58px 122px;animation:saArmLeft 3.8s ease-in-out infinite}.sa-arm-right{transform-origin:162px 122px;animation:saArmRight 3.8s ease-in-out infinite}",
+    ".sa-sleeve,.sa-forearm{fill:none;stroke-linecap:round;stroke-linejoin:round}.sa-sleeve{stroke:#E98AA5;stroke-width:17}.sa-stage[data-persona='rawi'] .sa-sleeve{stroke:#242124}.sa-forearm{stroke:#E8B08C;stroke-width:11}.sa-hand circle{fill:#E8B08C}.sa-hand path{fill:none;stroke:#E8B08C;stroke-width:5;stroke-linecap:round}",
+    "@keyframes saArmLeft{0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg) translateY(-2px)}}@keyframes saArmRight{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg) translateY(-2px)}}",
+    ".sa-stage[data-pose='wave'] .sa-arm-right{animation:saWaveArm 1.15s ease-in-out infinite}@keyframes saWaveArm{0%,100%{transform:rotate(-118deg)}50%{transform:rotate(-96deg)}}",
+    ".sa-stage[data-pose='coffee'] .sa-arm-right{animation:saCoffeeArm 4.4s ease-in-out infinite}@keyframes saCoffeeArm{0%,55%,100%{transform:rotate(0)}72%,86%{transform:rotate(-24deg) translate(-5px,-8px)}}",
+    ".sa-stage[data-pose='headphones'] .sa-arm-left{animation:saPhonesLeft 2.4s ease-in-out infinite}.sa-stage[data-pose='headphones'] .sa-arm-right{animation:saPhonesRight 2.4s ease-in-out infinite}@keyframes saPhonesLeft{0%,100%{transform:rotate(-56deg)}50%{transform:rotate(-64deg)}}@keyframes saPhonesRight{0%,100%{transform:rotate(56deg)}50%{transform:rotate(64deg)}}",
+    ".sa-stage[data-visual='typing'] .sa-arm-left{animation:saTypeLeft .9s .45s ease-in-out infinite}.sa-stage[data-visual='thinking'] .sa-arm-right,.sa-stage[data-visual='typing'] .sa-arm-right{animation:saTypeRight .9s ease-in-out infinite}@keyframes saTypeLeft{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(5deg) translateY(-3px)}}@keyframes saTypeRight{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-5deg) translateY(-3px)}}",
     ".sa-stage-prop{position:absolute;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .55s ease,transform .55s ease,visibility .55s;pointer-events:none;filter:drop-shadow(0 8px 14px rgba(38,14,14,.20))}",
     ".sa-stage-prop svg{width:100%;height:auto;display:block}",
     ".sa-prop-book{left:50%;bottom:8px;width:104px;margin-left:-52px}",
@@ -730,6 +740,9 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
 
 
 
+  window.addEventListener("focus",function(){checkSignedIn().then(function(){syncDock();paint();});});
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)checkSignedIn().then(function(){syncDock();paint();});});
+  window.addEventListener("storage",function(e){if(e.key&&e.key.indexOf("persona")>-1){state.persona=e.newValue==="rawi"?"rawi":"mai";syncDock();paint();}});
   /* ---------- بوابة الحساب: لا استخدام إلا لصاحب حساب مسجّل ---------- */
   function syncAuthSignals() {
     try {
@@ -751,7 +764,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
   function checkSignedIn() {
     if (MODE === "landing") {
-      return fetch(API + "/session/me", { credentials: "include", cache: "no-store" })
+      return fetch(API + "/session/me?t=" + Date.now(), { credentials: "include", cache: "no-store" })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) { state.authed = !!(d && d.ok && d.user); state.authCheckedAt = Date.now(); if (state.authed) { state.userName = d.user.name || ""; } return state.authed; })
         .catch(function () { state.authed = false; return false; });
@@ -926,7 +939,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
      الانتقال transform بطيء على الصورة داخل مسرح ثابت الارتفاع فقط. */
   var poseTimer = null;
   var POSE_CYCLE = ["reading", "coffee", "headphones", "wave", "reading", "coffee", "full", "headphones"];
-  var POSE_MS = { reading: 8000, coffee: 9000, headphones: 8000, wave: 4200, full: 4600 };
+  var POSE_MS = { reading: 3600, coffee: 4200, headphones: 3800, wave: 3000, full: 3400 };
   function paintStage() {
     if (!host) return;
     var stage = host.querySelector(".sa-stage");
