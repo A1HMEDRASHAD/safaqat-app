@@ -35,3 +35,36 @@
   var year = document.getElementById("year");
   if (year) year.textContent = String(new Date().getFullYear());
 })();
+
+// كتب حقيقية من كتالوج الجسر العام (حقول بيضاء: غلاف/عنوان/مؤلف فقط، بلا ملفات)
+(function(){
+  var grid=document.getElementById("books-grid"); if(!grid) return;
+  var count=document.getElementById("books-count"), status=document.getElementById("books-status"), search=document.getElementById("book-search");
+  var all=[];
+  function esc(s){return String(s||"").replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+  function safe(u){return /^https:\/\//i.test(u||"")?u:"";}
+  function deep(id){var path="book/"+encodeURIComponent(id);
+    return /Android/i.test(navigator.userAgent)?"intent://"+path+"#Intent;scheme=saad;package=com.safaqatkitabiya.saad;S.browser_fallback_url="+encodeURIComponent(location.href)+";end":"saad://"+path;}
+  function render(list){
+    count.textContent=list.length+" كتاباً";
+    grid.innerHTML=list.slice(0,60).map(function(b){
+      var cover=safe(b.cover);
+      return '<article class="book-card glass-card">'+
+      (cover?'<a class="book-cover glass-frame" href="'+esc(safe(b.url))+'"><img loading="lazy" src="'+esc(cover)+'" alt="غلاف كتاب '+esc(b.title)+'"></a>':'<div class="book-cover glass-frame book-cover-empty">'+esc(b.title)+'</div>')+
+      '<h3><a href="'+esc(safe(b.url))+'">'+esc(b.title)+'</a></h3>'+
+      (b.authorName?'<p class="book-author">'+esc(b.authorName)+'</p>':'')+
+      (b.category?'<p class="book-cat glass-chip">'+esc(b.category)+'</p>':'')+
+      '<div class="book-actions"><a class="btn btn-primary btn-small" href="'+esc(deep(b.id))+'">اقرأ في صاد</a>'+
+      '<a class="btn btn-glass btn-small" href="'+esc(safe(b.url))+'">صفحة الكتاب بالمتجر</a></div></article>';
+    }).join("");
+    status.textContent=list.length>60?"يُعرض أول ٦٠ كتاباً — ابحث للوصول لبقية المكتبة، أو تصفح المتجر كاملاً.":"";
+  }
+  fetch("https://api.safaqatkitabiya.com/catalog/books.json").then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
+   .then(function(d){all=(d.books||[]).filter(function(b){return b.title;});render(all);
+     var ld={"@context":"https://schema.org","@type":"ItemList","name":"كتب دار صفقات كتابية في تطبيق صاد","numberOfItems":all.length,
+       "itemListElement":all.slice(0,30).map(function(b,i){return{"@type":"ListItem","position":i+1,"item":{"@type":"Book","name":b.title,"author":b.authorName||undefined,"image":safe(b.cover)||undefined,"url":safe(b.url)}};})};
+     var s=document.createElement("script");s.type="application/ld+json";s.textContent=JSON.stringify(ld);document.head.appendChild(s);})
+   .catch(function(){count.textContent="تعذر تحميل الكتب الآن";status.innerHTML='تصفح الكتب في <a href="https://safaqatkitabiya.com/">متجر صفقات كتابية</a>.';});
+  if(search)search.addEventListener("input",function(){var q=search.value.trim();
+    render(!q?all:all.filter(function(b){return (b.title+" "+(b.authorName||"")+" "+(b.category||"")).indexOf(q)>-1;}));});
+})();

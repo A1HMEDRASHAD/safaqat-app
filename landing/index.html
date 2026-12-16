@@ -88,6 +88,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span data-download-label>التحميل قريباً</span>
         </a>
+        <a class="btn btn-glass" href="saad://" id="open-app">فتح تطبيق صاد</a>
         <a class="btn btn-glass" data-link="store" href="https://safaqatkitabiya.com/">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
           تصفح المتجر واشترك
@@ -126,6 +127,19 @@
       <div class="float-card glass-card float-a"><strong>دون إنترنت</strong><small>نزّل واقرأ أينما كنت</small></div>
       <div class="float-card glass-card float-b"><strong>قراءة محمية</strong><small>لا نسخ ولا تسريب</small></div>
     </div>
+  </section>
+
+
+  <section class="section" aria-labelledby="books-title" id="books">
+    <h2 id="books-title">كتب حقيقية من مكتبة الدار</h2>
+    <p class="section-lead">هذه أغلفة وعناوين ومؤلفو كتب دار صفقات كتابية الحقيقية، محدثة من قاعدة بيانات الدار. القراءة نفسها داخل تطبيق صاد فقط — لا ملفات ولا قراءة من الويب.</p>
+    <div class="books-tools glass-panel">
+      <input id="book-search" type="search" placeholder="ابحث بعنوان الكتاب أو اسم المؤلف…" aria-label="بحث في الكتب">
+      <span id="books-count" class="glass-chip">جارٍ تحميل الكتب…</span>
+    </div>
+    <div id="books-grid" class="books-grid" aria-live="polite"></div>
+    <p id="books-status" class="section-lead"></p>
+    <noscript><p class="section-lead">فعّل الجافاسكربت لعرض الكتب، أو تصفحها في <a href="https://safaqatkitabiya.com/">متجر صفقات كتابية</a>.</p></noscript>
   </section>
 
   <section class="section" aria-labelledby="features-title">
