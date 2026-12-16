@@ -403,12 +403,21 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     /* الوصف يُخفى ولا يُحذف */
     ".sa-desc-hidden{display:none!important}",
     /* المقولة مكان الوصف: نفس خطه (ترث كلاس الوصف)، شفافة بلا زجاج، علامتا اقتباس جانبيتان */
-    ".sa-quote-inline{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:flex;align-items:flex-start;gap:.45em;transition:opacity .34s ease,transform .34s ease}",
+    ".sa-quote-inline{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:block;width:100%!important;max-width:none!important;text-wrap:balance;transition:opacity .34s ease,transform .34s ease}",
+    ".sa-quote-line{display:flex;align-items:baseline;gap:.45em;width:100%}",
+    ".sa-quote-text{flex:1;min-width:0;width:100%;font:inherit;text-wrap:balance}",
     ".sa-quote-inline.is-fading{opacity:0;transform:translateY(-4px)}",
     ".sa-quote-mark{color:#C62828;font-weight:800;line-height:1;flex-shrink:0;font-size:1.15em}",
-    ".sa-quote-body{min-width:0}",
-    ".sa-quote-author{font-weight:700;color:#A51D24;white-space:nowrap}",
-    ".sa-quote-author::before{content:' — ';opacity:.7}",
+    ".sa-quote-author{display:block;width:100%;margin-top:.15em;line-height:1.5;font-weight:700;color:#A51D24;white-space:nowrap}",
+    ".sa-quote-author::before{content:'— ';opacity:.7}",
+    /* نفس القاعدة لأي شريط نحيف/هيرو منسوخ داخل هذه الواجهة */
+    ".quote-ribbon-content,.hero-quote-content{display:block;width:100%;max-width:none}",
+    ".quote-ribbon-line,.hero-quote-line{display:flex;align-items:baseline;gap:8px;width:100%}",
+    ".quote-ribbon-text,.hero-quote-text{flex:1;min-width:0;width:100%;font:inherit;text-wrap:balance;text-align:center}",
+    ".hero-quote-text{text-align:inherit}",
+    ".quote-ribbon-author,.hero-quote-author{display:block;width:100%;text-align:center;margin-top:2px}",
+    ".hero-quote-author{text-align:inherit}",
+    ".hero-quote-host{width:100%;max-width:none;background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}",
     ".sa-book-card{display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.75);border:1px solid rgba(198,40,40,.14);border-radius:16px;padding:8px;margin-top:8px;text-align:right}",
     ".sa-book-card img{width:42px;height:58px;object-fit:cover;border-radius:8px;flex-shrink:0;background:#f3e2e2}",
     ".sa-book-card .sa-bc-t{font-weight:700;font-size:.86rem;line-height:1.4}",
@@ -602,7 +611,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       if (!header || !header.parentNode) return;
       q = document.createElement("p");
       q.id = "sa-quote-inline"; q.className = "sa-quote-inline";
-      q.style.cssText = "justify-content:center;text-align:center;padding:6px 16px;margin:0;font-size:.85rem";
+      q.style.cssText = "width:100%;box-sizing:border-box;text-align:center;padding:6px 16px;margin:0;font-size:.85rem";
       header.parentNode.insertBefore(q, header.nextSibling);
     }
     if (q && !q.dataset.bound) {
@@ -616,9 +625,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     var q = quoteNode();
     if (!q || !state.quotes.length || !state.flags.quotes) return;
     var item = state.quotes[state.quoteIdx % state.quotes.length];
-    var html = '<span class="sa-quote-mark" aria-hidden="true">❝</span><span class="sa-quote-body">' +
-      esc(item.text) + (item.author ? '<span class="sa-quote-author">' + esc(item.author) + "</span>" : "") +
-      '</span><span class="sa-quote-mark" aria-hidden="true">❞</span>';
+    var html = '<span class="sa-quote-line"><span class="sa-quote-mark" aria-hidden="true">❝</span>' +
+      '<span class="sa-quote-text">' + esc(item.text) + '</span>' +
+      '<span class="sa-quote-mark" aria-hidden="true">❞</span></span>' +
+      (item.author ? '<span class="sa-quote-author">' + esc(item.author) + "</span>" : "");
     if (instant || q.innerHTML === html) { q.innerHTML = html; return; }
     q.classList.add("is-fading");
     setTimeout(function () { q.innerHTML = html; q.classList.remove("is-fading"); }, 340);
