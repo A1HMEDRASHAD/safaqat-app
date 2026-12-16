@@ -1,3 +1,4 @@
+import "./assistant.js";
 import {
   auth,
   loginWithGoogle,
