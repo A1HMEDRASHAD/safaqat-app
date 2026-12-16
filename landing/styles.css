@@ -2199,3 +2199,19 @@ img, svg, video { max-width: 100%; }
 .verified-label svg{width:14px;height:14px}
 .catalog-filters select{background:rgba(255,255,255,.75);border:1px solid var(--glass-stroke,#e5d5d5);font:inherit;color:inherit}
 .catalog-filters svg{width:16px;height:16px}
+
+/* ============================================================================
+ * 12. المساعد فوق الشريط السفلي العائم (مي جالسة / راوي بصورته الدائرية)
+ * الشريط ظاهر دائماً ولا يقصّ ما فوقه، والضغط يوجّه لحساب المتجر/تسجيل الدخول
+ * ========================================================================== */
+.mobile-action-dock { overflow: visible; }
+body { padding-bottom: 104px; }
+@media (max-width: 1023px) {
+  .mobile-action-dock {
+    transform: none; opacity: 1; pointer-events: auto;
+  }
+  .mobile-action-dock:has(> #sa-dock-btn) {
+    grid-template-columns: 1fr 1fr auto; align-items: center;
+  }
+  .site-footer { padding-bottom: calc(118px + var(--safe-bottom)); }
+}
