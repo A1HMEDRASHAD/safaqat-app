@@ -120,11 +120,26 @@
     for (const w of words) { if (w.length < 2) continue; if (norm(book.title).includes(w)) s += 6; else if (norm(book.authorName).includes(w)) s += 5; else if (norm(book.branch).includes(w) || norm(book.category).includes(w)) s += 4; else if (hay.includes(w)) s += 1; }
     return s;
   }
+  function ranked0(books,q){ const w=q.split(" ").filter(x=>x.length>2); const r=books.map(b=>[score(b,w),b]).sort((a,b)=>b[0]-a[0]); return r[0]?.[0]>0?r[0][1]:null; }
   const bookLine = b => `• «${b.title}» — ${b.authorName}${b.authorVerified ? " ✓" : ""} (${b.category}${b.branch ? " / " + b.branch : ""})${b.paperPrice ? " — " + b.paperPrice + " ج.م ورقي" : b.isFree ? " — مجاني" : ""}\n  ${b.url}`;
   async function answer(qRaw) {
     const q = norm(qRaw), books = await loadCatalog();
     const cats = [...new Set(books.map(b => b.category).filter(Boolean))];
     const nav = /وديني|ودني|خذني|افتح|روح|انتقل|دلني/.test(q);
+    if (pendingAction && /^(نعم|ايوه|أيوه|تمام|اكد|أكد|موافق)/.test(q)) { const a = pendingAction; pendingAction = null; return a(); }
+    if (pendingAction && /^(لا|الغ|إلغ)/.test(q)) { pendingAction = null; return "ألغيت الإجراء، لم يتغير شيء."; }
+    if (/طلباتي|فواتيري|فاتورتي|طلبات|فواتير/.test(q)) return myData("orders");
+    if (/اشتراكي|اشتراك vip|باقتي/.test(q)) return myData("sub");
+    if (/اضف|ضيف|حط/.test(q) && /سلة|السلة/.test(q)) {
+      const b = books.find(x => q.includes(norm(x.title))) || ranked0(books, q);
+      if (!b) return "قل اسم الكتاب بالضبط وأضيفه لسلتك.";
+      pendingAction = () => addToCart(b);
+      return `أضيف «${b.title}» (${b.paperPrice || 0} ج.م ورقي) إلى سلتك؟ قل «نعم» للتأكيد أو «لا» للإلغاء.`;
+    }
+    // ذوق المستخدم محلياً فقط لتغذية التوصية
+    try { const taste = JSON.parse(localStorage.getItem("sq_taste") || "{}");
+      for (const c of cats) if (q.includes(norm(c))) taste[c] = (taste[c]||0)+1;
+      localStorage.setItem("sq_taste", JSON.stringify(taste)); } catch {}
     // توجيه لصفحة
     if (nav) for (const [re, p, label] of PAGES) if (re.test(q)) return go(p === "home" ? "" : "?p=" + p, label);
     if (/التطبيق|صاد|تحميل/.test(q) && nav) return go("https://app.safaqatkitabiya.com/", "صفحة تطبيق صاد");
@@ -164,6 +179,43 @@
     if (/من انت|وش انت|ايش انت/.test(q))
       return "أنا مساعد دار صفقات كتابية: أعرف كتالوج الدار وفئاتها وكتّابها والاشتراك والشراء، وأوجّهك فعلياً لأي كتاب أو صفحة. لا أصل لأي بيانات حساسة.";
     return `لم أجد مطابقة دقيقة. جرّب اسم كتاب أو كاتب أو فئة من: ${cats.join("، ")}. أو قل «وديني للمكتبة/الاشتراكات/المؤلفين».`;
+  }
+
+  /* ---------- حساب المستخدم: بياناته هو فقط، وإجراءات بتأكيد ---------- */
+  let pendingAction = null;
+  async function fb() {
+    const client = await import(STORE + "/js/core/firebase-client.js").catch(() => null);
+    if (!client) return null;
+    const fs = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js");
+    return { ...client, ...fs };
+  }
+  async function myData(kind) {
+    const f = await fb(); const user = f?.auth?.currentUser;
+    if (!user) return "سجّل دخولك أولاً من صفحة الحساب، وبعدها أعرض لك بياناتك أنت فقط.\n" + STORE + "/?p=account";
+    try {
+      if (kind === "orders") {
+        const snap = await f.getDocs(f.query(f.collection(f.db, "orders"), f.where("userId", "==", user.uid)));
+        const orders = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+        if (!orders.length) return "لا طلبات في حسابك بعد. قل «وديني للمكتبة» ونبدأ.";
+        return `طلباتك وفواتيرك (${orders.length}):\n` + orders.slice(0,8).map(o =>
+          `• فاتورة ${o.orderNumber || o.id.slice(0,12)} — ${o.status || "جديد"} — ${o.total ?? ""} — ${(o.items||[]).map(i=>i.title).join("، ")}${o.createdAt?.seconds ? " — " + new Date(o.createdAt.seconds*1000).toLocaleDateString("ar-EG") : ""}`).join("\n")
+          + "\nالتفاصيل الكاملة والفاتورة PDF في حسابك: " + STORE + "/?p=account";
+      }
+      if (kind === "sub") {
+        const snap = await f.getDoc(f.doc(f.db, "subscriptions", (user.email||"").toLowerCase()));
+        if (!snap.exists()) return "لا اشتراك VIP نشط في حسابك. الباقات هنا:\n" + STORE + "/?p=subscriptions";
+        const d = snap.data();
+        return `اشتراكك: ${d.planName || d.packageName || "VIP"} — الحالة ${d.status || "نشط"}${d.expiresAt?.seconds ? " — ينتهي " + new Date(d.expiresAt.seconds*1000).toLocaleDateString("ar-EG") : ""}.`;
+      }
+    } catch (e) { return "تعذر قراءة بيانات حسابك الآن (" + (e.code || "خطأ") + "). جرّب من صفحة الحساب."; }
+  }
+  async function addToCart(book) {
+    const f = await fb(); const user = f?.auth?.currentUser;
+    const item = { type: "book", id: book.id, title: book.title, qty: 1, unitPrice: book.paperPrice || 0, image: book.cover || "" };
+    if (user && f) await f.setDoc(f.doc(f.db, "users", user.uid, "cart", "book_" + book.id), item);
+    else { const cart = JSON.parse(localStorage.getItem("safaqat_guest_cart_v2") || "[]"); cart.push({ cartKey: "book_" + book.id, ...item }); localStorage.setItem("safaqat_guest_cart_v2", JSON.stringify(cart)); }
+    return `أضفت «${book.title}» إلى سلتك ✓ أكمل من حسابك، والدفع لا يتم إلا بتأكيدك هناك.\n` + STORE + "/?p=account";
   }
   async function askModel(q) { // نموذج حقيقي إن فعّله الجسر بمفتاح خادمي
     try {
