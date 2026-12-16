@@ -66,6 +66,10 @@ const State = {
   packages: [],
   activeCategory: "all",
   searchQuery: "",
+  availabilityFilter: "all",
+  verifiedOnly: false,
+  sortMode: "featured",
+  visibleLimit: 24,
   viewMode: "shelves", // shelves | grid
   catalogError: false
 };
@@ -78,6 +82,17 @@ function escapeHtml(str) {
   return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function safeHttps(u){return /^https:\/\//i.test(String(u||""))?String(u):"";}
+/* بحث عميق: تطبيع عربي (همزات/تاء مربوطة/تشكيل/أرقام) وتطابق متعدد الكلمات بترتيب صلة */
+function normalizeAr(t){return String(t||"").toLowerCase().replace(/[\u064B-\u0652\u0640]/g,"").replace(/[إأآا]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
+function bookSearchScore(book,tokens){
+  const fields=[[book.title,10],[book.authorName,7],[book.category,4],[book.branch,4],[(book.tags||[]).join(" "),3],[book.description,1]];
+  let score=0;
+  for(const tok of tokens){let best=0;
+    for(const [val,w] of fields){const n=normalizeAr(val);if(!n)continue;
+      if(n===tok)best=Math.max(best,w*3);else if(n.startsWith(tok)||n.includes(" "+tok))best=Math.max(best,w*2);else if(n.includes(tok))best=Math.max(best,w);}
+    if(!best)return 0;score+=best;}
+  return score;
+}
 
 function refreshIcons(root = document) {
   if (window.lucide && typeof window.lucide.createIcons === "function") {
@@ -228,7 +243,8 @@ function openBookQuickModal(book) {
           <div class="live-book-author">
             <i data-lucide="feather"></i>
             <span>${escapeHtml(book.authorName || "مؤلف الدار")}</span>
-            ${State.verifiedAuthorIds.has(book.authorId) ? `<i data-lucide="badge-check" class="verified-dot"></i>` : ""}
+            ${book.authorVerified ? `<span class="verified-label"><i data-lucide="badge-check" class="verified-dot"></i>مؤلف موثّق لدى الدار</span>` : `<span style="color:var(--text-secondary);font-size:0.8rem;">غير موثّق بعد</span>`}
+            ${book.authorUrl ? `<a href="${escapeHtml(book.authorUrl)}" target="_blank" rel="noopener" style="font-size:0.82rem;">صفحة المؤلف بالمتجر</a>` : ""}
           </div>
           ${canBuyPaper ? `
             <div style="margin-top:4px;">
@@ -694,7 +710,7 @@ function renderCategoryPills() {
 
   strip.querySelectorAll("[data-cat-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      State.activeCategory = btn.getAttribute("data-cat-id") || "all";
+      State.activeCategory = btn.getAttribute("data-cat-id") || "all"; State.visibleLimit = 24;
       renderCategoryPills();
       renderLiveCatalog();
     });
@@ -736,19 +752,27 @@ function renderLiveCatalog() {
   }
 
   const activeCatObj = State.categories.find((c) => c.id === State.activeCategory);
-  const q = State.searchQuery.trim().toLowerCase();
-
-  const filtered = State.books.filter((book) => {
-    if (State.activeCategory !== "all") {
-      const catMatch = book.categoryId === State.activeCategory || book.category === activeCatObj?.name;
-      if (!catMatch) return false;
-    }
-    if (q) {
-      const hay = `${book.title || ""} ${book.authorName || ""} ${book.category || ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
+  const tokens = normalizeAr(State.searchQuery).split(" ").filter(Boolean);
+  let filtered = State.books.filter((book) => {
+    if (State.activeCategory !== "all" && book.category !== activeCatObj?.name) return false;
+    if (State.availabilityFilter === "digital" && book.availability === "paper_only") return false;
+    if (State.availabilityFilter === "paper" && book.availability === "ebook_only") return false;
+    if (State.availabilityFilter === "free" && !book.isFree) return false;
+    if (State.verifiedOnly && !book.authorVerified) return false;
     return true;
-  });
+  }).map((book) => ({ book, score: tokens.length ? bookSearchScore(book, tokens) : 0 }))
+    .filter((x) => !tokens.length || x.score > 0);
+  const byTitle = (a, b) => String(a.book.title).localeCompare(String(b.book.title), "ar");
+  if (tokens.length) filtered.sort((a, b) => b.score - a.score || byTitle(a, b));
+  else if (State.sortMode === "newest") filtered.sort((a, b) => String(b.book.updatedAt).localeCompare(String(a.book.updatedAt)));
+  else if (State.sortMode === "price-asc") filtered.sort((a, b) => (a.book.paperPrice || 0) - (b.book.paperPrice || 0));
+  else if (State.sortMode === "price-desc") filtered.sort((a, b) => (b.book.paperPrice || 0) - (a.book.paperPrice || 0));
+  else if (State.sortMode === "title") filtered.sort(byTitle);
+  else filtered.sort((a, b) => (b.book.isFeatured - a.book.isFeatured) || byTitle(a, b));
+  const totalFiltered = filtered.length;
+  filtered = filtered.slice(0, State.visibleLimit).map((x) => x.book);
+  const countEl = document.getElementById("catalog-results-count");
+  if (countEl) countEl.textContent = totalFiltered ? `عرض ${filtered.length} من ${totalFiltered} كتاباً حقيقياً` : "";
 
   if (filtered.length === 0) {
     stage.innerHTML = `
@@ -764,7 +788,9 @@ function renderLiveCatalog() {
     `;
     document.getElementById("btn-reset-live-filter")?.addEventListener("click", () => {
       State.activeCategory = "all";
-      State.searchQuery = "";
+      State.searchQuery = ""; State.availabilityFilter = "all"; State.verifiedOnly = false; State.visibleLimit = 24;
+      const af=document.getElementById("catalog-availability"); if(af)af.value="all";
+      const vo=document.getElementById("catalog-verified-only"); if(vo)vo.checked=false;
       const inp = document.getElementById("catalog-search-input");
       if (inp) inp.value = "";
       renderCategoryPills();
@@ -800,6 +826,7 @@ function renderLiveCatalog() {
                 ${hasDiscount ? `<span class="book-pill-badge discount">خصم ${pct}%</span>` : ""}
                 ${book.isFeatured ? `<span class="book-pill-badge featured">مختار</span>` : ""}
                 ${book.isFree ? `<span class="book-pill-badge free">مجاني</span>` : ""}
+                ${book.availability === "paper_only" ? `<span class="book-pill-badge">نسخة ورقية</span>` : book.availability === "ebook_only" ? `<span class="book-pill-badge">إلكتروني في صاد</span>` : ""}
               </div>
             </div>
 
@@ -808,7 +835,7 @@ function renderLiveCatalog() {
               <div class="live-book-author">
                 <i data-lucide="feather"></i>
                 <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(book.authorName || "مؤلف الدار")}</span>
-                ${isVerified ? `<i data-lucide="badge-check" class="verified-dot"></i>` : ""}
+                ${isVerified ? `<span class="verified-label" title="مؤلف موثّق لدى الدار"><i data-lucide="badge-check" class="verified-dot"></i>موثّق</span>` : ""}
               </div>
 
               <div class="live-book-foot">
@@ -828,7 +855,9 @@ function renderLiveCatalog() {
         `;
       }).join("")}
     </div>
+    ${totalFiltered > filtered.length ? `<div style="display:flex;justify-content:center;margin-top:18px;"><button type="button" id="btn-catalog-more" class="btn btn-glass-strong"><i data-lucide="library-big"></i><span>عرض المزيد من الرفوف (${totalFiltered - filtered.length} متبقٍ)</span></button></div>` : ""}
   `;
+  document.getElementById("btn-catalog-more")?.addEventListener("click", () => { State.visibleLimit += 24; renderLiveCatalog(); });
 
   stage.querySelectorAll("[data-book-id]").forEach((card) => {
     const open = () => {
@@ -892,10 +921,11 @@ async function loadLiveStoreData() {
     const r = await fetch("https://api.safaqatkitabiya.com/catalog/books.json");
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
-    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,category:b.category,paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.cover),url:safeHttps(b.url),availability:"both",paperStock:1}));
+    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,authorVerified:b.authorVerified===true,authorUrl:safeHttps(b.authorUrl),category:b.category,branch:b.branch||"",description:b.description||"",tags:Array.isArray(b.tags)?b.tags:[],availability:b.availability||"",isFree:b.isFree===true,isFeatured:b.isFeatured===true,pages:Number(b.pages||0),publishYear:Number(b.publishYear||0),rating:Number(b.rating||0),paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.cover),url:safeHttps(b.url),paperStock:1,hasDigitalCopy:b.availability!=="paper_only",updatedAt:b.updatedAt||""}));
+    State.verifiedAuthorIds=new Set(State.books.filter(b=>b.authorVerified&&b.authorId).map(b=>b.authorId));
     const cats=[...new Set(State.books.map(b=>b.category).filter(Boolean))];
     State.categories=cats.map((name,i)=>({id:"cat"+i,name}));
-    State.authorsCount=new Set(State.books.map(b=>b.authorName).filter(Boolean)).size;
+    State.authorsCount=Number(d.authorsCount||0)||new Set(State.books.map(b=>b.authorName).filter(Boolean)).size;
     State.packages=[];
     const statBooks=document.getElementById("stat-books-count"); const statAuthors=document.getElementById("stat-authors-count");
     if(statBooks)statBooks.textContent=State.books.length?String(State.books.length):"—";
@@ -933,9 +963,12 @@ function bindGlobalEvents() {
   });
 
   document.getElementById("catalog-search-input")?.addEventListener("input", (e) => {
-    State.searchQuery = e.target.value || "";
+    State.searchQuery = e.target.value || ""; State.visibleLimit = 24;
     renderLiveCatalog();
   });
+  document.getElementById("catalog-availability")?.addEventListener("change", (e) => { State.availabilityFilter = e.target.value; State.visibleLimit = 24; renderLiveCatalog(); });
+  document.getElementById("catalog-sort")?.addEventListener("change", (e) => { State.sortMode = e.target.value; State.visibleLimit = 24; renderLiveCatalog(); });
+  document.getElementById("catalog-verified-only")?.addEventListener("change", (e) => { State.verifiedOnly = e.target.checked; State.visibleLimit = 24; renderLiveCatalog(); });
 
   document.getElementById("landing-modal-close")?.addEventListener("click", closeModal);
   document.getElementById("landing-modal-backdrop")?.addEventListener("click", (e) => {

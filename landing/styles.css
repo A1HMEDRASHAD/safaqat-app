@@ -2193,3 +2193,9 @@ img, svg, video { max-width: 100%; }
   .telemetry-chip { flex-direction: column; text-align: center; }
   .dock-cta-btn { font-size: 0.8rem; padding-inline: 6px; }
 }
+
+/* بحث عميق وتوثيق مؤلف */
+.verified-label{display:inline-flex;align-items:center;gap:3px;color:#0a7d42;font-size:.72rem;font-weight:700;white-space:nowrap}
+.verified-label svg{width:14px;height:14px}
+.catalog-filters select{background:rgba(255,255,255,.75);border:1px solid var(--glass-stroke,#e5d5d5);font:inherit;color:inherit}
+.catalog-filters svg{width:16px;height:16px}

@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@500;700;800;900&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=20261216h" />
+  <link rel="stylesheet" href="./styles.css?v=20261216i" />
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
@@ -359,7 +359,7 @@
                 <input
                   type="search"
                   id="catalog-search-input"
-                  placeholder="ابحث بالعنوان أو المؤلف..."
+                  placeholder="ابحث بالعنوان أو المؤلف أو التصنيف أو النبذة..."
                   aria-label="ابحث في رفوف الكتب"
                 />
               </div>
@@ -375,6 +375,22 @@
                 </button>
               </div>
             </div>
+          </div>
+
+          <div class="catalog-filters" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;">
+            <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><i data-lucide="filter"></i>
+              <select id="catalog-availability" aria-label="نوع النسخة" style="border-radius:999px;padding:8px 12px;">
+                <option value="all">كل النسخ</option><option value="digital">إلكتروني في صاد</option>
+                <option value="paper">ورقي للشراء</option><option value="free">مجاني</option>
+              </select></label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><i data-lucide="arrow-up-down"></i>
+              <select id="catalog-sort" aria-label="ترتيب الكتب" style="border-radius:999px;padding:8px 12px;">
+                <option value="featured">المختارة أولاً</option><option value="newest">الأحدث</option>
+                <option value="title">العنوان أ-ي</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option>
+              </select></label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;cursor:pointer;">
+              <input type="checkbox" id="catalog-verified-only" /><i data-lucide="badge-check"></i><span>مؤلفون موثّقون فقط</span></label>
+            <span id="catalog-results-count" style="font-size:0.85rem;color:var(--text-secondary);"></span>
           </div>
 
           <!-- شريط التصنيفات الحية من Firestore -->
@@ -557,7 +573,7 @@
   <!-- إشعارات عائمة خفيفة -->
   <div id="landing-toast-region" class="toast-region" aria-live="polite"></div>
 
-  <script src="./config.js?v=20261216h"></script>
-  <script src="./app.js?v=20261216h"></script>
+  <script src="./config.js?v=20261216i"></script>
+  <script src="./app.js?v=20261216i"></script>
 </body>
 </html>
