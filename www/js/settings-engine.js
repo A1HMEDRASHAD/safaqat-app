@@ -8,8 +8,11 @@ import {
   auth,
   APP_VERSION,
   PUBLIC_SITE_URL,
+  PRIVACY_POLICY_URL,
+  DELETE_ACCOUNT_URL,
   BridgeClient,
-  logoutUser
+  logoutUser,
+  deleteCurrentAccount
 } from "./firebase-config.js";
 import {
   Store,
@@ -501,6 +504,112 @@ function openSupportSheet(ctx) {
 }
 
 /* ============================================================================
+ * حذف الحساب نهائياً من داخل التطبيق + رابط صفحة الحذف على الويب
+ * ========================================================================== */
+function openDeleteAccountSheet(ctx) {
+  if (!Store.user) {
+    ctx.promptLogin("سجّل دخولك أولاً لحذف حسابك.");
+    return;
+  }
+  const providerIds = (auth.currentUser?.providerData || [])
+    .map((p) => p?.providerId)
+    .filter(Boolean);
+  const needsPassword = providerIds.includes("password");
+
+  const slot = ctx.openSheet({
+    title: "حذف الحساب نهائياً",
+    icon: "user-x",
+    bodyHtml: `
+      <div style="display:flex;flex-direction:column;gap:12px;line-height:1.85;font-size:0.92rem;color:var(--text-secondary);">
+        <p>
+          سيُحذف حسابك في «صاد | صفقات كتابية» نهائياً ولا يمكن التراجع:
+          ملفاتك العائلية، تقدم القراءة، ملاحظاتك، اشتراكات البودكاست وتقدمها،
+          تقييماتك وتعليقاتك، واشتراك عضويتك المرتبط بهذا الحساب.
+        </p>
+        <p>
+          قد يلزم الاحتفاظ بسجلات الطلبات والفواتير في نظام المتجر للمدة التي
+          يفرضها القانون، كما هو موضّح في
+          <a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">سياسة الخصوصية</a>.
+          ويمكنك أيضاً طلب الحذف من
+          <a href="${DELETE_ACCOUNT_URL}" target="_blank" rel="noopener">صفحة حذف الحساب على موقعنا</a>
+          دون تثبيت التطبيق.
+        </p>
+        <form id="form-delete-account" style="display:flex;flex-direction:column;gap:12px;">
+          ${
+            needsPassword
+              ? `
+          <div class="field-group">
+            <label class="field-label" for="input-delete-password">كلمة المرور الحالية للتأكيد</label>
+            <input type="password" id="input-delete-password" class="field-input" dir="ltr"
+              autocomplete="current-password" required />
+          </div>`
+              : `<p>سنطلب منك تأكيد هويتك عبر Google قبل الحذف.</p>`
+          }
+          <div class="field-group">
+            <label class="field-label" for="input-delete-confirm">اكتب «حذف» للتأكيد</label>
+            <input type="text" id="input-delete-confirm" class="field-input" autocomplete="off" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="btn-delete-account-confirm" disabled>
+            <i data-lucide="trash-2"></i>
+            <span>حذف حسابي وبياناتي نهائياً</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-block" id="btn-delete-account-cancel">
+            <span>إلغاء والاحتفاظ بحسابي</span>
+          </button>
+        </form>
+      </div>
+    `
+  });
+  if (!slot) return;
+  ctx.refreshIcons?.(slot);
+
+  const confirmInput = slot.querySelector("#input-delete-confirm");
+  const submitBtn = slot.querySelector("#btn-delete-account-confirm");
+  confirmInput?.addEventListener("input", () => {
+    submitBtn.disabled = confirmInput.value.trim() !== "حذف";
+  });
+  slot.querySelector("#btn-delete-account-cancel")?.addEventListener("click", () => ctx.closeSheet());
+
+  slot.querySelector("#form-delete-account")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (confirmInput.value.trim() !== "حذف") return;
+    submitBtn.disabled = true;
+    try {
+      await deleteCurrentAccount({
+        password: slot.querySelector("#input-delete-password")?.value || ""
+      });
+      // تنظيف آثار الحساب المحلية على هذا الجهاز (لا يمس ملفات المستخدم المحلية).
+      try {
+        ["saad_active_profile_v3", "saad_guest_state_v3", "saad_core_cache_v3"].forEach((k) =>
+          localStorage.removeItem(k)
+        );
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith("saad_bio_cred_v2_"))
+          .forEach((k) => localStorage.removeItem(k));
+      } catch (_) {}
+      haptic("success");
+      ctx.closeSheet();
+      ctx.showToast("تم حذف حسابك وبياناتك نهائياً. شكراً لوقتك معنا.", "success", 4200);
+      ctx.navigate("discover", { replace: true });
+    } catch (err) {
+      const code = err?.code || "";
+      const msg =
+        code === "auth/wrong-password" || code === "auth/invalid-credential"
+          ? "كلمة المرور غير صحيحة، لم يُحذف الحساب."
+          : code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request"
+          ? "تم إلغاء تأكيد الهوية، لم يُحذف الحساب."
+          : code === "auth/requires-recent-login"
+          ? "يلزم تسجيل الدخول من جديد ثم إعادة محاولة الحذف."
+          : code === "permission-denied"
+          ? "تعذر حذف بعض البيانات حالياً؛ لم يُحذف حساب الدخول. اطلب الحذف من صفحة حذف الحساب على موقعنا."
+          : err?.message || "تعذر حذف الحساب حالياً، حاول مجدداً أو اطلب الحذف من موقعنا.";
+      ctx.showToast(msg, "danger", 4600);
+      submitBtn.disabled = confirmInput.value.trim() !== "حذف";
+    }
+  });
+}
+
+/* ============================================================================
  * 3. الشاشة الرئيسية لمركز الإعدادات والحساب (#settings)
  * ========================================================================== */
 
@@ -907,6 +1016,47 @@ export async function renderSettings(container, ctx) {
           <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
         </button>
 
+        <a class="settings-row" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="external-link"></i></span>
+            <div class="settings-row-text">
+              <strong>سياسة الخصوصية على موقعنا</strong>
+              <small dir="ltr">safaqatkitabiya.com/privacy.html</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </a>
+
+        <a class="settings-row" href="${DELETE_ACCOUNT_URL}" target="_blank" rel="noopener">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="user-x"></i></span>
+            <div class="settings-row-text">
+              <strong>صفحة حذف الحساب على موقعنا</strong>
+              <small>طلب حذف الحساب والبيانات دون التطبيق</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </a>
+
+        ${
+          user
+            ? `
+          <button type="button" class="settings-row" id="btn-set-delete-account">
+            <div class="settings-row-main">
+              <span class="settings-row-icon" style="background:var(--danger-soft);color:var(--danger);">
+                <i data-lucide="trash-2"></i>
+              </span>
+              <div class="settings-row-text">
+                <strong style="color:var(--danger);">حذف الحساب نهائياً</strong>
+                <small>حذف حسابك وبياناتك من داخل التطبيق، بلا تراجع</small>
+              </div>
+            </div>
+            <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+          </button>
+        `
+            : ""
+        }
+
         ${
           user
             ? `
@@ -1119,6 +1269,10 @@ export async function renderSettings(container, ctx) {
     await logoutUser();
     ctx.showToast("تم تسجيل الخروج بنجاح.", "success");
     ctx.navigate("discover", { replace: true });
+  });
+
+  container.querySelector("#btn-set-delete-account")?.addEventListener("click", () => {
+    openDeleteAccountSheet(ctx);
   });
 }
 

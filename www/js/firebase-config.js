@@ -17,7 +17,11 @@ import {
   sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
-  updateProfile
+  updateProfile,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
   getFirestore,
@@ -48,6 +52,8 @@ import { getNativeBridge, isNativeApp } from "./native-bridge.js";
 
 export const APP_VERSION = "1.0.0";
 export const PUBLIC_SITE_URL = "https://safaqatkitabiya.com";
+export const PRIVACY_POLICY_URL = "https://safaqatkitabiya.com/privacy.html";
+export const DELETE_ACCOUNT_URL = "https://safaqatkitabiya.com/delete-account.html";
 export const BRIDGE_BASE_URL = "https://safaqat-bridge.a1hmedrashad.workers.dev";
 
 export const firebaseConfig = {
@@ -156,6 +162,172 @@ export async function logoutUser() {
     await nb.FirebaseAuthentication.signOut().catch(() => {});
   }
   await signOut(auth);
+}
+
+/* ============================================================================
+ * حذف الحساب نهائياً من داخل التطبيق (متطلب Google Play)
+ * 1) إعادة مصادقة حديثة قبل أي حذف (كلمة مرور أو Google).
+ * 2) حذف بيانات المستخدم في Firestore: مستند users/{uid} ومجموعاته الفرعية
+ *    (الملفات، الأجهزة، تقدم القراءة، الملاحظات، اشتراكات/تقدم البودكاست)،
+ *    وتقييماته (مع تصحيح مجاميع تقييم الكتب) وتعليقاته وتذاكر دعمه
+ *    ومقتطفاته كمؤلف، وإزالة معرّفه من likedBy لدى الآخرين،
+ *    ومستند اشتراكه subscriptions/{email}.
+ * 3) حذف مستخدم Firebase Auth نفسه أخيراً.
+ * إن رفضت قواعد Firestore أي حذف يُوقف التنفيذ قبل حذف حساب الدخول،
+ * حتى لا يُدّعى حذف بيانات ما تزال موجودة؛ عندها تُستخدم صفحة الويب
+ * DELETE_ACCOUNT_URL لطلب الحذف يدوياً.
+ * ملاحظة: سجلات الطلبات/الفواتير في نظام المتجر (خارج هذا التطبيق) قد
+ * يلزم الاحتفاظ بها قانونياً؛ يُفصح عن ذلك في سياسة الخصوصية وصفحة الحذف.
+ * ========================================================================== */
+
+async function reauthenticateCurrentUser(user, password) {
+  const providerIds = (user.providerData || []).map((p) => p?.providerId).filter(Boolean);
+
+  if (providerIds.includes("password")) {
+    if (!password) {
+      const err = new Error("أدخل كلمة المرور الحالية لتأكيد حذف الحساب.");
+      err.code = "saad/password-required";
+      throw err;
+    }
+    const credential = EmailAuthProvider.credential(user.email || "", String(password));
+    await reauthenticateWithCredential(user, credential);
+    return;
+  }
+
+  if (providerIds.includes("google.com")) {
+    const nb = getNativeBridge();
+    if (isNativeApp() && nb?.FirebaseAuthentication?.signInWithGoogle) {
+      const nativeRes = await nb.FirebaseAuthentication.signInWithGoogle({
+        skipNativeAuth: false
+      });
+      const idToken = nativeRes?.credential?.idToken || "";
+      const accessToken = nativeRes?.credential?.accessToken || "";
+      if (!idToken && !accessToken) {
+        const err = new Error("تم إلغاء تأكيد الهوية عبر Google، لم يُحذف الحساب.");
+        err.code = "auth/popup-closed-by-user";
+        throw err;
+      }
+      const credential = GoogleAuthProvider.credential(idToken || null, accessToken || null);
+      await reauthenticateWithCredential(user, credential);
+      return;
+    }
+    await reauthenticateWithPopup(user, googleProvider);
+  }
+  // مزوّد آخر/مجهول: نترك deleteUser يفرض شرط تسجيل الدخول الحديث إن لزم.
+}
+
+async function deleteDocsInBatches(refs) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+  return refs.length;
+}
+
+async function deleteQueryDocs(collectionName, field, value) {
+  const snap = await getDocs(query(collection(db, collectionName), where(field, "==", value)));
+  return deleteDocsInBatches(snap.docs.map((d) => d.ref));
+}
+
+export async function deleteCurrentAccount({ password = "" } = {}) {
+  const user = auth.currentUser;
+  if (!user) {
+    const err = new Error("لا يوجد حساب مسجّل الدخول لحذفه.");
+    err.code = "saad/no-current-user";
+    throw err;
+  }
+  const uid = user.uid;
+  const email = String(user.email || "").toLowerCase().trim();
+  const summary = { uid, deleted: {} };
+
+  // إعادة المصادقة أولاً: لا حذف لأي بيانات قبل التأكد من الهوية حديثاً.
+  await reauthenticateCurrentUser(user, password);
+
+  // تقييمات المستخدم مع تصحيح مجاميع الكتب (نفس منطق submitBookReview عكسياً).
+  const reviewsSnap = await getDocs(
+    query(collection(db, "reviews"), where("userId", "==", uid))
+  );
+  let reviewsDeleted = 0;
+  for (const reviewDoc of reviewsSnap.docs) {
+    const data = reviewDoc.data() || {};
+    const bookId = String(data.bookId || "");
+    if (bookId) {
+      await runTransaction(db, async (tx) => {
+        const [revSnap, bookSnap] = await Promise.all([
+          tx.get(reviewDoc.ref),
+          tx.get(doc(db, "books", bookId))
+        ]);
+        if (!revSnap.exists()) return;
+        if (bookSnap.exists()) {
+          const bookData = bookSnap.data() || {};
+          const stars = Number(revSnap.data()?.rating || 0);
+          const ratingSum = Math.max(0, Number(bookData.ratingSum || 0) - stars);
+          const ratingCount = Math.max(
+            0,
+            Number(bookData.ratingCount || bookData.ratingsCount || 0) - 1
+          );
+          const ratingAvg = ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0;
+          tx.update(doc(db, "books", bookId), { ratingSum, ratingCount, ratingAvg });
+        }
+        tx.delete(reviewDoc.ref);
+      });
+    } else {
+      await deleteDoc(reviewDoc.ref);
+    }
+    reviewsDeleted += 1;
+  }
+  summary.deleted.reviews = reviewsDeleted;
+
+  // إزالة معرّف المستخدم من إعجابات الآخرين (likedBy) مع إنقاص العدّاد.
+  for (const collectionName of ["comments", "reviews"]) {
+    const likedSnap = await getDocs(
+      query(collection(db, collectionName), where("likedBy", "array-contains", uid))
+    );
+    const own = likedSnap.docs.filter((d) => d.data()?.userId !== uid);
+    for (let i = 0; i < own.length; i += 400) {
+      const batch = writeBatch(db);
+      own.slice(i, i + 400).forEach((d) =>
+        batch.update(d.ref, { likedBy: arrayRemove(uid), likesCount: increment(-1) })
+      );
+      await batch.commit();
+    }
+    summary.deleted[`likedBy_${collectionName}`] = own.length;
+  }
+
+  summary.deleted.comments = await deleteQueryDocs("comments", "userId", uid);
+  summary.deleted.support_tickets = await deleteQueryDocs("support_tickets", "userId", uid);
+  summary.deleted.author_snippets = await deleteQueryDocs("author_snippets", "userId", uid);
+
+  // مستند اشتراك العضوية المرتبط بالبريد.
+  if (email) {
+    await deleteDoc(doc(db, "subscriptions", email));
+    summary.deleted.subscriptions = 1;
+  }
+
+  // مجموعات المستخدم الفرعية ثم مستنده الرئيسي.
+  const subcollections = [
+    "profiles",
+    "devices",
+    "reading_progress",
+    "notes",
+    "podcast_subscriptions",
+    "podcast_progress"
+  ];
+  for (const sub of subcollections) {
+    const snap = await getDocs(collection(db, "users", uid, sub));
+    summary.deleted[`users/${sub}`] = await deleteDocsInBatches(snap.docs.map((d) => d.ref));
+  }
+  await deleteDoc(doc(db, "users", uid));
+  summary.deleted["users"] = 1;
+
+  // أخيراً: حذف حساب الدخول نفسه وتسجيل الخروج من الجسر الأصلي.
+  await deleteUser(user);
+  const nb = getNativeBridge();
+  if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
+    await nb.FirebaseAuthentication.signOut().catch(() => {});
+  }
+  return summary;
 }
 
 /* ============================================================================
