@@ -14,7 +14,7 @@
 html{scroll-behavior:smooth}
 body{margin:0;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.75;overflow-x:hidden}
 a{color:var(--brand);text-decoration:none}
-a:focus-visible,summary:focus-visible{outline:3px solid rgba(198,40,40,.45);outline-offset:3px;border-radius:8px}
+a:focus-visible,summary:focus-visible{outline:3px solid rgba(198,40,40,.45);outline-offset:3px;border-radius:14px}
 .bg{position:fixed;inset:0;z-index:-1;background:linear-gradient(160deg,#FFF8F4,#FDECEC 45%,#FFF3E8);overflow:hidden}
 .orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55}
 .orb-a{width:520px;height:520px;background:#F3B4B4;top:-180px;inset-inline-start:-120px}
@@ -34,7 +34,7 @@ a:focus-visible,summary:focus-visible{outline:3px solid rgba(198,40,40,.45);outl
 .glass-chip{border-radius:999px;padding:4px 14px;font-size:.85rem;font-weight:700;color:var(--brand);display:inline-block}
 .glass-frame{position:relative;border-radius:var(--radius-cover);padding:5px;background:var(--glass-frame-border);box-shadow:var(--shadow-cover);overflow:hidden;display:inline-flex}
 .glass-frame::after{content:"";position:absolute;inset:0;background:var(--glass-cover-sheen);pointer-events:none;border-radius:inherit}
-.glass-frame img{border-radius:10px;display:block}
+.glass-frame img{border-radius:16px;display:block}
 
 /* شريط علوي */
 .topbar{position:sticky;top:12px;z-index:20;margin:12px auto 0;max-width:1160px;width:calc(100% - 28px);border-radius:20px;padding:10px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
