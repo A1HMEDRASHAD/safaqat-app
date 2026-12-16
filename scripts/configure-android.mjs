@@ -1378,6 +1378,22 @@ function writeAndroidResources() {
     fs.writeFileSync(path.join(drawableDir, filename), content, "utf8");
   }
 
+  // اسم التطبيق الظاهر في المشغّل والمتجر
+  const stringsPath = path.join(valuesDir, "strings.xml");
+  if (fs.existsSync(stringsPath)) {
+    let strings = fs.readFileSync(stringsPath, "utf8");
+    const appDisplayName = "صاد | صفقات كتابية";
+    for (const key of ["app_name", "title_activity_main"]) {
+      const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
+      if (re.test(strings)) {
+        strings = strings.replace(re, `$1${appDisplayName}$2`);
+      } else {
+        strings = strings.replace("</resources>", `    <string name="${key}">${appDisplayName}</string>\n</resources>`);
+      }
+    }
+    fs.writeFileSync(stringsPath, strings, "utf8");
+  }
+
   const stylesPath = path.join(valuesDir, "styles.xml");
   if (fs.existsSync(stylesPath)) {
     let styles = fs.readFileSync(stylesPath, "utf8");
@@ -1426,9 +1442,9 @@ function patchAndroidManifest() {
   if (!xml.includes('android:supportsRtl="true"')) {
     xml = xml.replace(/<application\b/, `<application android:supportsRtl="true"`);
   }
-  if (!xml.includes('android:usesCleartextTraffic="true"')) {
-    xml = xml.replace(/<application\b/, `<application android:usesCleartextTraffic="true"`);
-  }
+  // أمان: لا حركة مرور غير مشفرة إطلاقاً (كل الاتصالات HTTPS).
+  xml = xml.replace(/\s*android:usesCleartextTraffic="(?:true|false)"/g, "");
+  xml = xml.replace(/<application\b/, `<application android:usesCleartextTraffic="false"`);
 
   if (!xml.includes("com.google.firebase.messaging.default_notification_icon")) {
     const fcmMeta = `
@@ -1463,8 +1479,6 @@ function patchAndroidManifest() {
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="safaqatkitabiya.com" />
                 <data android:scheme="https" android:host="www.safaqatkitabiya.com" />
-                <data android:scheme="http" android:host="safaqatkitabiya.com" />
-                <data android:scheme="http" android:host="www.safaqatkitabiya.com" />
             </intent-filter>
 
             <!-- Custom Deep Link Scheme: saad:// -->
@@ -1504,7 +1518,7 @@ function patchAndroidManifest() {
 }
 
 /* ============================================================================
- * 7. ضبط variables.gradle وbuild.gradle (minSdk 23 + androidx.media + Firebase BoM)
+ * 7. ضبط variables.gradle وbuild.gradle (minSdk>=24، compile/targetSdk 36 + androidx.media + Firebase BoM)
  * ========================================================================== */
 function patchGradleFiles() {
   const varsGradlePath = path.join(ANDROID_DIR, "variables.gradle");
@@ -1512,8 +1526,17 @@ function patchGradleFiles() {
     let varsGradle = fs.readFileSync(varsGradlePath, "utf8");
     varsGradle = varsGradle.replace(/minSdkVersion\s*=\s*(\d+)/, (_, v) => {
       const num = Number(v);
-      return `minSdkVersion = ${Number.isFinite(num) && num >= 23 ? num : 23}`;
+      return `minSdkVersion = ${Number.isFinite(num) && num >= 24 ? num : 24}`;
     });
+    // Google Play: targetSdk 36 إلزامي للتطبيقات الجديدة (Capacitor 8).
+    for (const key of ["compileSdkVersion", "targetSdkVersion"]) {
+      const re = new RegExp(`${key}\\s*=\\s*\\d+`);
+      if (re.test(varsGradle)) {
+        varsGradle = varsGradle.replace(re, `${key} = 36`);
+      } else {
+        varsGradle = varsGradle.replace(/ext\s*\{/, `ext {\n    ${key} = 36`);
+      }
+    }
     fs.writeFileSync(varsGradlePath, varsGradle, "utf8");
   }
 
@@ -1523,7 +1546,7 @@ function patchGradleFiles() {
     if (!rootGradle.includes("com.google.gms:google-services")) {
       rootGradle = rootGradle.replace(
         /dependencies\s*\{/,
-        `dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'`
+        `dependencies {\n        classpath 'com.google.gms:google-services:4.4.4'`
       );
       fs.writeFileSync(rootGradlePath, rootGradle, "utf8");
     }
@@ -1539,16 +1562,16 @@ function patchGradleFiles() {
   const envVersionCode = process.env.SAAD_VERSION_CODE;
   const envVersionName = process.env.SAAD_VERSION_NAME;
   if (envVersionCode && /^\d+$/.test(envVersionCode)) {
-    gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${envVersionCode}`);
+    gradle = gradle.replace(/versionCode(\s*=?\s*)\d+/, `versionCode$1${envVersionCode}`);
   }
   if (envVersionName) {
-    gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${envVersionName}"`);
+    gradle = gradle.replace(/versionName(\s*=?\s*)"[^"]*"/, `versionName$1"${envVersionName}"`);
   }
 
   const extraDeps = [
     `implementation "androidx.biometric:biometric:1.1.0"`,
     `implementation "androidx.media:media:1.7.0"`,
-    `implementation platform("com.google.firebase:firebase-bom:33.5.1")`,
+    `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`
   ];
 
@@ -1583,7 +1606,7 @@ function patchGradleFiles() {
   }
 
   fs.writeFileSync(appGradlePath, gradle, "utf8");
-  console.log("[SAAD Android] Patched variables.gradle (minSdk 23) & build.gradle (+androidx.media).");
+  console.log("[SAAD Android] Patched variables.gradle (minSdk>=24, compile/targetSdk 36) & build.gradle (+androidx.media).");
 }
 
 function main() {
