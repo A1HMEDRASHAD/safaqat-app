@@ -1,73 +1,959 @@
-(function () {
-  "use strict";
-  var cfg = window.SAAD_LANDING_CONFIG || {};
-  var links = cfg.links || {};
-  var dl = cfg.download || {};
+/* ============================================================================
+ * landing/app.js
+ * الصفحة التعريفية الحيّة لـ app.safaqatkitabiya.com
+ * - محرك فيزيائي منعدم الجاذبية بقصور ذاتي (Inertia) وبارالاكس (فأرة/لمس/إمالة)
+ * - ربط مباشر وقراءة فقط من كتالوج الكتالوج العام الحقيقي لمتجر دار صفقات كتابية
+ * - مستقل تماماً داخل مجلد landing دون المساس بملفات المتجر أو لوحة التحكم
+ * ========================================================================== */
 
-  document.querySelectorAll("[data-link]").forEach(function (a) {
-    var key = a.getAttribute("data-link");
-    if (key === "email" && links.email) a.href = "mailto:" + links.email;
-    else if (links[key]) a.href = links[key];
+
+/* ============================================================================
+ * 1. إعدادات الصفحة التعريفية والروابط المرجعية (مكان واحد واضح للتعديل)
+ *    ملاحظة: روابط APK والربط العميق تُقرأ تلقائياً من settings/public في الكتالوج العام،
+ *    وتعمل القيم الاحتياطية أدناه في حال عدم ضبطها في لوحة التحكم أو تعذّر الاتصال.
+ * ========================================================================== */
+const LANDING_CONFIG = {
+  storeWebUrl: "https://safaqatkitabiya.com",
+  appLandingUrl: "https://app.safaqatkitabiya.com",
+  androidPackageName: "com.safaqatkitabiya.saad",
+
+  // روابط احتياطية ثابتة (تتغلّب عليها روابط لوحة التحكم settings/public.appLinks تلقائياً إن وُجدت)
+  fallbackDirectApkUrl: (window.SAAD_LANDING_CONFIG&&window.SAAD_LANDING_CONFIG.download&&window.SAAD_LANDING_CONFIG.download.url)||"",
+  fallbackGooglePlayUrl: "",
+  fallbackAppGalleryUrl: "",
+  fallbackDeepLinkScheme: "saad://",
+
+  // عدد الكتب المعروضة في رفوف الصفحة التعريفية
+  catalogLimit: 24,
+
+};
+
+/* ============================================================================
+ * 2. الحالة العامة (بيانات حقيقية فقط من الكتالوج العام)
+ * ========================================================================== */
+const State = {
+  labels: {
+    appName: "صاد",
+    siteName: "دار صفقات كتابية للنشر والتوزيع",
+    appPromoSubtitle: ""
+  },
+  branding: {
+    primaryColor: "#C62828",
+    primaryDark: "#A51D24",
+    logoUrl: "",
+    appIconUrl: "",
+    faviconUrl: "",
+    appPromo: null
+  },
+  settings: {
+    currency: "ج.م",
+    siteSubscriptionSalesEnabled: true,
+    appLinks: {
+      directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl,
+      directApkEnabled: true,
+      googlePlayUrl: LANDING_CONFIG.fallbackGooglePlayUrl,
+      googlePlayEnabled: Boolean(LANDING_CONFIG.fallbackGooglePlayUrl),
+      appGalleryUrl: LANDING_CONFIG.fallbackAppGalleryUrl,
+      appGalleryEnabled: Boolean(LANDING_CONFIG.fallbackAppGalleryUrl),
+      deepLinkScheme: LANDING_CONFIG.fallbackDeepLinkScheme,
+      webBaseUrl: LANDING_CONFIG.storeWebUrl
+    }
+  },
+  categories: [],
+  books: [],
+  authorsCount: 0,
+  verifiedAuthorIds: new Set(),
+  packages: [],
+  activeCategory: "all",
+  searchQuery: "",
+  viewMode: "shelves", // shelves | grid
+  catalogError: false
+};
+
+
+/* ============================================================================
+ * 3. أدوات مساعدة آمنة (بدون أي إيموجي)
+ * ========================================================================== */
+function escapeHtml(str) {
+  return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function safeHttps(u){return /^https:\/\//i.test(String(u||""))?String(u):"";}
+
+function refreshIcons(root = document) {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    window.lucide.createIcons({ root });
+  }
+}
+
+function formatCurrency(amount, currency = State.settings.currency || "ر.س") {
+  return `${Number(amount || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${currency}`;
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || "#C62828").replace("#", "");
+  if (clean.length !== 6) return `rgba(198, 40, 40, ${alpha})`; const r = parseInt(clean.slice(0, 2), 16); const g = parseInt(clean.slice(2, 4), 16); const b = parseInt(clean.slice(4, 6), 16); return `rgba(${r}, ${g},${b}, ${alpha})`; }  function getStoreBaseUrl() { return String(State.settings.appLinks?.webBaseUrl || LANDING_CONFIG.storeWebUrl).replace(/\/+$/, ""); }  function getResolvedAppLinks() { const live = State.settings.appLinks || {}; return { directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl || live.directApkUrl || "", googlePlayUrl: (live.googlePlayEnabled && live.googlePlayUrl) || LANDING_CONFIG.fallbackGooglePlayUrl || "", appGalleryUrl: (live.appGalleryEnabled && live.appGalleryUrl) || LANDING_CONFIG.fallbackAppGalleryUrl || "", deepLinkScheme: "saad://" }; }  function showToast(message, type = "info", duration = 3400) { const region = document.getElementById("landing-toast-region"); if (!region) return; while (region.children.length >= 3) region.firstElementChild?.remove();  const iconMap = { success: "check-circle-2", warning: "alert-circle", danger: "alert-circle", info: "info" };  const el = document.createElement("div"); el.className = `toast-pill ${type}`;
+  el.innerHTML = `<i data-lucide="${iconMap[type] || "info"}"></i><span>${escapeHtml(message)}</span>`;
+  region.appendChild(el);
+  refreshIcons(el);
+
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transition = "opacity 0.25s ease";
+    setTimeout(() => el.remove(), 260);
+  }, duration);
+}
+
+/* ============================================================================
+ * 4. النوافذ الزجاجية وإجراءات «تحميل APK» و«فتح تطبيق صاد»
+ * ========================================================================== */
+function openModal({ title, icon = "sparkles", bodyHtml = "" }) {
+  const backdrop = document.getElementById("landing-modal-backdrop");
+  const titleEl = document.getElementById("landing-modal-title");
+  const iconWrap = document.getElementById("landing-modal-icon-wrap");
+  const bodyEl = document.getElementById("landing-modal-body");
+  if (!backdrop || !titleEl || !bodyEl) return;
+
+  titleEl.textContent = title;
+  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${escapeHtml(icon)}"></i>`; bodyEl.innerHTML = bodyHtml;  backdrop.classList.remove("hidden"); document.body.classList.add("modal-open"); refreshIcons(backdrop); }  function closeModal() { const backdrop = document.getElementById("landing-modal-backdrop"); if (!backdrop) return; backdrop.classList.add("hidden"); document.body.classList.remove("modal-open"); const bodyEl = document.getElementById("landing-modal-body"); if (bodyEl) bodyEl.innerHTML = ""; }  function openDownloadOptionsModal(reasonText = "") { const links = getResolvedAppLinks(); const appName = State.labels.appName || "ص"; const hasAny = Boolean(links.directApkUrl || links.googlePlayUrl || links.appGalleryUrl);  openModal({ title: `تحميل تطبيق «${appName}»`,
+    icon: "download",
+    bodyHtml: `
+      ${reasonText ? `<p style="color:var(--text-secondary);font-size:0.92rem;">${escapeHtml(reasonText)}</p>` : ""}
+      ${hasAny ? `
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${links.directApkUrl ? `
+            <a href="${escapeHtml(links.directApkUrl)}" target="_blank" rel="noopener" class="btn btn-crimson btn-lg">
+              <i data-lucide="download"></i>
+              <span>تحميل ملف APK المباشر</span>
+            </a>
+          ` : ""}
+          ${links.googlePlayUrl ? `
+            <a href="${escapeHtml(links.googlePlayUrl)}" target="_blank" rel="noopener" class="btn btn-glass-strong btn-lg">
+              <i data-lucide="smartphone"></i>
+              <span>التثبيت من Google Play</span>
+            </a>
+          ` : ""}
+          ${links.appGalleryUrl ? `
+            <a href="${escapeHtml(links.appGalleryUrl)}" target="_blank" rel="noopener" class="btn btn-glass btn-lg">
+              <i data-lucide="store"></i>
+              <span>التثبيت من المتجر البديل</span>
+            </a>
+          ` : ""}
+        </div>
+      ` : `
+        <div style="padding:16px;border-radius:18px;background:var(--bg-canvas);border:1px solid var(--glass-stroke);display:flex;flex-direction:column;gap:10px;">
+          <p style="font-size:0.92rem;color:var(--text-secondary);">
+            رابط ملف الـ APK غير مضبوط بعد في إعدادات المتجر (<code>settings/public.appLinks.directApkUrl</code>) أو في إعدادات الصفحة التعريفية.
+          </p>
+          <a href="${escapeHtml(getStoreBaseUrl())}" target="_blank" rel="noopener" class="btn btn-crimson">
+            <i data-lucide="store"></i>
+            <span>الانتقال إلى متجر دار صفقات كتابية</span>
+          </a>
+        </div>
+      `}
+    `
+  });
+}
+
+function handleDownloadApk() {
+  const links = getResolvedAppLinks();
+  if (links.directApkUrl) {
+    showToast("جاري بدء تحميل النسخة الرسمية APK...", "success", 2600);
+    window.open(links.directApkUrl, "_blank", "noopener");
+    return;
+  }
+  openDownloadOptionsModal("اختر وسيلة التثبيت المتاحة لتطبيق صاد على جهازك:");
+}
+
+function handleOpenApp(deepPath = "home") {
+  const links = getResolvedAppLinks();
+  const cleanPath = String(deepPath || "home").replace(/^\/+/, "");
+  const customSchemeUrl = `${links.deepLinkScheme}/${cleanPath}`; const isAndroid = /android/i.test(navigator.userAgent);  const startedAt = Date.now(); let appOpened = false;  const markOpened = () => { appOpened = true; }; window.addEventListener("blur", markOpened, { once: true }); document.addEventListener("visibilitychange", () => { if (document.hidden) appOpened = true; }, { once: true });  window.location.href = isAndroid ? `intent://${cleanPath}#Intent;scheme=saad;package=${LANDING_CONFIG.androidPackageName};S.browser_fallback_url=${encodeURIComponent(location.href)};end` : customSchemeUrl;  setTimeout(() => { window.removeEventListener("blur", markOpened); if (!appOpened && Date.now() - startedAt < 2300) { const appName = State.labels.appName || "ص"; openModal({ title: `فتح تطبيق «${appName}»`,
+        icon: "smartphone",
+        bodyHtml: `
+          <p style="color:var(--text-secondary);font-size:0.92rem;line-height:1.75;">
+            يبدو أن تطبيق «${escapeHtml(appName)}» غير مثبّت على هذا الجهاز أو أن المتصفح يحتاج تأكيد الفتح يدوياً.
+          </p>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <a href="${escapeHtml(customSchemeUrl)}" class="btn btn-dark-glass btn-lg">
+              <i data-lucide="external-link"></i>
+              <span>محاولة فتح تطبيق صاد مرة أخرى</span>
+            </a>
+            ${isAndroid ? ` <a href="${escapeHtml(`intent://${cleanPath}#Intent;scheme=${links.deepLinkScheme.replace(/:.*/, "")};package=${LANDING_CONFIG.androidPackageName};end`)}" class="btn btn-glass-strong">
+                <i data-lucide="smartphone"></i>
+                <span>فتح عبر نظام Android Intent</span>
+              </a>
+            ` : ""}
+            ${links.directApkUrl ? `
+              <a href="${escapeHtml(links.directApkUrl)}" target="_blank" rel="noopener" class="btn btn-crimson btn-lg">
+                <i data-lucide="download"></i>
+                <span>تحميل APK وتثبيت التطبيق الآن</span>
+              </a>
+            ` : `
+              <a href="${escapeHtml(getStoreBaseUrl())}" target="_blank" rel="noopener" class="btn btn-crimson">
+                <i data-lucide="store"></i>
+                <span>زيارة المتجر الرسمي</span>
+              </a>
+            `}
+          </div>
+        `
+      });
+    }
+  }, 1150);
+}
+
+function openBookQuickModal(book) {
+  const currency = State.settings.currency || "ر.س";
+  const appName = State.labels.appName || "ص";
+  const storeBookUrl = `${getStoreBaseUrl()}/?p=book&id=${encodeURIComponent(book.id)}`;
+  const canBuyPaper =
+    (book.availability === "both" || book.availability === "paper_only" || !book.availability) &&
+    Number(book.paperStock ?? 1) > 0;
+  const hasDiscount = book.oldPaperPrice && Number(book.oldPaperPrice) > Number(book.paperPrice || 0);
+
+  openModal({
+    title: book.title || "تفاصيل الكتاب",
+    icon: "book-open",
+    bodyHtml: `
+      <div class="modal-book-layout">
+        ${book.coverUrl
+          ? `<img class="modal-book-cover" src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title)}" />`
+          : `<div class="modal-book-cover live-book-placeholder"><i data-lucide="book-open"></i></div>`
+        }
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${book.category ? `<span class="section-kicker" style="margin:0;">${escapeHtml(book.category)}</span>` : ""}
+            ${book.isFree ? `<span class="book-pill-badge free">مجاني في تطبيق ${escapeHtml(appName)}</span>` : ""}
+          </div>
+          <h4 style="font-size:1.18rem;line-height:1.35;">${escapeHtml(book.title || "")}</h4>
+          <div class="live-book-author">
+            <i data-lucide="feather"></i>
+            <span>${escapeHtml(book.authorName || "مؤلف الدار")}</span>
+            ${State.verifiedAuthorIds.has(book.authorId) ? `<i data-lucide="badge-check" class="verified-dot"></i>` : ""}
+          </div>
+          ${canBuyPaper ? `
+            <div style="margin-top:4px;">
+              <span class="live-price tabular-nums" style="font-size:1.25rem;">${formatCurrency(book.paperPrice || 0, currency)}</span>
+              ${hasDiscount ? `<span class="live-price-old tabular-nums">${formatCurrency(book.oldPaperPrice, currency)}</span>` : ""}
+            </div>
+          ` : ""}
+          <p style="font-size:0.88rem;color:var(--text-secondary);line-height:1.75;margin-top:4px;">
+            ${escapeHtml((book.description || "إصدار متوفر عبر دار صفقات كتابية للنشر والتوزيع.").slice(0, 260))}
+          </p>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--glass-stroke);">
+        ${book.hasDigitalCopy ? `
+          <button type="button" id="modal-open-book-in-app" class="btn btn-crimson" style="flex:1;">
+            <i data-lucide="smartphone"></i>
+            <span>افتح الكتاب في تطبيق «${escapeHtml(appName)}»</span>
+          </button>
+        ` : ""}
+        <a href="${escapeHtml(storeBookUrl)}" target="_blank" rel="noopener" class="btn btn-glass-strong" style="flex:1;">
+          <i data-lucide="store"></i>
+          <span>صفحة الكتاب في المتجر</span>
+          <i data-lucide="arrow-up-left"></i>
+        </a>
+      </div>
+    `
   });
 
-  var btn = document.querySelector("[data-download]");
-  var label = document.querySelector("[data-download-label]");
-  var note = document.querySelector("[data-download-note]");
-  if (btn && dl.url && (dl.mode === "apk" || dl.mode === "play")) {
-    btn.href = dl.url;
-    btn.removeAttribute("aria-disabled");
-    btn.classList.remove("is-pending");
-    if (dl.mode === "play") {
-      btn.target = "_blank";
-      btn.rel = "noopener";
-      if (label) label.textContent = "حمّل من Google Play";
-      if (note) note.textContent = "متاح الآن على Google Play. الاشتراكات تُشترى من المتجر بحساب موثّق، وتُفتح داخل التطبيق بنفس الحساب.";
-    } else {
-      btn.setAttribute("download", "");
-      if (label) label.textContent = "تحميل التطبيق" + (dl.versionLabel ? " " + dl.versionLabel : "");
-      if (note) note.textContent = "تحميل مباشر من دار صفقات كتابية. الاشتراكات تُشترى من المتجر بحساب موثّق، وتُفتح داخل التطبيق بنفس الحساب.";
+  document.getElementById("modal-open-book-in-app")?.addEventListener("click", () => {
+    closeModal();
+    handleOpenApp(`book/${encodeURIComponent(book.id)}`);
+  });
+}
+
+/* ============================================================================
+ * 5. محرك الفيزياء منعدمة الجاذبية (Zero-Gravity Inertia + Parallax + Tilt)
+ * ========================================================================== */
+class ZeroGravityEngine {
+  constructor() {
+    this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.isReduced = this.reducedMotionQuery.matches;
+    this.bodies = [];
+    this.targetX = 0;
+    this.targetY = 0;
+    this.currentX = 0;
+    this.currentY = 0;
+    this.velX = 0;
+    this.velY = 0;
+    this.gyroEnabled = false;
+    this.rafId = null;
+    this.startTime = performance.now();
+
+    this.bindInputs();
+    this.scanBodies();
+    this.start();
+  }
+
+  scanBodies() {
+    const existing = new Map(this.bodies.map((b) => [b.el, b]));
+    const next = [];
+
+    document.querySelectorAll("[data-zg-body]").forEach((el, idx) => {
+      if (existing.has(el)) {
+        next.push(existing.get(el));
+        return;
+      }
+      const depth = Number(el.getAttribute("data-zg-depth") || 12);
+      const drift = Number(el.getAttribute("data-zg-drift") || 8);
+      const tiltMax = Number(el.getAttribute("data-zg-tilt") || 0);
+      const body = {
+        el,
+        depth,
+        drift,
+        tiltMax,
+        phaseX: idx * 1.17 + 0.4,
+        phaseY: idx * 0.89 + 1.2,
+        speedX: 0.00055 + (idx % 4) * 0.00012,
+        speedY: 0.00048 + (idx % 3) * 0.00014,
+        localRx: 0,
+        localRy: 0,
+        targetRx: 0,
+        targetRy: 0
+      };
+
+      if (tiltMax > 0) {
+        el.addEventListener("pointermove", (e) => {
+          if (this.isReduced) return;
+          const rect = el.getBoundingClientRect();
+          const px = (e.clientX - rect.left) / rect.width;
+          const py = (e.clientY - rect.top) / rect.height;
+          body.targetRy = (px - 0.5) * tiltMax * 2;
+          body.targetRx = (0.5 - py) * tiltMax * 2;
+          el.style.setProperty("--mx", `${(px * 100).toFixed(1)}\%`); el.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+        });
+        el.addEventListener("pointerleave", () => {
+          body.targetRx = 0;
+          body.targetRy = 0;
+        });
+      }
+
+      next.push(body);
+    });
+
+    this.bodies = next;
+  }
+
+  bindInputs() {
+    window.addEventListener("pointermove", (e) => {
+      if (this.isReduced || this.gyroEnabled) return;
+      const nx = (e.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+      const ny = (e.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+      this.targetX = Math.max(-1, Math.min(1, nx));
+      this.targetY = Math.max(-1, Math.min(1, ny));
+    }, { passive: true });
+
+    window.addEventListener("pointerleave", () => {
+      this.targetX = 0;
+      this.targetY = 0;
+    });
+
+    // دعم مستشعر إمالة الجهاز (Accelerometer/Gyroscope) على الجوال
+    const tiltBtn = document.getElementById("btn-tilt-toggle");
+    if ("DeviceOrientationEvent" in window) {
+      const needsExplicitPermission = typeof DeviceOrientationEvent.requestPermission === "function";
+      const onOrientation = (e) => {
+        if (this.isReduced || e.gamma === null || e.beta === null) return;
+        this.gyroEnabled = true;
+        this.targetX = Math.max(-1, Math.min(1, e.gamma / 32));
+        this.targetY = Math.max(-1, Math.min(1, (e.beta - 42) / 36));
+      };
+
+      if (!needsExplicitPermission) {
+        window.addEventListener("deviceorientation", onOrientation, { passive: true });
+      } else if (tiltBtn) {
+        tiltBtn.classList.remove("hidden");
+        tiltBtn.addEventListener("click", async () => {
+          try {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res === "granted") {
+              window.addEventListener("deviceorientation", onOrientation, { passive: true });
+              tiltBtn.classList.add("active");
+              showToast("تم تفعيل استجابة إمالة الجهاز.", "success", 2200);
+            }
+          } catch (_) {
+            showToast("تعذر تفعيل مستشعر الإمالة في هذا المتصفح.", "warning", 2400);
+          }
+        });
+      }
     }
-  } else if (btn) {
-    btn.classList.add("is-pending");
-    btn.addEventListener("click", function (e) { e.preventDefault(); });
+
+    this.reducedMotionQuery.addEventListener("change", (e) => {
+      this.isReduced = e.matches;
+      if (this.isReduced) this.stopAndReset();
+      else this.start();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.pause();
+      else if (!this.isReduced) this.start();
+    });
   }
 
-  var year = document.getElementById("year");
-  if (year) year.textContent = String(new Date().getFullYear());
-})();
+  start() {
+    if (this.isReduced || this.rafId !== null) return;
+    const step = (now) => {
+      if (this.isReduced || document.hidden) {
+        this.rafId = null;
+        return;
+      }
 
-// كتب حقيقية من كتالوج الجسر العام (حقول بيضاء: غلاف/عنوان/مؤلف فقط، بلا ملفات)
-(function(){
-  var grid=document.getElementById("books-grid"); if(!grid) return;
-  var count=document.getElementById("books-count"), status=document.getElementById("books-status"), search=document.getElementById("book-search");
-  var all=[];
-  function esc(s){return String(s||"").replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
-  function safe(u){return /^https:\/\//i.test(u||"")?u:"";}
-  function deep(id){var path="book/"+encodeURIComponent(id);
-    return /Android/i.test(navigator.userAgent)?"intent://"+path+"#Intent;scheme=saad;package=com.safaqatkitabiya.saad;S.browser_fallback_url="+encodeURIComponent(location.href)+";end":"saad://"+path;}
-  function render(list){
-    count.textContent=list.length+" كتاباً";
-    var iBook='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
-    var iStore='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
-    var iPen='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.632a2 2 0 0 1-.852.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.852z"/></svg>';
-    grid.innerHTML=list.slice(0,60).map(function(b){
-      var cover=safe(b.cover);
-      return '<article class="book-card">'+
-      (cover?'<a class="book-cover" href="'+esc(safe(b.url))+'"><img loading="lazy" src="'+esc(cover)+'" alt="غلاف كتاب '+esc(b.title)+'"></a>':'<div class="book-cover book-cover-empty">'+iBook+'<span>'+esc(b.title)+'</span></div>')+
-      '<div class="shelf-board" aria-hidden="true"></div>'+
-      '<h3><a href="'+esc(safe(b.url))+'">'+esc(b.title)+'</a></h3>'+
-      (b.authorName?'<p class="book-author">'+iPen+'<span>'+esc(b.authorName)+'</span></p>':'')+
-      '<div class="book-actions"><a class="btn btn-primary btn-small" href="'+esc(deep(b.id))+'">'+iBook+'اقرأ في صاد</a>'+
-      '<a class="btn btn-glass btn-small" href="'+esc(safe(b.url))+'" aria-label="صفحة الكتاب بالمتجر">'+iStore+'</a></div></article>';
-    }).join("");
-    status.textContent=list.length>60?"يُعرض أول ٦٠ كتاباً — ابحث للوصول لبقية المكتبة، أو تصفح المتجر كاملاً.":"";
+      // تكامل فيزيائي بنابض وقصور ذاتي (Damped Spring Inertia)
+      const stiffness = 0.055;
+      const damping = 0.80;
+      this.velX = (this.velX + (this.targetX - this.currentX) * stiffness) * damping;
+      this.velY = (this.velY + (this.targetY - this.currentY) * stiffness) * damping;
+      this.currentX += this.velX;
+      this.currentY += this.velY;
+
+      const t = now - this.startTime;
+      const isCompact = window.innerWidth < 1024;
+      const scaleFactor = isCompact ? 0.55 : 1;
+
+      for (const b of this.bodies) {
+        if (!b.el.isConnected) continue;
+        const driftX = Math.sin(t * b.speedX + b.phaseX) * b.drift * scaleFactor;
+        const driftY = Math.cos(t * b.speedY + b.phaseY) * b.drift * scaleFactor;
+        const parX = -this.currentX * b.depth * scaleFactor;
+        const parY = -this.currentY * b.depth * scaleFactor;
+
+        b.localRx += (b.targetRx - b.localRx) * 0.12;
+        b.localRy += (b.targetRy - b.localRy) * 0.12;
+
+        if (b.tiltMax > 0) {
+          b.el.style.transform = `translate3d(${(driftX + parX).toFixed(2)}px,${(driftY + parY).toFixed(2)}px, 0) perspective(900px) rotateX(${b.localRx.toFixed(2)}deg) rotateY(${b.localRy.toFixed(2)}deg)`;
+        } else {
+          b.el.style.transform = `translate3d(${(driftX + parX).toFixed(2)}px,${(driftY + parY).toFixed(2)}px, 0)`;
+        }
+      }
+
+      this.rafId = requestAnimationFrame(step);
+    };
+    this.rafId = requestAnimationFrame(step);
   }
-  fetch("https://api.safaqatkitabiya.com/catalog/books.json").then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
-   .then(function(d){all=(d.books||[]).filter(function(b){return b.title;});render(all);
-     var ld={"@context":"https://schema.org","@type":"ItemList","name":"كتب دار صفقات كتابية في تطبيق صاد","numberOfItems":all.length,
-       "itemListElement":all.slice(0,30).map(function(b,i){return{"@type":"ListItem","position":i+1,"item":{"@type":"Book","name":b.title,"author":b.authorName||undefined,"image":safe(b.cover)||undefined,"url":safe(b.url)}};})};
-     var s=document.createElement("script");s.type="application/ld+json";s.textContent=JSON.stringify(ld);document.head.appendChild(s);})
-   .catch(function(){count.textContent="تعذر تحميل الكتب الآن";status.innerHTML='تصفح الكتب في <a href="https://safaqatkitabiya.com/">متجر صفقات كتابية</a>.';});
-  if(search)search.addEventListener("input",function(){var q=search.value.trim();
-    render(!q?all:all.filter(function(b){return (b.title+" "+(b.authorName||"")+" "+(b.category||"")).indexOf(q)>-1;}));});
-})();
+
+  pause() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  stopAndReset() {
+    this.pause();
+    for (const b of this.bodies) {
+      b.el.style.transform = "";
+    }
+  }
+}
+
+/* ============================================================================
+ * 6. دوران مجسم أيقونة التطبيق 360° بقصور ذاتي عند السحب والإفلات
+ * ========================================================================== */
+function initInteractiveAppCube() {
+  const cube = document.getElementById("hero-app-cube");
+  if (!cube) return;
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let rotX = -10;
+  let rotY = 26;
+  let velX = 0;
+  let velY = 0.22;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let resumeTimer = null;
+  let autoSpin = true;
+
+  const tick = () => {
+    if (!document.hidden && !reduced.matches) {
+      if (!dragging) {
+        if (autoSpin) {
+          velY += (0.24 - velY) * 0.03;
+          velX *= 0.92;
+          rotX += (-10 - rotX) * 0.015;
+        } else {
+          velX *= 0.94;
+          velY *= 0.94;
+        }
+        rotY = (rotY + velY) % 360;
+        rotX = Math.max(-42, Math.min(42, rotX + velX));
+      }
+      cube.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+    } else if (reduced.matches) {
+      cube.style.transform = "rotateX(-12deg) rotateY(24deg)";
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  cube.addEventListener("pointerdown", (e) => {
+    if (resumeTimer) clearTimeout(resumeTimer);
+    dragging = true;
+    autoSpin = false;
+    cube.classList.add("dragging");
+    lastX = e.clientX;
+    lastY = e.clientY;
+    cube.setPointerCapture?.(e.pointerId);
+  });
+
+  cube.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    velY = dx * 0.55;
+    velX = -dy * 0.4;
+    rotY += velY;
+    rotX = Math.max(-42, Math.min(42, rotX + velX));
+  });
+
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    cube.classList.remove("dragging");
+    if (resumeTimer) clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => {
+      if (!dragging) autoSpin = true;
+    }, 3400);
+  };
+
+  cube.addEventListener("pointerup", release);
+  cube.addEventListener("pointercancel", release);
+
+  // تحكم بلوحة المفاتيح لإمكانية الوصول
+  cube.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { rotY -= 18; autoSpin = false; }
+    if (e.key === "ArrowRight") { rotY += 18; autoSpin = false; }
+    if (e.key === "ArrowUp") { rotX = Math.min(42, rotX + 12); autoSpin = false; }
+    if (e.key === "ArrowDown") { rotX = Math.max(-42, rotX - 12); autoSpin = false; }
+  });
+}
+
+/* ============================================================================
+ * 7. تطبيق الهوية الحية ورسم الرفوف الحقيقية والمدار والباقات
+ * ========================================================================== */
+function applyBrandingAndCopy() {
+  const b = State.branding;
+  const l = State.labels;
+  const root = document.documentElement;
+
+  const primary = b.primaryColor || "#C62828";
+  const dark = b.primaryDark || "#A51D24";
+  root.style.setProperty("--brand-500", primary);
+  root.style.setProperty("--brand-600", dark);
+  root.style.setProperty("--brand-soft", hexToRgba(primary, 0.10));
+  root.style.setProperty("--brand-glow", hexToRgba(primary, 0.28));
+  root.style.setProperty("--brand-border", hexToRgba(primary, 0.22));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", primary);
+
+  const appName = l.appName || "ص";
+  const siteName = l.siteName || "دار صفقات كتابية للنشر والتوزيع";
+
+  document.title = `تطبيق ${appName} \vert{}${siteName}`;
+  document.getElementById("brand-app-title").textContent = `تطبيق ${appName}`; document.getElementById("brand-site-subtitle").textContent = siteName; document.getElementById("mobile-emblem-name").textContent = `تطبيق ${appName}`;
+  document.getElementById("footer-site-name").textContent = siteName;
+  document.getElementById("footer-copy").textContent = `© ${new Date().getFullYear()} جميع الحقوق محفوظة لـ ${siteName}`;
+
+  const storeBase = getStoreBaseUrl();
+  document.getElementById("header-store-link")?.setAttribute("href", storeBase);
+  document.getElementById("catalog-full-store-link")?.setAttribute("href", `${storeBase}/?p=catalog`); document.getElementById("packages-store-link")?.setAttribute("href", `${storeBase}/?p=subscriptions`);
+  document.getElementById("footer-store-link")?.setAttribute("href", storeBase);
+  document.getElementById("footer-subs-link")?.setAttribute("href", `${storeBase}/?p=subscriptions`); document.getElementById("footer-authors-link")?.setAttribute("href", `${storeBase}/?p=authors`);
+
+  if (b.faviconUrl) {
+    document.getElementById("landing-favicon")?.setAttribute("href", b.faviconUrl);
+    document.getElementById("landing-apple-icon")?.setAttribute("href", b.faviconUrl);
+  }
+
+  // تطبيق أيقونة التطبيق الحقيقية على الشعار والمكعب الثلاثي الأبعاد ومجسم الجوال
+  const iconSrc = b.appIconUrl || b.logoUrl || "";
+  if (iconSrc) {
+    const logoImg = document.getElementById("brand-logo-img");
+    const logoBadge = document.getElementById("brand-logo-badge");
+    if (logoImg && logoBadge) {
+      logoImg.src = iconSrc;
+      logoImg.onload = () => {
+        logoImg.classList.remove("hidden");
+        logoBadge.classList.add("hidden");
+      };
+    }
+
+    const mobileCore = document.getElementById("mobile-app-emblem-core");
+    if (mobileCore) {
+      mobileCore.innerHTML = `<img src="${escapeHtml(iconSrc)}" alt="أيقونة تطبيق ${escapeHtml(appName)}" />`;
+    }
+
+    document.querySelectorAll("#hero-app-cube .cube-face").forEach((face) => {
+      face.innerHTML = `<img src="${escapeHtml(iconSrc)}" alt="تطبيق ${escapeHtml(appName)}" />`; }); } else { document.querySelectorAll("#hero-app-cube .cube-face span").forEach((sp) => { sp.textContent = appName.slice(0, 2); }); }  const promo = b.appPromo; if (promo?.subtitle) { const subEl = document.getElementById("promo-subtitle-copy"); if (subEl) subEl.textContent = promo.subtitle; } if (Array.isArray(promo?.features)) { [0, 1, 2].forEach((i) => { const target = document.getElementById(`feature-dynamic-${i + 1}`);
+      if (target && promo.features[i]) target.textContent = promo.features[i];
+    });
+  }
+
+  // تحديث النص التوضيحي أسفل زر تحميل APK
+  const links = getResolvedAppLinks();
+  const apkSub = document.getElementById("apk-btn-sub");
+  if (apkSub) {
+    apkSub.textContent = links.directApkUrl
+      ? "النسخة الرسمية المباشرة لأندرويد"
+      : links.googlePlayUrl
+        ? "متاح عبر المتاجر المعتمدة"
+        : "خيارات التحميل والتثبيت الرسمية";
+  }
+}
+
+function renderHeroFloatingCovers(zgEngine) {
+  const withCovers = State.books.filter((b) => Boolean(b.coverUrl));
+  const picks = (withCovers.length >= 3 ? withCovers : State.books).slice(0, 4);
+
+  // 1. مدار سطح المكتب (4 كتب حقيقية طافية بعمق مختلف)
+  const desktopLayer = document.getElementById("desktop-orbital-books");
+  if (desktopLayer) {
+    const depths = [24, 30, 20, 26];
+    const drifts = [11, 14, 9, 12];
+    desktopLayer.innerHTML = picks.map((book, idx) => `
+      <button
+        type="button"
+        class="orbital-book-pod slot-${idx}"
+        data-zg-body
+        data-zg-depth="${depths[idx] || 22}"
+        data-zg-drift="${drifts[idx] || 10}"
+        data-open-preview="${escapeHtml(book.id)}"
+        aria-label="معاينة كتاب ${escapeHtml(book.title || "")}"
+      >
+        ${book.coverUrl
+          ? `<img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title || "")}" loading="eager" />`
+          : `<div class="live-book-placeholder" style="aspect-ratio:2/3;border-radius:12px;"><i data-lucide="book-open"></i></div>`
+        }
+        <span>${escapeHtml(book.title || "")}</span>
+      </button>
+    `).join("");
+
+    desktopLayer.querySelectorAll("[data-open-preview]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = State.books.find((x) => x.id === btn.getAttribute("data-open-preview"));
+        if (found) openBookQuickModal(found);
+      });
+    });
+    refreshIcons(desktopLayer);
+    zgEngine?.scanBodies();
+  }
+
+  // 2. مروحة أغلفة الجوال (3 كتب حقيقية)
+  const mobileFan = document.getElementById("mobile-book-fan");
+  if (mobileFan) {
+    const fanPicks = picks.slice(0, 3);
+    if (fanPicks.length === 0) {
+      mobileFan.classList.add("hidden");
+    } else {
+      mobileFan.classList.remove("hidden");
+      mobileFan.innerHTML = fanPicks.map((book) => `
+        <button
+          type="button"
+          class="mobile-fan-book"
+          data-open-preview="${escapeHtml(book.id)}"
+          aria-label="معاينة كتاب ${escapeHtml(book.title || "")}"
+        >
+          ${book.coverUrl
+            ? `<img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title || "")}" />`
+            : `<div class="live-book-placeholder"><i data-lucide="book-open"></i></div>`
+          }
+        </button>
+      `).join("");
+
+      mobileFan.querySelectorAll("[data-open-preview]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const found = State.books.find((x) => x.id === btn.getAttribute("data-open-preview"));
+          if (found) openBookQuickModal(found);
+        });
+      });
+      refreshIcons(mobileFan);
+    }
+  }
+}
+
+function renderCategoryPills() {
+  const strip = document.getElementById("catalog-category-strip");
+  if (!strip) return;
+
+  strip.innerHTML = `
+    <button type="button" class="cat-pill ${State.activeCategory === "all" ? "active" : ""}" data-cat-id="all" role="tab" aria-selected="${State.activeCategory === "all"}">
+      <i data-lucide="layers"></i>
+      <span>الكل (${State.books.length})</span>
+    </button>
+    ${State.categories.map((cat) => `
+      <button type="button" class="cat-pill ${State.activeCategory === cat.id ? "active" : ""}" data-cat-id="${escapeHtml(cat.id)}" role="tab" aria-selected="${State.activeCategory === cat.id}">
+        <i data-lucide="bookmark"></i>
+        <span>${escapeHtml(cat.name)}</span>
+      </button>
+    `).join("")}
+  `;
+
+  strip.querySelectorAll("[data-cat-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      State.activeCategory = btn.getAttribute("data-cat-id") || "all";
+      renderCategoryPills();
+      renderLiveCatalog();
+    });
+  });
+
+  refreshIcons(strip);
+}
+
+function renderLiveCatalog() {
+  const stage = document.getElementById("catalog-stage");
+  if (!stage) return;
+
+  stage.classList.toggle("shelves-view", State.viewMode === "shelves");
+  stage.classList.toggle("grid-view", State.viewMode === "grid");
+
+  if (State.catalogError && State.books.length === 0) {
+    stage.innerHTML = `
+      <div class="catalog-state-card glass-curved">
+        <i data-lucide="alert-circle"></i>
+        <h3>تعذّر الاتصال المباشر بكتالوج المتجر حالياً</h3>
+        <p style="color:var(--text-secondary);max-width:460px;font-size:0.9rem;">
+          تأكد من اتصالك بالإنترنت أو من السماح لنطاق هذه الصفحة بالقراءة من قاعدة بيانات المتجر، ويمكنك المحاولة مرة أخرى الآن.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
+          <button type="button" id="btn-retry-catalog" class="btn btn-crimson btn-sm">
+            <i data-lucide="refresh-cw"></i>
+            <span>إعادة المحاولة</span>
+          </button>
+          <a href="${escapeHtml(getStoreBaseUrl())}" target="_blank" rel="noopener" class="btn btn-glass-strong btn-sm">
+            <i data-lucide="store"></i>
+            <span>فتح المتجر مباشرة</span>
+          </a>
+        </div>
+      </div>
+    `;
+    document.getElementById("btn-retry-catalog")?.addEventListener("click", () => loadLiveStoreData());
+    refreshIcons(stage);
+    return;
+  }
+
+  const activeCatObj = State.categories.find((c) => c.id === State.activeCategory);
+  const q = State.searchQuery.trim().toLowerCase();
+
+  const filtered = State.books.filter((book) => {
+    if (State.activeCategory !== "all") {
+      const catMatch = book.categoryId === State.activeCategory || book.category === activeCatObj?.name;
+      if (!catMatch) return false;
+    }
+    if (q) {
+      const hay = `${book.title || ""} ${book.authorName || ""} ${book.category || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    stage.innerHTML = `
+      <div class="catalog-state-card glass-curved">
+        <i data-lucide="book-open"></i>
+        <h3>لا توجد إصدارات مطابقة لهذا التصنيف حالياً</h3>
+        <p style="color:var(--text-secondary);font-size:0.9rem;">جرّب اختيار «الكل» أو البحث بكلمة مختلفة.</p>
+        <button type="button" id="btn-reset-live-filter" class="btn btn-glass-strong btn-sm">
+          <i data-lucide="refresh-cw"></i>
+          <span>عرض جميع الإصدارات</span>
+        </button>
+      </div>
+    `;
+    document.getElementById("btn-reset-live-filter")?.addEventListener("click", () => {
+      State.activeCategory = "all";
+      State.searchQuery = "";
+      const inp = document.getElementById("catalog-search-input");
+      if (inp) inp.value = "";
+      renderCategoryPills();
+      renderLiveCatalog();
+    });
+    refreshIcons(stage);
+    return;
+  }
+
+  const currency = State.settings.currency || "ر.س";
+  const appName = State.labels.appName || "ص";
+
+  stage.innerHTML = `
+    <div class="books-live-grid">
+      ${filtered.map((book) => {
+        const canBuyPaper =
+          (book.availability === "both" || book.availability === "paper_only" || !book.availability) &&
+          Number(book.paperStock ?? 1) > 0;
+        const hasDiscount = book.oldPaperPrice && Number(book.oldPaperPrice) > Number(book.paperPrice || 0);
+        const pct = hasDiscount
+          ? Math.round(((book.oldPaperPrice - book.paperPrice) / book.oldPaperPrice) * 100)
+          : 0;
+        const isVerified = State.verifiedAuthorIds.has(book.authorId);
+
+        return `
+          <article class="live-book-card glass-curved" data-book-id="${escapeHtml(book.id)}" tabindex="0" role="button" aria-label="عرض تفاصيل ${escapeHtml(book.title || "")}">
+            <div class="live-book-cover">
+              ${book.coverUrl
+                ? `<img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title || "")}" loading="lazy" />`
+                : `<div class="live-book-placeholder"><i data-lucide="book-open"></i></div>`
+              }
+              <div class="live-book-badges">
+                ${hasDiscount ? `<span class="book-pill-badge discount">خصم ${pct}%</span>` : ""}
+                ${book.isFeatured ? `<span class="book-pill-badge featured">مختار</span>` : ""}
+                ${book.isFree ? `<span class="book-pill-badge free">مجاني</span>` : ""}
+              </div>
+            </div>
+
+            <div class="live-book-meta">
+              <h3 class="live-book-title">${escapeHtml(book.title || "")}</h3>
+              <div class="live-book-author">
+                <i data-lucide="feather"></i>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(book.authorName || "مؤلف الدار")}</span>
+                ${isVerified ? `<i data-lucide="badge-check" class="verified-dot"></i>` : ""}
+              </div>
+
+              <div class="live-book-foot">
+                <div>
+                  ${canBuyPaper ? `
+                    <span class="live-price tabular-nums">${formatCurrency(book.paperPrice || 0, currency)}</span>${hasDiscount ? `<span class="live-price-old tabular-nums">${formatCurrency(book.oldPaperPrice, currency)}</span>` : ""}
+                  ` : `
+                    <span class="live-price" style="font-size:0.8rem;">تطبيق ${escapeHtml(appName)}</span>
+                  `}
+                </div>
+                <span class="live-book-action-dot" aria-hidden="true">
+                  <i data-lucide="arrow-up-left"></i>
+                </span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+
+  stage.querySelectorAll("[data-book-id]").forEach((card) => {
+    const open = () => {
+      const book = State.books.find((b) => b.id === card.getAttribute("data-book-id"));
+      if (book) openBookQuickModal(book);
+    };
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+
+  refreshIcons(stage);
+}
+
+function renderLivePackages() {
+  const section = document.getElementById("packages-section");
+  const grid = document.getElementById("live-packages-grid");
+  if (!section || !grid) return;
+
+  if (State.settings.siteSubscriptionSalesEnabled === false || State.packages.length === 0) {
+    section.classList.add("hidden");
+    return;
+  }
+
+  const currency = State.settings.currency || "ر.س";
+  section.classList.remove("hidden");
+
+  grid.innerHTML = State.packages.slice(0, 4).map((pkg) => `
+    <article class="live-pkg-card ${pkg.isPopular ? "popular" : ""}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <h3>${escapeHtml(pkg.name || "باقة اشتراك")}</h3>
+        ${pkg.isPopular ? `<span class="section-kicker light" style="margin:0;font-size:0.72rem;">الأكثر اختياراً</span>` : ""}
+      </div>
+      <div class="live-pkg-price tabular-nums">
+        ${formatCurrency(pkg.price || 0, currency)}
+        <span style="font-size:0.82rem;font-weight:500;opacity:0.84;"> / ${Number(pkg.durationDays || 30)} يوم</span>
+      </div>
+      <div class="live-pkg-meta">
+        <i data-lucide="smartphone" style="width:15px;height:15px;"></i>
+        <span>حتى ${Number(pkg.maxDevices || 5)} أجهزة بمزامنة فورية</span>
+      </div>
+      ${pkg.promoTagline ? `<p style="font-size:0.84rem;color:rgba(255,255,255,0.85);">${escapeHtml(pkg.promoTagline)}</p>` : ""}
+    </article>
+  `).join("");
+
+  refreshIcons(grid);
+}
+
+/* ============================================================================
+ * 8. جلب البيانات الحقيقية من الكتالوج العام (قراءة عامة فقط بدون أي تعديل)
+ * ========================================================================== */
+let zgEngine = null;
+
+async function loadLiveStoreData() {
+  State.catalogError = false;
+  try {
+    const r = await fetch("https://api.safaqatkitabiya.com/catalog/books.json");
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,category:b.category,paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.cover),url:safeHttps(b.url),availability:"both",paperStock:1}));
+    const cats=[...new Set(State.books.map(b=>b.category).filter(Boolean))];
+    State.categories=cats.map((name,i)=>({id:"cat"+i,name}));
+    State.authorsCount=new Set(State.books.map(b=>b.authorName).filter(Boolean)).size;
+    State.packages=[];
+    const statBooks=document.getElementById("stat-books-count"); const statAuthors=document.getElementById("stat-authors-count");
+    if(statBooks)statBooks.textContent=State.books.length?String(State.books.length):"—";
+    if(statAuthors)statAuthors.textContent=State.authorsCount?String(State.authorsCount):"—";
+    applyBrandingAndCopy(); renderHeroFloatingCovers(zgEngine); renderCategoryPills(); renderLiveCatalog(); renderLivePackages();
+    const ld={"@context":"https://schema.org","@type":"ItemList","name":"كتب دار صفقات كتابية في تطبيق صاد","numberOfItems":State.books.length,"itemListElement":State.books.slice(0,30).map((b,i)=>({"@type":"ListItem","position":i+1,"item":{"@type":"Book","name":b.title,"author":b.authorName,"image":b.coverUrl||undefined,"url":b.url}}))};
+    const s=document.createElement("script");s.type="application/ld+json";s.textContent=JSON.stringify(ld);document.head.appendChild(s);
+  } catch(err){ console.error("[Safaqat Landing] catalog",err); State.catalogError=true; applyBrandingAndCopy(); renderLiveCatalog(); }
+}
+
+/* ============================================================================
+ * 9. التشغيل وربط أحداث الصفحة
+ * ========================================================================== */
+function bindGlobalEvents() {
+  document.querySelectorAll('[data-action="download-apk"]').forEach((btn) => {
+    btn.addEventListener("click", handleDownloadApk);
+  });
+
+  document.querySelectorAll('[data-action="open-app"]').forEach((btn) => {
+    btn.addEventListener("click", () => handleOpenApp("home"));
+  });
+
+  document.querySelectorAll("[data-view-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-view-mode");
+      if (!["shelves", "grid"].includes(mode)) return;
+      State.viewMode = mode;
+      document.querySelectorAll("[data-view-mode]").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+      renderLiveCatalog();
+    });
+  });
+
+  document.getElementById("catalog-search-input")?.addEventListener("input", (e) => {
+    State.searchQuery = e.target.value || "";
+    renderLiveCatalog();
+  });
+
+  document.getElementById("landing-modal-close")?.addEventListener("click", closeModal);
+  document.getElementById("landing-modal-backdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closeModal();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal();
+  });
+}
+
+function initLanding() {
+  refreshIcons(document);
+  applyBrandingAndCopy();
+  bindGlobalEvents();
+  zgEngine = new ZeroGravityEngine();
+  initInteractiveAppCube();
+  loadLiveStoreData();
+}
+
+initLanding();
