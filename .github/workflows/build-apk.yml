@@ -1,4 +1,4 @@
-name: Build SAAD Release APK
+name: Build SAAD Release APK + AAB
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         required: true
         default: "1"
       publish_release:
-        description: "نشر ملف الـ APK تلقائياً في GitHub Releases"
+        description: "نشر ملفي APK وAAB تلقائياً في GitHub Releases"
         type: boolean
         required: false
         default: false
@@ -32,19 +32,27 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22 (Capacitor 8)
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - name: Setup Java 17 (Capacitor 6 / AGP 8 Compatible)
+      - name: Setup Java 21 (Capacitor 8 / AGP 8.13 / SDK 36)
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
+
+      - name: Ensure Android SDK Platform 36
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build Local-First Native Web Bundle
         run: npm run build:native-web
@@ -105,7 +113,7 @@ jobs:
       - name: Configure Native Android Plugins, Permissions & Deep Links
         run: npm run android:configure
 
-      - name: Decode Release Keystore & Build Signed APK
+      - name: Decode Release Keystore & Build Signed APK + AAB
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -125,48 +133,56 @@ jobs:
 
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease --no-daemon
 
           rm -f "$KS_FILE"
 
-      - name: Package Output APK & Summary
+      - name: Package Output APK + AAB & Summary
         id: pkg
         shell: bash
         run: |
           set -e
           mkdir -p release-output
           APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_SRC" ]; then
-            echo "::error::لم يتم العثور على ملف APK الناتج في $APK_SRC"
-            exit 1
-          fi
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          for f in "$APK_SRC" "$AAB_SRC"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::لم يتم العثور على ملف الناتج في $f"
+              exit 1
+            fi
+          done
 
           APK_NAME="SAAD-v${SAAD_VERSION_NAME}.apk"
+          AAB_NAME="SAAD-v${SAAD_VERSION_NAME}.aab"
           APK_DEST="release-output/${APK_NAME}"
+          AAB_DEST="release-output/${AAB_NAME}"
           cp "$APK_SRC" "$APK_DEST"
+          cp "$AAB_SRC" "$AAB_DEST"
 
-          SIZE_BYTES=$(stat -c%s "$APK_DEST")
-          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / 1048576}")
+          APK_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$APK_DEST") / 1048576}")
+          AAB_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$AAB_DEST") / 1048576}")
 
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "apk_path=$APK_DEST" >> "$GITHUB_OUTPUT"
-          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+          echo "aab_name=$AAB_NAME" >> "$GITHUB_OUTPUT"
+          echo "aab_path=$AAB_DEST" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
 
           {
-            echo "## اكتمل بناء تطبيق SAAD بنجاح"
+            echo "## اكتمل بناء تطبيق صاد | صفقات كتابية بنجاح"
             echo ""
-            echo "- **اسم الملف:** \`$APK_NAME\`"
+            echo "- **APK (تثبيت مباشر):** \`$APK_NAME\` — \`${APK_SIZE_MB} MB\`"
+            echo "- **AAB (رفع Google Play):** \`$AAB_NAME\` — \`${AAB_SIZE_MB} MB\`"
             echo "- **الإصدار:** \`v${SAAD_VERSION_NAME}\` (بناء رقم \`${SAAD_VERSION_CODE}\`)"
-            echo "- **الحجم:** \`${SIZE_MB} MB\`"
-            echo "- **الحزمة:** \`com.safaqatkitabiya.saad\`"
+            echo "- **الحزمة:** \`com.safaqatkitabiya.saad\` — targetSdk 36"
             echo ""
-            echo "حمّل ملف الـ APK من قسم **Artifacts** بالأسفل وثبّته مباشرة على هاتفك."
+            echo "حمّل الملفات من قسم **Artifacts** بالأسفل: APK للتثبيت المباشر، وAAB لرفعه إلى Google Play Console."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Signed APK Artifact
+      - name: Upload Signed APK + AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SAAD-APK-v${{ inputs.version_name }}
+          name: SAAD-Android-v${{ inputs.version_name }}
           path: release-output/
           retention-days: 30
 
@@ -176,7 +192,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${SAAD_VERSION_NAME}-b${SAAD_VERSION_CODE}"
-          gh release create "$TAG" "${{ steps.pkg.outputs.apk_path }}" \
+          gh release create "$TAG" "${{ steps.pkg.outputs.apk_path }}" "${{ steps.pkg.outputs.aab_path }}" \
             --title "SAAD v${SAAD_VERSION_NAME}" \
-            --notes "إصدار موقّع رسمياً من تطبيق SAAD — دار صفقات كتابية." \
-            || gh release upload "$TAG" "${{ steps.pkg.outputs.apk_path }}" --clobber
+            --notes "إصدار موقّع رسمياً من تطبيق صاد | صفقات كتابية (APK للتثبيت المباشر وAAB لـ Google Play)." \
+            || gh release upload "$TAG" "${{ steps.pkg.outputs.apk_path }}" "${{ steps.pkg.outputs.aab_path }}" --clobber
