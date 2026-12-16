@@ -1346,7 +1346,7 @@ async function bootstrap() {
   }).catch(() => {});
 
   NotificationsBridge.init({
-    topic: "new_books",
+    topics: ["saad_all", "new_books"],
     onNavigateRoute: (targetRoute) => navigate(targetRoute)
   }).catch(() => {});
 

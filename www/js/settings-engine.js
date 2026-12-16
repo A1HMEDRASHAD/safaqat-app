@@ -31,13 +31,15 @@ import {
   updatePreferences,
   updateUserAccountProfile,
   checkUpdateAvailable,
+  refreshNativeVersion,
   submitSupportTicket,
   loadInitialCoreData
 } from "./core-sync.js";
 import {
   haptic,
   Biometrics,
-  ShareBridge
+  ShareBridge,
+  UpdateBridge
 } from "./native-bridge.js";
 
 const BRIDGE_ORIGIN = String(
@@ -618,6 +620,7 @@ export async function renderSettings(container, ctx) {
   const activeProfile = getActiveProfile();
   const maxProfiles = getMaxProfilesAllowed();
   const avatar = getUserAvatarUrl();
+  await refreshNativeVersion().catch(() => {});
   const updateInfo = checkUpdateAvailable();
   const storage = await LocalVault.getStorageUsage().catch(() => ({
     localCount: 0,
@@ -661,7 +664,7 @@ export async function renderSettings(container, ctx) {
           <div style="min-width:0;flex:1;">
             <strong style="font-size:0.94rem;color:var(--crimson-deep);display:flex;align-items:center;gap:6px;">
               <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
-              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latest.version || updateInfo.latest.tag)})</span>
+              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latestVersion || updateInfo.latest.versionName || updateInfo.latest.version || updateInfo.latest.tag || "")})</span>
             </strong>
             <small style="display:block;color:var(--text-secondary);font-size:0.8rem;margin-top:2px;">
               ${ctx.escapeHtml(updateInfo.latest.notes || "تحسينات جديدة في الأداء واستقرار القارئ والبودكاست.")}
@@ -670,15 +673,15 @@ export async function renderSettings(container, ctx) {
           ${
             updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl
               ? `
-            <a
-              href="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
-              target="_blank"
-              rel="noopener"
+            <button
+              type="button"
+              id="btn-install-update"
+              data-apk-url="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
               class="btn btn-primary btn-sm"
             >
               <i data-lucide="download"></i>
               <span>تحديث الآن</span>
-            </a>
+            </button>
           `
               : ""
           }
@@ -966,7 +969,7 @@ export async function renderSettings(container, ctx) {
             <span class="settings-row-icon"><i data-lucide="refresh-cw"></i></span>
             <div class="settings-row-text">
               <strong>التحقق من التحديثات ومزامنة المكتبة</strong>
-              <small>الإصدار الحالي ${ctx.escapeHtml(APP_VERSION)}</small>
+              <small>الإصدار الحالي ${ctx.escapeHtml(updateInfo.currentVersion || APP_VERSION)}${updateInfo.currentVersionCode ? ` (${updateInfo.currentVersionCode})` : ""}</small>
             </div>
           </div>
           <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
@@ -1231,14 +1234,54 @@ export async function renderSettings(container, ctx) {
 
   container.querySelector("#btn-set-support")?.addEventListener("click", () => openSupportSheet(ctx));
 
+  let updateDownloadedAwaitingPermission = false;
+  container.querySelector("#btn-install-update")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const label = btn.querySelector("span");
+    const apkUrl = btn.getAttribute("data-apk-url") || "";
+    if (!UpdateBridge.isSupported()) {
+      if (apkUrl) window.open(apkUrl, "_blank", "noopener");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      if (updateDownloadedAwaitingPermission) {
+        if (label) label.textContent = "جارٍ فتح المثبّت...";
+        const res = await UpdateBridge.installDownloaded();
+        if (res?.installPermissionRequired) {
+          ctx.showToast("فعّل «السماح بتثبيت التطبيقات» لـ SAAD ثم اضغط تحديث مجدداً.", "default", 4200);
+        }
+        return;
+      }
+      if (label) label.textContent = "جارٍ تنزيل التحديث...";
+      const res = await UpdateBridge.downloadAndInstall(apkUrl, (prog) => {
+        const pct = Number(prog?.percent);
+        if (label && Number.isFinite(pct) && pct >= 0) label.textContent = `جارٍ التنزيل ${pct}%`;
+      });
+      if (res?.installPermissionRequired) {
+        updateDownloadedAwaitingPermission = true;
+        ctx.showToast("اكتمل التنزيل. فعّل «السماح بتثبيت التطبيقات» لـ SAAD ثم اضغط تحديث مجدداً.", "default", 4600);
+        if (label) label.textContent = "تثبيت التحديث";
+      } else {
+        ctx.showToast("جارٍ تثبيت التحديث...", "success", 3400);
+        if (label) label.textContent = "جارٍ التثبيت...";
+      }
+    } catch (err) {
+      ctx.showToast(`تعذر التحديث: ${err?.message || err}`, "danger", 4600);
+      if (label) label.textContent = "تحديث الآن";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   container.querySelector("#btn-set-check-update")?.addEventListener("click", async () => {
     ctx.showToast("جاري المزامنة وفحص التحديثات...", "default", 1800);
-    await loadInitialCoreData().catch(() => {});
+    await Promise.all([loadInitialCoreData().catch(() => {}), refreshNativeVersion().catch(() => {})]);
     const info = checkUpdateAvailable();
     if (info.hasUpdate) {
-      ctx.showToast(`يتوفر إصدار جديد (${info.latest?.version || ""})!`, "success", 3400);
+      ctx.showToast(`يتوفر إصدار جديد (${info.latestVersion || ""})!`, "success", 3400);
     } else {
-      ctx.showToast(`أنت على أحدث إصدار من منصة ص (${APP_VERSION}).`, "success");
+      ctx.showToast(`أنت على أحدث إصدار من SAAD (${info.currentVersion || APP_VERSION}).`, "success");
     }
     refreshSettings();
   });

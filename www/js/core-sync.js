@@ -2,6 +2,7 @@ import {
   auth,
   db,
   APP_VERSION,
+  APP_VERSION_CODE,
   BridgeClient,
   extractBookStorageKey,
   doc,
@@ -22,6 +23,7 @@ import {
   updateProfile,
   onSnapshot
 } from "./firebase-config.js";
+import { getNativeBridge } from "./native-bridge.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
 const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
@@ -84,7 +86,7 @@ export const Store = {
   branding: {},
   labels: {
     siteName: "دار صفقات كتابية للنشر والتوزيع",
-    appName: "منصة ص"
+    appName: "SAAD"
   },
   runtime: {
     maintenanceMode: false,
@@ -332,9 +334,27 @@ export function getUserAvatarUrl() {
   );
 }
 
+// منع الإكسسوارات نهائياً من SAAD (تطبيق قراءة فقط): أي سجل مصنّف إكسسوارات
+// بأي لغة/صيغة يُستبعد من الكتالوج والكاش والعرض، مهما كان مصدره.
+const ACCESSORY_RE = /accessor|إكسسوار|اكسسوار|إكسسوارات|اكسسوارات|اكسسورات/i;
+export function isAccessoryRecord(rec) {
+  if (!rec || typeof rec !== "object") return false;
+  const fields = [
+    rec.category, rec.categoryName, rec.branchName, rec.branch, rec.type,
+    rec.productType, rec.kind, rec.classification, rec.section, rec.department,
+    rec.coverKey, rec.ebookKey
+  ];
+  if (fields.some((v) => ACCESSORY_RE.test(String(v || "")))) return true;
+  const cats = rec.categories || rec.categoryIds || rec.tags;
+  return Array.isArray(cats) && cats.some((v) => ACCESSORY_RE.test(String(v?.name || v?.title || v || "")));
+}
+export const isAccessoryCategory = (cat) =>
+  ACCESSORY_RE.test(String(cat?.name || cat?.title || cat?.id || cat || ""));
+
 export function getVisibleBooks() {
   const kidsOnly = isKidsModeActive();
   return Store.books.filter((b) => {
+    if (isAccessoryRecord(b)) return false;
     if (b.published === false || b.hidden === true) return false;
     if (kidsOnly && b.isKids !== true && b.isKidsFriendly !== true) return false;
     return true;
@@ -456,11 +476,11 @@ export function hydrateFromCache() {
       const parsed = JSON.parse(raw);
       if (parsed.settings) Store.settings = parsed.settings;
       if (parsed.branding) Store.branding = parsed.branding;
-      if (parsed.labels) Store.labels = { ...Store.labels, ...parsed.labels };
+      if (parsed.labels) Store.labels = { ...Store.labels, ...parsed.labels, appName: "SAAD" };
       if (parsed.runtime) Store.runtime = { ...Store.runtime, ...parsed.runtime };
       if (Array.isArray(parsed.tagsIndex)) Store.tagsIndex = parsed.tagsIndex;
-      if (Array.isArray(parsed.categories)) Store.categories = parsed.categories;
-      if (Array.isArray(parsed.books)) Store.books = parsed.books;
+      if (Array.isArray(parsed.categories)) Store.categories = parsed.categories.filter((c) => !isAccessoryCategory(c));
+      if (Array.isArray(parsed.books)) Store.books = parsed.books.filter((b) => !isAccessoryRecord(b));
       if (Array.isArray(parsed.authors)) Store.authors = parsed.authors;
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
@@ -590,7 +610,7 @@ export async function loadInitialCoreData() {
 
   if (pubSnap?.exists()) Store.settings = pubSnap.data();
   if (brandSnap?.exists()) Store.branding = brandSnap.data();
-  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
+  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data(), appName: "SAAD" };
   if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
 
   if (tagsSnap?.exists()) {
@@ -603,12 +623,14 @@ export async function loadInitialCoreData() {
   if (catsSnap) {
     Store.categories = catsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((c) => !isAccessoryCategory(c))
       .sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
   }
 
   if (booksSnap) {
     Store.books = booksSnap.docs
       .map((d) => normalizeBookRecord(d.id, d.data()))
+      .filter((b) => !isAccessoryRecord(b))
       .sort((a, b) => b.createdMs - a.createdMs);
   }
 
@@ -642,7 +664,7 @@ export async function loadInitialCoreData() {
             : Date.parse(data.createdAt || 0) || 0;
         return { id: d.id, ...data, createdMs };
       })
-      .sort((a, b) => b.createdMs - a.createdMs);
+      .sort((a, b) => compareReleases(b, a) || b.createdMs - a.createdMs);
     Store.latestRelease = allReleases[0] || null;
   }
 
@@ -662,6 +684,10 @@ export async function refreshBookFromCloud(bookId) {
     const snap = await getDoc(doc(db, "books", id));
     if (!snap.exists()) return Store.books.find((b) => b.id === id) || null;
     const fresh = normalizeBookRecord(id, snap.data());
+    if (isAccessoryRecord(fresh)) {
+      Store.books = Store.books.filter((b) => b.id !== id);
+      return null;
+    }
     const idx = Store.books.findIndex((b) => b.id === id);
     if (idx !== -1) Store.books[idx] = fresh;
     else Store.books.unshift(fresh);
@@ -683,24 +709,65 @@ export async function fetchOfficialPage(pageId) {
   return data;
 }
 
-export function checkUpdateAvailable() {
-  if (!Store.latestRelease) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
-  const latestVer = String(Store.latestRelease.version || Store.latestRelease.tag || "").trim();
-  if (!latestVer) return { hasUpdate: false, currentVersion: APP_VERSION, latest: Store.latestRelease };
-
-  const curParts = APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
-  const latParts = latestVer.split(".").map((n) => parseInt(n, 10) || 0);
-  let hasUpdate = false;
-  for (let i = 0; i < Math.max(curParts.length, latParts.length); i++) {
-    const a = curParts[i] || 0;
-    const b = latParts[i] || 0;
-    if (b > a) {
-      hasUpdate = true;
-      break;
+// --- فحص التحديث: versionCode أولاً (الحاسم في أندرويد)، ثم versionName ---
+let nativeVersion = null; // { versionName, versionCode } من PackageInfo فعلياً
+export async function refreshNativeVersion() {
+  try {
+    const nb = getNativeBridge();
+    const fn = nb?.SaadNative?.getAppVersion || nb?.SaadNative?.getVersionInfo;
+    if (nb?.isNative && fn) {
+      const r = await fn.call(nb.SaadNative);
+      const code = Number(r?.versionCode);
+      if (r?.versionName || Number.isFinite(code)) {
+        nativeVersion = {
+          versionName: String(r.versionName || APP_VERSION).trim(),
+          versionCode: Number.isFinite(code) && code > 0 ? code : APP_VERSION_CODE
+        };
+      }
     }
-    if (b < a) break;
+  } catch (_) {}
+  return getCurrentVersion();
+}
+export function getCurrentVersion() {
+  return nativeVersion || { versionName: APP_VERSION, versionCode: APP_VERSION_CODE };
+}
+export function parseVersionName(v) {
+  // يقبل "v1.2.3" و"1.2.3-beta+45" و"1.2" — السابق كان يفشل مع بادئة v
+  const clean = String(v || "").trim().replace(/^v/i, "").split(/[+-]/)[0];
+  const parts = clean.split(".").map((n) => parseInt(n, 10));
+  return parts.every((n) => Number.isFinite(n)) && parts.length ? parts : [];
+}
+export function compareVersionNames(a, b) {
+  const pa = parseVersionName(a), pb = parseVersionName(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0) ? -1 : 1;
   }
-  return { hasUpdate, currentVersion: APP_VERSION, latest: Store.latestRelease };
+  return 0;
+}
+export function releaseVersionCode(rel) {
+  const n = Number(rel?.versionCode ?? rel?.code ?? rel?.buildNumber ?? rel?.build);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+export function releaseVersionName(rel) {
+  return String(rel?.versionName || rel?.version || rel?.tag || "").trim();
+}
+function compareReleases(a, b) {
+  const byCode = releaseVersionCode(a) - releaseVersionCode(b);
+  return byCode !== 0 ? byCode : compareVersionNames(releaseVersionName(a), releaseVersionName(b));
+}
+export function checkUpdateAvailable() {
+  const cur = getCurrentVersion();
+  const base = { currentVersion: cur.versionName, currentVersionCode: cur.versionCode, latest: Store.latestRelease || null };
+  if (!Store.latestRelease) return { hasUpdate: false, ...base };
+  const latestCode = releaseVersionCode(Store.latestRelease);
+  const latestName = releaseVersionName(Store.latestRelease);
+  let hasUpdate = false;
+  if (latestCode > 0 && cur.versionCode > 0) {
+    hasUpdate = latestCode > cur.versionCode;
+  } else if (latestName) {
+    hasUpdate = compareVersionNames(latestName, cur.versionName) > 0;
+  }
+  return { hasUpdate, ...base, latestVersion: latestName, latestVersionCode: latestCode };
 }
 
 /* ============================================================================

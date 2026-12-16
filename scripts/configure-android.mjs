@@ -49,7 +49,9 @@ import android.support.v4.media.session.PlaybackStateCompat;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -605,13 +607,21 @@ function writeSaadNativePlugin() {
   const javaCode = `package com.safaqatkitabiya.saad;
 
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
 
@@ -621,6 +631,7 @@ import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -629,7 +640,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 
@@ -637,6 +652,8 @@ import java.util.concurrent.Executor;
 public class SaadNativePlugin extends Plugin {
 
     private static final int MAX_IMPORT_BYTES = 65 * 1024 * 1024; // 65 MB
+    public static final String SAAD_CHANNEL_ID = "saad";
+    private static volatile String pendingRoute = null;
     private static volatile SaadNativePlugin activeInstance = null;
     private static volatile JSObject pendingFilePayload = null;
 
@@ -644,6 +661,24 @@ public class SaadNativePlugin extends Plugin {
     public void load() {
         super.load();
         activeInstance = this;
+        try {
+            ensureSaadChannel(getContext());
+            // اشتراك دائم في موضوعي FCM الرسميين
+            FirebaseMessaging.getInstance().subscribeToTopic("saad_all");
+            FirebaseMessaging.getInstance().subscribeToTopic("new_books");
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void ensureSaadChannel(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || nm.getNotificationChannel(SAAD_CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+            SAAD_CHANNEL_ID, "SAAD", NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("SAAD");
+        channel.enableVibration(true);
+        nm.createNotificationChannel(channel);
     }
 
     @Override
@@ -825,6 +860,279 @@ public class SaadNativePlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void subscribeToTopics(PluginCall call) {
+        try {
+            JSArray topics = call.getArray("topics");
+            JSObject ret = new JSObject();
+            JSArray done = new JSArray();
+            if (topics != null) {
+                for (int i = 0; i < topics.length(); i++) {
+                    String t = topics.getString(i);
+                    if (t != null && !t.trim().isEmpty()) {
+                        FirebaseMessaging.getInstance().subscribeToTopic(t.trim());
+                        done.put(t.trim());
+                    }
+                }
+            }
+            ret.put("subscribed", true);
+            ret.put("topics", done);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("FCM topics subscription failed: " + e.getMessage());
+        }
+    }
+
+    /* ------------------------------------------------------------------------
+     * 4ب. إصدار التطبيق الفعلي من النظام (versionName + versionCode)
+     * ---------------------------------------------------------------------- */
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? pi.getLongVersionCode() : pi.versionCode;
+            JSObject ret = new JSObject();
+            ret.put("versionName", pi.versionName != null ? pi.versionName : "");
+            ret.put("versionCode", code);
+            ret.put("packageName", ctx.getPackageName());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("getAppVersion failed: " + e.getMessage());
+        }
+    }
+
+    /* ------------------------------------------------------------------------
+     * 4ج. إشعار Foreground على قناة SAAD، بصورة كبيرة إن أمكن
+     * ---------------------------------------------------------------------- */
+    @PluginMethod
+    public void showForegroundNotification(PluginCall call) {
+        final Context ctx = getContext();
+        if (ctx == null) { call.reject("Context unavailable"); return; }
+        final String title = call.getString("title", "SAAD");
+        final String body = call.getString("body", "");
+        final String route = call.getString("route", "");
+        final String imageUrl = call.getString("imageUrl", "");
+        ensureSaadChannel(ctx);
+        new Thread(() -> {
+            Bitmap bitmap = null;
+            if (imageUrl != null && imageUrl.startsWith("https://")) {
+                try {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(imageUrl).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(12000);
+                    try (InputStream is = conn.getInputStream()) {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int read, total = 0;
+                        while ((read = is.read(buf)) != -1 && total < 4 * 1024 * 1024) {
+                            baos.write(buf, 0, read);
+                            total += read;
+                        }
+                        byte[] bytes = baos.toByteArray();
+                        bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                } catch (Exception ignored) {
+                    bitmap = null;
+                }
+            }
+            try {
+                Intent intent = new Intent(ctx, MainActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                if (route != null && !route.isEmpty()) intent.putExtra("saad_route", route);
+                PendingIntent pending = PendingIntent.getActivity(
+                    ctx, (int) (System.currentTimeMillis() % 100000), intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, SAAD_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_saad)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : "SAAD")
+                    .setContentText(body != null ? body : "")
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(pending);
+                if (bitmap != null) {
+                    builder.setLargeIcon(bitmap)
+                        .setStyle(new NotificationCompat.BigPictureStyle()
+                            .bigPicture(bitmap)
+                            .bigLargeIcon((Bitmap) null)
+                            .setSummaryText(body != null ? body : ""));
+                }
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify((int) (System.currentTimeMillis() % 2147483000), builder.build());
+                }
+                JSObject ret = new JSObject();
+                ret.put("shown", true);
+                ret.put("withImage", bitmap != null);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("showForegroundNotification failed: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void consumePendingRoute(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("route", pendingRoute != null ? pendingRoute : "");
+        pendingRoute = null;
+        call.resolve(ret);
+    }
+
+    /* ------------------------------------------------------------------------
+     * 4د. التحديث المضمّن: تنزيل APK (HTTPS) + تحقق + تثبيت عبر FileProvider
+     * ---------------------------------------------------------------------- */
+    private File updateApkFile(Context ctx) {
+        File dir = new File(ctx.getCacheDir(), "updates");
+        if (!dir.exists()) dir.mkdirs();
+        return new File(dir, "saad-update.apk");
+    }
+
+    private long currentVersionCode(Context ctx) {
+        try {
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private String validateApk(Context ctx, File file) {
+        PackageInfo archive = ctx.getPackageManager()
+            .getPackageArchiveInfo(file.getAbsolutePath(), 0);
+        if (archive == null) return "الملف المنزّل ليس APK صالحاً";
+        if (!ctx.getPackageName().equals(archive.packageName)) {
+            return "حزمة التحديث لا تطابق SAAD";
+        }
+        long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            ? archive.getLongVersionCode() : archive.versionCode;
+        if (code <= currentVersionCode(ctx)) return "إصدار التحديث ليس أحدث من الحالي";
+        return null;
+    }
+
+    private void installApkFile(PluginCall call, Context ctx, File file) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + ctx.getPackageName()));
+                settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(settings);
+                JSObject ret = new JSObject();
+                ret.put("downloaded", true);
+                ret.put("installPermissionRequired", true);
+                ret.put("installStarted", false);
+                call.resolve(ret);
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(
+                ctx, ctx.getPackageName() + ".fileprovider", file);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("downloaded", true);
+            ret.put("installPermissionRequired", false);
+            ret.put("installStarted", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("install failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void installDownloadedApk(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) { call.reject("Context unavailable"); return; }
+        File file = updateApkFile(ctx);
+        if (!file.exists() || file.length() == 0) {
+            call.reject("لا يوجد تحديث منزّل جاهز");
+            return;
+        }
+        String error = validateApk(ctx, file);
+        if (error != null) { call.reject(error); return; }
+        installApkFile(call, ctx, file);
+    }
+
+    @PluginMethod
+    public void downloadAndInstallApk(PluginCall call) {
+        final Context ctx = getContext();
+        if (ctx == null) { call.reject("Context unavailable"); return; }
+        final String url = call.getString("url", "");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("رابط التحديث يجب أن يكون HTTPS");
+            return;
+        }
+        new Thread(() -> {
+            File target = updateApkFile(ctx);
+            File part = new File(target.getParentFile(), "saad-update.apk.part");
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(60000);
+                conn.setInstanceFollowRedirects(true);
+                int status = conn.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    call.reject("فشل تنزيل التحديث (HTTP " + status + ")");
+                    return;
+                }
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastPercent = -1;
+                try (InputStream is = conn.getInputStream();
+                     FileOutputStream fos = new FileOutputStream(part)) {
+                    byte[] buf = new byte[65536];
+                    int read;
+                    while ((read = is.read(buf)) != -1) {
+                        fos.write(buf, 0, read);
+                        downloaded += read;
+                        int percent = totalBytes > 0
+                            ? (int) Math.min(100, downloaded * 100 / totalBytes) : -1;
+                        if (percent != lastPercent) {
+                            lastPercent = percent;
+                            JSObject prog = new JSObject();
+                            prog.put("percent", percent);
+                            prog.put("downloadedBytes", downloaded);
+                            prog.put("totalBytes", totalBytes);
+                            Activity act = getActivity();
+                            if (act != null) {
+                                act.runOnUiThread(() -> notifyListeners("apkDownloadProgress", prog, false));
+                            } else {
+                                notifyListeners("apkDownloadProgress", prog, false);
+                            }
+                        }
+                    }
+                }
+                if (target.exists()) target.delete();
+                if (!part.renameTo(target)) {
+                    call.reject("تعذر حفظ ملف التحديث");
+                    return;
+                }
+                String error = validateApk(ctx, target);
+                if (error != null) {
+                    target.delete();
+                    call.reject(error);
+                    return;
+                }
+                Activity act = getActivity();
+                if (act != null) {
+                    act.runOnUiThread(() -> installApkFile(call, ctx, target));
+                } else {
+                    installApkFile(call, ctx, target);
+                }
+            } catch (Exception e) {
+                try { part.delete(); } catch (Exception ignored) {}
+                call.reject("فشل تنزيل التحديث: " + e.getMessage());
+            }
+        }).start();
+    }
+
     /* ------------------------------------------------------------------------
      * 5. مشغّل الوسائط الأصلي (SaadMediaService) لإشعارات أندرويد وشاشة القفل
      * ---------------------------------------------------------------------- */
@@ -960,6 +1268,18 @@ public class SaadNativePlugin extends Plugin {
 
     public static void handleIntentFromActivity(Activity activity, Intent intent, boolean isColdStart) {
         if (activity == null || intent == null) return;
+
+        String route = intent.getStringExtra("saad_route");
+        if (route != null && !route.trim().isEmpty()) {
+            SaadNativePlugin inst = activeInstance;
+            if (!isColdStart && inst != null) {
+                JSObject payload = new JSObject();
+                payload.put("route", route.trim());
+                activity.runOnUiThread(() -> inst.notifyListeners("notificationRoute", payload, true));
+            } else {
+                pendingRoute = route.trim();
+            }
+        }
 
         String action = intent.getAction();
         Uri uri = null;
@@ -1378,11 +1698,14 @@ function writeAndroidResources() {
     fs.writeFileSync(path.join(drawableDir, filename), content, "utf8");
   }
 
-  // اسم التطبيق الظاهر في المشغّل والمتجر
+  // اسم التطبيق الظاهر في المشغّل والمتجر: SAAD دائماً
   const stringsPath = path.join(valuesDir, "strings.xml");
-  if (fs.existsSync(stringsPath)) {
+  if (!fs.existsSync(stringsPath)) {
+    fs.writeFileSync(stringsPath, `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n`, "utf8");
+  }
+  {
     let strings = fs.readFileSync(stringsPath, "utf8");
-    const appDisplayName = "صاد | صفقات كتابية";
+    const appDisplayName = "SAAD";
     for (const key of ["app_name", "title_activity_main"]) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
       if (re.test(strings)) {
@@ -1406,7 +1729,15 @@ function writeAndroidResources() {
     }
   }
 
-  console.log("[SAAD Android] Configured colors.xml, styles.xml, and notification/media vector icons.");
+  const xmlDir = path.join(RES_DIR, "xml");
+  ensureDir(xmlDir);
+  fs.writeFileSync(path.join(xmlDir, "file_paths.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="saad_updates" path="updates/" />
+</paths>
+`, "utf8");
+
+  console.log("[SAAD Android] Configured colors.xml, styles.xml, file_paths.xml, and notification/media vector icons.");
 }
 
 /* ============================================================================
@@ -1427,6 +1758,7 @@ function patchAndroidManifest() {
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.USE_BIOMETRIC",
     "android.permission.VIBRATE"
   ];
@@ -1438,6 +1770,13 @@ function patchAndroidManifest() {
       .join("\n");
     xml = xml.replace(/<application\b/, `${permBlock}\n\n    <application`);
   }
+
+  // اسم العرض SAAD على وسم application نفسه
+  xml = xml.replace(/<application\b[^>]*>/, (tag) =>
+    /android:label="[^"]*"/.test(tag)
+      ? tag.replace(/android:label="[^"]*"/, 'android:label="SAAD"')
+      : tag.replace("<application", '<application android:label="SAAD"')
+  );
 
   if (!xml.includes('android:supportsRtl="true"')) {
     xml = xml.replace(/<application\b/, `<application android:supportsRtl="true"`);
@@ -1456,6 +1795,28 @@ function patchAndroidManifest() {
             android:resource="@color/saad_crimson" />
 `;
     xml = xml.replace("</application>", `${fcmMeta}    </application>`);
+  }
+
+  if (!xml.includes("com.google.firebase.messaging.default_notification_channel_id")) {
+    xml = xml.replace("</application>", `
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="saad" />
+    </application>`);
+  }
+
+  if (!xml.includes("androidx.core.content.FileProvider")) {
+    xml = xml.replace("</application>", `
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.safaqatkitabiya.saad.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>`);
   }
 
   if (!xml.includes("com.safaqatkitabiya.saad.SaadMediaService")) {

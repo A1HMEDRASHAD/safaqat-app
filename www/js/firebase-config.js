@@ -51,6 +51,7 @@ import {
 import { getNativeBridge, isNativeApp } from "./native-bridge.js";
 
 export const APP_VERSION = "1.0.0";
+export const APP_VERSION_CODE = 1;
 export const PUBLIC_SITE_URL = "https://safaqatkitabiya.com";
 export const PRIVACY_POLICY_URL = "https://safaqatkitabiya.com/privacy.html";
 export const DELETE_ACCOUNT_URL = "https://safaqatkitabiya.com/delete-account.html";
@@ -337,7 +338,6 @@ export async function deleteCurrentAccount({ password = "" } = {}) {
 const PUBLIC_SUBFOLDERS = [
   "covers",
   "avatars",
-  "accessories",
   "bundles",
   "events",
   "brand",
