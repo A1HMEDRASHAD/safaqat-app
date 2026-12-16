@@ -132,172 +132,235 @@ function buildRawiSvg(u) {
   return '<span class="sa-rawi-photo" role="img" aria-label="أفاتار راوي"><img src="' + RAWI_AVATAR + '" alt="راوي" /></span>';
 }
 
-function buildMaiSittingSvg(u, pose) {
-  /* مظهر Gemini ثلاثي الأبعاد كما هو (طبقات/تدرجات/ملامح/كتاب/تلويح)،
-     والساقان والوضعيات الإضافية بنفس لوحته لربط المشي والجلوس والخوف */
-  return `<svg viewBox="0 0 220 300" preserveAspectRatio="xMidYMax meet" class="sa-gem-svg" role="img" aria-label="مي ثلاثية الأبعاد">
-            <defs>
-              <linearGradient id="maiSkin3D-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#fff0e6" />
-                <stop offset="65%" stop-color="#f2cbb4" />
-                <stop offset="100%" stop-color="#d9a88c" />
-              </linearGradient>
-              <linearGradient id="maiHijab3D-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#e11d48" />
-                <stop offset="60%" stop-color="#b91c2c" />
-                <stop offset="100%" stop-color="#750c19" />
-              </linearGradient>
-              <linearGradient id="maiCoat3D-${u}" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#ffffff" />
-                <stop offset="100%" stop-color="#f1f5f9" />
-              </linearGradient>
-            </defs>
+/* جسدا مي وراوي موحّدان مع المتجر حرفياً: مي بصورتها الكاملة الشفافة،
+   وراوي برأس صورة أحمد الحقيقية على جسم القميص الأسود — لا شخصيات مرسومة */
+function buildStoreBodySvg(personaId, u) {
+  const isMai = personaId !== "rawi";
+  const sleeve = isMai ? "#E88B7D" : "url(#fb-shirt-" + u + ")";
+  const skin = isMai ? "#F2C4A7" : "#C98F66";
 
-            <!-- طبقة خلفية: الحجاب والرداء الخلفي بعمق -->
-            <g class="layer-back anim-sway-soft">
-              <path d="M50 86 C50 32, 170 32, 170 86 L182 198 C142 210, 78 210, 38 198 Z" fill="url(#maiHijab3D-${u})" />
-            </g>
+  const bookOpen = `
+    <g class="av-book-open">
+      <path d="M38 118 Q54 109 70 118 Q86 109 102 118 L102 144 Q86 135 70 144 Q54 135 38 144 Z" fill="url(#fb-book-${u})" stroke="#FFFFFF" stroke-width="1.6" />
+      <path d="M43 120 Q56 113 70 120 Q84 113 97 120 L97 139 Q84 132 70 139 Q56 132 43 139 Z" fill="#FFFDF8" />
+      <line x1="70" y1="120" x2="70" y2="139" stroke="rgba(165,29,36,0.35)" stroke-width="1.4" />
+      <path d="M48 124 Q57 120 65 123 M48 129 Q57 125 65 128 M48 134 Q57 130 65 133" fill="none" stroke="rgba(60,40,40,0.4)" stroke-width="1.5" stroke-linecap="round" />
+      <path d="M75 123 Q83 120 92 124 M75 128 Q83 125 92 129 M75 133 Q83 130 92 134" fill="none" stroke="rgba(60,40,40,0.4)" stroke-width="1.5" stroke-linecap="round" />
+      <path class="av-page-turn" d="M70 120 Q78 115 88 119 L88 137 Q78 133 70 139 Z" fill="#FFF6EC" opacity="0.85" />
+      <path d="M68 141 L70 149 L72 141 Z" fill="#F59E0B" />
+    </g>`;
 
-            <!-- طبقة وسطى: الرداء المحتشم والوجه والنظارة -->
-            <g class="sa-cushion" aria-hidden="true"><rect x="32" y="116" width="156" height="116" rx="36" transform="rotate(-3 110 174)" fill="#fff1f3" stroke="rgba(200,30,50,0.22)" stroke-width="1.6" /><rect x="44" y="128" width="132" height="92" rx="28" transform="rotate(-3 110 174)" fill="#ffffff" opacity="0.72" /></g><g class="sa-walk-legs" aria-hidden="true"><g class="sa-step sa-step-l"><path d="M88 212 L86 282 Q86 288 92 288 L102 288 Q107 288 106 282 L106 212 Z" fill="#f3e9d8" stroke="rgba(120,90,60,0.30)" /><path d="M83 285 Q82 296 92 296 L110 296 Q115 296 112 288 Q98 282 83 285 Z" fill="#ffffff" stroke="rgba(120,90,60,0.30)" /><path d="M83 292 Q97 296 113 292" fill="none" stroke="#c81e32" stroke-width="2.4" stroke-linecap="round" /></g><g class="sa-step sa-step-r"><path d="M114 212 L112 282 Q112 288 118 288 L128 288 Q133 288 132 282 L132 212 Z" fill="#f3e9d8" stroke="rgba(120,90,60,0.30)" /><path d="M109 285 Q108 296 118 296 L136 296 Q141 296 138 288 Q124 282 109 285 Z" fill="#ffffff" stroke="rgba(120,90,60,0.30)" /><path d="M109 292 Q123 296 139 292" fill="none" stroke="#c81e32" stroke-width="2.4" stroke-linecap="round" /></g></g><g class="sa-dangle" aria-hidden="true"><g class="sa-leg sa-leg-l"><path d="M88 212 L86 282 Q86 288 92 288 L102 288 Q107 288 106 282 L106 212 Z" fill="#f3e9d8" stroke="rgba(120,90,60,0.30)" /><path d="M83 285 Q82 296 92 296 L110 296 Q115 296 112 288 Q98 282 83 285 Z" fill="#ffffff" stroke="rgba(120,90,60,0.30)" /><path d="M83 292 Q97 296 113 292" fill="none" stroke="#c81e32" stroke-width="2.4" stroke-linecap="round" /></g><g class="sa-leg sa-leg-r"><path d="M114 212 L112 282 Q112 288 118 288 L128 288 Q133 288 132 282 L132 212 Z" fill="#f3e9d8" stroke="rgba(120,90,60,0.30)" /><path d="M109 285 Q108 296 118 296 L136 296 Q141 296 138 288 Q124 282 109 285 Z" fill="#ffffff" stroke="rgba(120,90,60,0.30)" /><path d="M109 292 Q123 296 139 292" fill="none" stroke="#c81e32" stroke-width="2.4" stroke-linecap="round" /></g></g><g class="layer-mid anim-breathe">
-              <!-- رداء محتشم أنيق -->
-              <path d="M56 154 Q110 140 164 154 L174 222 L46 222 Z" fill="url(#maiCoat3D-${u})" stroke="#e2e8f0" stroke-width="1.5" />
-              <!-- وشاح عنابي متناسق -->
-              <path d="M78 144 Q110 166 142 144 L132 184 L88 184 Z" fill="url(#maiHijab3D-${u})" />
+  const cup = `
+    <g class="av-cup">
+      <path class="av-steam av-steam-1" d="M-4 -26 C-7 -32 -1 -35 -4 -41" fill="none" stroke="rgba(165,29,36,0.5)" stroke-width="2.2" stroke-linecap="round" />
+      <path class="av-steam av-steam-2" d="M4 -26 C1 -32 7 -35 4 -41" fill="none" stroke="rgba(165,29,36,0.38)" stroke-width="2.2" stroke-linecap="round" />
+      <path d="M-11 -20 L11 -20 L9 -4 Q0 0 -9 -4 Z" fill="#FFFFFF" stroke="rgba(165,29,36,0.4)" stroke-width="1.4" />
+      <path d="M-10.4 -14 L10.4 -14 L9.7 -8 L-9.7 -8 Z" fill="url(#fb-book-${u})" />
+      <ellipse cx="0" cy="-20" rx="11" ry="2.8" fill="#6B3A2A" />
+      <path d="M11 -17 Q19 -15 16.5 -9 Q14.5 -5 9.5 -6" fill="none" stroke="rgba(165,29,36,0.6)" stroke-width="2.2" stroke-linecap="round" />
+    </g>`;
 
-              <!-- الوجه -->
-              <ellipse cx="110" cy="102" rx="33" ry="37" fill="url(#maiSkin3D-${u})" />
+  const headphones = `
+    <g class="av-headphones">
+      <path d="M43 46 C43 5 97 5 97 46" fill="none" stroke="#2B2323" stroke-width="6" stroke-linecap="round" />
+      <path d="M43 46 C43 5 97 5 97 46" fill="none" stroke="rgba(198,40,40,0.55)" stroke-width="2" stroke-linecap="round" />
+      <rect x="33" y="40" width="15" height="27" rx="7.5" fill="#2B2323" />
+      <rect x="92" y="40" width="15" height="27" rx="7.5" fill="#2B2323" />
+      <rect x="36.5" y="45" width="8" height="17" rx="4" fill="url(#fb-book-${u})" />
+      <rect x="95.5" y="45" width="8" height="17" rx="4" fill="url(#fb-book-${u})" />
+      <path d="M99 66 Q96 76 84 78" fill="none" stroke="#2B2323" stroke-width="2.6" stroke-linecap="round" />
+      <circle cx="83" cy="78" r="3" fill="#2B2323" />
+    </g>
+    <g class="av-notes" aria-hidden="true">
+      <g class="av-note av-note-1"><ellipse cx="112" cy="34" rx="4.4" ry="3.4" fill="#C62828" transform="rotate(-18 112 34)" /><path d="M116 33 L116 18 Q121 20 122 25" fill="none" stroke="#C62828" stroke-width="2.2" stroke-linecap="round" /></g>
+      <g class="av-note av-note-2"><ellipse cx="26" cy="26" rx="3.8" ry="3" fill="#D97706" transform="rotate(-18 26 26)" /><path d="M29.5 25 L29.5 12 Q34 14 35 18" fill="none" stroke="#D97706" stroke-width="2" stroke-linecap="round" /></g>
+    </g>`;
 
-              <!-- إطار الحجاب الأمامي المحيط بالوجه -->
-              <path d="M74 96 C74 52, 146 52, 146 96 C146 116, 138 132, 126 140 C134 122, 134 94, 124 78 C114 86, 102 86, 94 78 C84 94, 84 122, 92 140 C80 132, 74 116, 74 96 Z" fill="url(#maiHijab3D-${u})" />
+  const waveSparkles = `
+    <g class="av-wave-sparkles" aria-hidden="true">
+      <path d="M108 26 L110 31.5 L115.5 33.5 L110 35.5 L108 41 L106 35.5 L100.5 33.5 L106 31.5 Z" fill="#C62828" />
+      <path d="M30 40 L31.5 44.5 L36 46 L31.5 47.5 L30 52 L28.5 47.5 L24 46 L28.5 44.5 Z" fill="#D97706" />
+      <circle cx="118" cy="52" r="2.6" fill="#D97706" />
+    </g>`;
 
-              <!-- الحاجبان الهادئان -->
-              <path d="M87 89 Q96 85 104 89" fill="none" stroke="#5c2828" stroke-width="2.2" stroke-linecap="round" />
-              <path d="M116 89 Q124 85 133 89" fill="none" stroke="#5c2828" stroke-width="2.2" stroke-linecap="round" />
+  const thinkDots = `
+    <g class="av-think-dots">
+      <circle class="av-think-dot-1" cx="20" cy="40" r="3.2" fill="#C62828" />
+      <circle class="av-think-dot-2" cx="28" cy="29" r="4.2" fill="#C62828" />
+      <circle class="av-think-dot-3" cx="40" cy="21" r="5" fill="#FFFFFF" stroke="#C62828" stroke-width="1.6" />
+    </g>`;
 
-              <!-- العينان والرمش -->
-              <g class="saf-eye-group">
-                <circle cx="96" cy="101" r="4" fill="#1e1b18" />
-                <circle cx="97.3" cy="99.6" r="1.3" fill="#ffffff" />
-                <circle cx="124" cy="101" r="4" fill="#1e1b18" />
-                <circle cx="125.3" cy="99.6" r="1.3" fill="#ffffff" />
+  const defs = `
+    <defs>
+      <radialGradient id="fb-glow-${u}" cx="50%" cy="42%" r="58%">
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.85" />
+        <stop offset="70%" stop-color="#FAF1EF" stop-opacity="0.38" />
+        <stop offset="100%" stop-color="#F2DDD9" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="fb-book-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#C62828" /><stop offset="100%" stop-color="#8E161C" />
+      </linearGradient>
+      <linearGradient id="fb-shirt-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#333338" /><stop offset="55%" stop-color="#1B1B1F" /><stop offset="100%" stop-color="#0E0E11" />
+      </linearGradient>
+      <linearGradient id="fb-trouser-${u}" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#3A3A42" /><stop offset="100%" stop-color="#232329" />
+      </linearGradient>
+      <clipPath id="fb-head-clip-${u}"><circle cx="70" cy="44" r="27" /></clipPath>
+    </defs>
+    <ellipse class="av-fb-glow" cx="70" cy="92" rx="62" ry="86" fill="url(#fb-glow-${u})" />`;
+  /* ظل الأرض عنصر HTML مستقل يقوده المحرك فيزيائياً (لا ظل ثابت داخل SVG) */
 
-                <rect class="saf-eyelid" x="90" y="95.5" width="12" height="11" rx="5" fill="url(#maiSkin3D-${u})" />
-                <rect class="saf-eyelid" x="118" y="95.5" width="12" height="11" rx="5" fill="url(#maiSkin3D-${u})" />
-              </g>
+  /* خوف الحافة: قطرات/نجمات دهشة فوق الرأس (للمي يداها مرفوعتان أصلاً) */
+  const scareMarks = `
+    <g class="av-pose av-pose-balance" aria-hidden="true">
+      <path d="M112 18 q5 8 0 12 q-5 -4 0 -12" fill="#7DD3FC" />
+      <path d="M28 14 q5 8 0 12 q-5 -4 0 -12" fill="#7DD3FC" />
+      <path d="M121 44 L122.6 48.8 L127.4 50.4 L122.6 52 L121 56.8 L119.4 52 L114.6 50.4 L119.4 48.8 Z" fill="#D97706" />
+    </g>`;
 
-              <!-- نظارة قارئة أنيقة -->
-              <g stroke="#8f1020" stroke-width="2.3" fill="rgba(255,255,255,0.32)">
-                <rect x="84" y="93" width="22" height="14.5" rx="5" />
-                <rect x="114" y="93" width="22" height="14.5" rx="5" />
-                <line x1="106" y1="99.5" x2="114" y2="99.5" />
-                <line x1="77" y1="98.5" x2="84" y2="98.5" />
-                <line x1="136" y1="98.5" x2="143" y2="98.5" />
-              </g>
+  if (isMai) {
+    /* مي: صورتها الكاملة الشفافة + طبقات الوضعيات فوقها */
+    return `
+    <svg class="sa-gem-svg sa-fb-svg" viewBox="0 0 140 216" role="img" aria-label="المساعدة مي">
+      ${defs}
+      <g class="av-fb-figure av-mai-figure">
+        <image class="av-mai-body" href="${MAI_AVATAR}" x="39" y="4" width="62" height="205" preserveAspectRatio="xMidYMid meet" />
+        <!-- خطوات مي: مقدّمتا حذائها تتناوبان التقدم والارتفاع بتزامن سرعة المشي -->
+        <g class="av-mai-shoes" aria-hidden="true">
+          <g class="av-mai-shoe av-mai-shoe-left"><path d="M52 203 Q60 197 68 202 L69 208 Q60 211 51 208 Z" fill="#FFFFFF" stroke="rgba(90,70,70,0.45)" stroke-width="1.1" /></g>
+          <g class="av-mai-shoe av-mai-shoe-right"><path d="M72 203 Q80 197 88 202 L89 208 Q80 211 71 208 Z" fill="#FFFFFF" stroke="rgba(90,70,70,0.45)" stroke-width="1.1" /></g>
+        </g>
+        <g class="av-pose av-pose-book"><g transform="translate(7 -13) scale(0.9)">${bookOpen}</g></g>
+        <g class="av-pose av-pose-coffee"><g class="av-mai-cup" transform="translate(103 78)">${cup}</g></g>
+        <g class="av-pose av-pose-phones">${headphones}</g>
+        <g class="av-pose av-pose-wave">${waveSparkles}</g>
+        ${scareMarks}
+      </g>
+      ${thinkDots}
+    </svg>`;
+  }
 
-              <!-- ابتسامة رزينة -->
-              <path class="saf-mouth" d="M102 119 Q110 124 118 119" fill="none" stroke="#9f1239" stroke-width="2.3" stroke-linecap="round" />
-            </g>
+  /* راوي: جسم SVG بقميص أسود + رأس الصورة الحقيقية */
+  const armStroke = (d) => `<path d="${d}" fill="none" stroke="${sleeve}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />`;
+  const hand = (cx, cy) => `<ellipse cx="${cx}" cy="${cy}" rx="6" ry="7" fill="${skin}" stroke="rgba(90,50,30,0.35)" stroke-width="0.8" />`;
 
-            <!-- طبقة أمامية: الكتاب المفتوح ويد التلويح -->
-            <g class="layer-front">
-              <g class="saf-wave-hand">
-                <path d="M156 164 Q180 148 186 128" fill="none" stroke="#f2cbb4" stroke-width="9.5" stroke-linecap="round" />
-                <circle cx="187" cy="125" r="7" fill="#fff0e6" />
-              </g>
+  return `
+    <svg class="sa-gem-svg sa-fb-svg" viewBox="0 0 140 216" role="img" aria-label="المساعد راوي">
+      ${defs}
 
-              <g class="sa-gem-book"><rect x="75" y="160" width="70" height="44" rx="7" fill="#fffbeb" stroke="#c81e32" stroke-width="2.2" />
-              <line x1="110" y1="160" x2="110" y2="204" stroke="#c81e32" stroke-width="2" />
-              <path class="saf-book-page" d="M110 160 L143 162 L143 201 L110 204 Z" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5" />
-              <line x1="83" y1="173" x2="102" y2="173" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" />
-              <line x1="83" y1="182" x2="102" y2="182" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" />
-            </g></g>
-          <g class="sa-pose sa-pose-walk"><g class="sa-arm sa-arm-l"><path d="M64 158 C50 176 44 194 46 210 L60 214 C60 198 64 182 72 168 Z" fill="#ffffff" stroke="#e2e8f0" /><circle cx="52" cy="214" r="6" fill="#f2cbb4" /></g><rect x="30" y="182" width="24" height="34" rx="4" transform="rotate(11 42 199)" fill="#8f1020" stroke="#ffffff" stroke-width="1.6" /><g class="sa-arm sa-arm-r"><path d="M156 158 C170 176 176 194 174 210 L160 214 C160 198 156 182 148 168 Z" fill="#ffffff" stroke="#e2e8f0" /><circle cx="168" cy="214" r="6" fill="#f2cbb4" /></g></g><g class="sa-pose sa-pose-coffee"><g class="sa-coffee-in"><g class="sa-sip"><path class="sa-steam sa-steam-1" d="M168 168 C164 160 172 156 168 148" fill="none" stroke="rgba(200,30,50,0.55)" stroke-width="2.6" stroke-linecap="round" /><path class="sa-steam sa-steam-2" d="M180 168 C176 160 184 156 180 148" fill="none" stroke="rgba(200,30,50,0.4)" stroke-width="2.6" stroke-linecap="round" /><path d="M152 176 L196 176 L192 202 Q174 209 156 202 Z" fill="#ffffff" stroke="rgba(200,30,50,0.35)" stroke-width="1.8" /><path d="M152 176 L196 176 L195 185 L153 185 Z" fill="#c81e32" /><path d="M196 182 Q207 185 203 194 Q199 200 192 197" fill="none" stroke="#8f1020" stroke-width="2.8" /><ellipse cx="174" cy="208" rx="22" ry="4.4" fill="#ffe4e6" stroke="rgba(200,30,50,0.25)" /><circle cx="154" cy="198" r="6" fill="#f2cbb4" /></g></g></g><g class="sa-pose sa-pose-headphones"><path d="M70 104 C70 46 150 46 150 104" fill="none" stroke="#18181b" stroke-width="9" stroke-linecap="round" /><path d="M70 104 C70 46 150 46 150 104" fill="none" stroke="#e11d48" stroke-width="3" stroke-linecap="round" opacity="0.9" /><rect x="58" y="92" width="22" height="36" rx="11" fill="#18181b" /><rect x="64" y="99" width="10" height="22" rx="5" fill="#c81e32" /><rect x="140" y="92" width="22" height="36" rx="11" fill="#18181b" /><rect x="146" y="99" width="10" height="22" rx="5" fill="#c81e32" /><g class="sa-note sa-note-1" fill="#c81e32"><ellipse cx="192" cy="76" rx="6" ry="4.4" transform="rotate(-18 192 76)" /><path d="M197 75 L197 54 L208 58 L208 66 L197 62 Z" /></g><g class="sa-note sa-note-2" fill="#8f1020"><ellipse cx="26" cy="92" rx="5.2" ry="3.8" transform="rotate(-18 26 92)" /><path d="M30.6 91 L30.6 73 L40 76.4 L40 83.4 L30.6 80 Z" /></g><g class="sa-note sa-note-3" fill="#d97706"><ellipse cx="198" cy="118" rx="4.6" ry="3.4" transform="rotate(-18 198 118)" /><path d="M202 117 L202 102 L210 105 L210 111 L202 108 Z" /></g></g><g class="sa-pose sa-pose-fear"><path d="M66 160 C46 146 34 128 30 106 L44 100 C50 120 60 134 76 144 Z" fill="#ffffff" stroke="#e2e8f0" /><circle cx="36" cy="102" r="7" fill="#f2cbb4" /><path d="M154 160 C174 146 186 128 190 106 L176 100 C170 120 160 134 144 144 Z" fill="#ffffff" stroke="#e2e8f0" /><circle cx="184" cy="102" r="7" fill="#f2cbb4" /><path d="M110 4 L114 16 L127 20 L114 24 L110 36 L106 24 L93 20 L106 16 Z" fill="#d97706" /></g></svg>`;
+      <!-- ساقا المشي (خطوات متعاكسة) -->
+      <g class="av-legs-walk" aria-hidden="true">
+        <g class="av-walk-leg av-walk-leg-left">
+          <path d="M52 146 L64 146 L63 198 Q58 201 53 198 Z" fill="url(#fb-trouser-${u})" />
+          <path d="M50 198 Q58 194 66 198 L68 205 Q58 208 49 205 Z" fill="#141416" />
+        </g>
+        <g class="av-walk-leg av-walk-leg-right">
+          <path d="M76 146 L88 146 L87 198 Q82 201 77 198 Z" fill="url(#fb-trouser-${u})" />
+          <path d="M74 198 Q82 194 90 198 L92 205 Q82 208 73 205 Z" fill="#141416" />
+        </g>
+      </g>
+
+      <g class="av-fb-figure av-rawi-figure">
+        <g class="av-breathe">
+          <!-- الجذع: قميص أسود أنيق -->
+          <path d="M43 84 C41 110 43 132 45 150 L95 150 C97 132 99 110 97 84 C89 75 51 75 43 84 Z" fill="url(#fb-shirt-${u})" />
+          <path d="M57 76 L70 92 L83 76 L76 72 L70 80 L64 72 Z" fill="#0B0B0D" />
+          <path d="M57 76 L70 92 L64 72 Z M83 76 L70 92 L76 72 Z" fill="#26262C" />
+          <line x1="70" y1="92" x2="70" y2="148" stroke="rgba(255,255,255,0.20)" stroke-width="1.6" />
+          <circle cx="70" cy="102" r="1.9" fill="#4A4A52" /><circle cx="70" cy="118" r="1.9" fill="#4A4A52" /><circle cx="70" cy="134" r="1.9" fill="#4A4A52" />
+          <rect x="80" y="104" width="13" height="15" rx="2" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.3" />
+          <rect x="44" y="146" width="52" height="8" rx="3" fill="#17171B" />
+          <rect x="64" y="147.5" width="12" height="5" rx="1.6" fill="none" stroke="#C9A227" stroke-width="1.4" />
+        </g>
+
+        <!-- ساقا الجلوس: فخذان على الحافة وساقان متدليتان تتأرجحان -->
+        <g class="av-legs-sit" aria-hidden="true">
+          <path d="M45 148 L69 148 L67 166 C58 171 47 168 44 161 Z" fill="url(#fb-trouser-${u})" />
+          <path d="M71 148 L95 148 L96 161 C93 168 82 171 73 166 Z" fill="url(#fb-trouser-${u})" />
+          <g class="av-leg av-leg-left">
+            <path d="M50 164 L62 164 L61 196 Q56 199 51 196 Z" fill="url(#fb-trouser-${u})" />
+            <path d="M48 196 Q56 192 64 196 L66 203 Q56 206 47 203 Z" fill="#141416" />
+          </g>
+          <g class="av-leg av-leg-right">
+            <path d="M78 164 L90 164 L89 196 Q84 199 79 196 Z" fill="url(#fb-trouser-${u})" />
+            <path d="M76 196 Q84 192 92 196 L94 203 Q84 206 75 203 Z" fill="#141416" />
+          </g>
+        </g>
+
+        <!-- ذراعا المشي تتأرجحان عكس الساقين -->
+        <g class="av-pose av-pose-walk" aria-hidden="true">
+          <g class="av-walk-arm av-walk-arm-left">${armStroke("M46 88 L38 114 L40 132")}${hand(40, 136)}</g>
+          <g class="av-walk-arm av-walk-arm-right">${armStroke("M94 88 L102 114 L100 132")}${hand(100, 136)}</g>
+        </g>
+
+        <!-- القراءة: كتاب مفتوح بكلتا اليدين -->
+        <g class="av-pose av-pose-book">
+          ${armStroke("M46 88 L35 114 L43 128")}
+          ${armStroke("M94 88 L105 114 L97 128")}
+          ${bookOpen}
+          ${hand(41, 130)}${hand(99, 130)}
+        </g>
+
+        <!-- القهوة والقراءة: كتاب على الركبتين وفنجان يُرفع للفم -->
+        <g class="av-pose av-pose-coffee">
+          ${armStroke("M46 88 L36 118 L50 138")}
+          <g transform="rotate(-4 70 144)">
+            <rect x="47" y="136" width="46" height="15" rx="3" fill="url(#fb-book-${u})" stroke="#FFFFFF" stroke-width="1.4" />
+            <rect x="51" y="139.5" width="38" height="8" rx="2" fill="#FFFDF8" />
+          </g>
+          ${hand(50, 140)}
+          <g class="av-sip-arm">
+            ${armStroke("M94 88 L110 110 L104 98")}
+            ${hand(104, 96)}
+            <g transform="translate(104 94)">${cup}</g>
+          </g>
+        </g>
+
+        <!-- السماعة: يد على السماعة ويد متكئة على حافة الشريط -->
+        <g class="av-pose av-pose-phones">
+          ${armStroke("M46 88 L35 120 L37 146")}
+          <ellipse cx="37" cy="150" rx="8" ry="4.6" fill="${skin}" />
+          ${armStroke("M94 88 L111 106 L102 60")}
+          ${hand(101, 56)}
+        </g>
+
+        <!-- التلويح: يد مرفوعة تلوّح ويد متكئة -->
+        <g class="av-pose av-pose-wave">
+          ${armStroke("M46 88 L35 120 L37 146")}
+          <ellipse cx="37" cy="150" rx="8" ry="4.6" fill="${skin}" />
+          <g class="av-wave-arm">
+            ${armStroke("M94 88 L109 70 L113 50")}
+            <path d="M106 52 C104 44 107 37 111 36 C114 35 116 38 115 42 C117 38 120 39 119 44 C121 42 123 44 121 49 C119 55 114 58 110 57 Z" fill="${skin}" stroke="rgba(90,50,30,0.35)" stroke-width="0.9" />
+          </g>
+          ${waveSparkles}
+        </g>
+
+        <!-- خوف الحافة: ذراعان مفرودتان للتوازن مع دهشة -->
+        <g class="av-pose av-pose-balance" aria-hidden="true">
+          <g class="av-balance-arm av-balance-arm-left">${armStroke("M46 88 L25 72 L13 80")}${hand(12, 82)}</g>
+          <g class="av-balance-arm av-balance-arm-right">${armStroke("M94 88 L115 72 L127 80")}${hand(128, 82)}</g>
+        </g>
+        ${scareMarks}
+
+        <!-- الرأس: صورة راوي الحقيقية مقصوصة دائرياً على الجسم -->
+        <g class="av-fb-head">
+          <rect x="61" y="62" width="18" height="20" rx="7" fill="${skin}" />
+          <circle class="av-halo" cx="70" cy="44" r="30.5" fill="none" stroke="var(--brand-500, #C62828)" stroke-width="1.8" stroke-dasharray="5 5" />
+          <g clip-path="url(#fb-head-clip-${u})">
+            <image href="${RAWI_AVATAR}" x="5" y="10" width="130" height="129" preserveAspectRatio="none" />
+            <rect x="43" y="67" width="54" height="7" fill="#101013" />
+          </g>
+          <circle cx="70" cy="44" r="27" fill="none" stroke="#FFFFFF" stroke-width="2.6" />
+          <g class="av-pose av-pose-phones-head">${headphones}<ellipse cx="101" cy="56" rx="6" ry="7" fill="${skin}" /></g>
+        </g>
+      </g>
+      ${thinkDots}
+    </svg>`;
 }
 
-function buildRawiSittingSvg(u, pose) {
-  /* مظهر Gemini ثلاثي الأبعاد كما هو (طبقات/تدرجات/ملامح/كتاب/تلويح)،
-     والساقان والوضعيات الإضافية بنفس لوحته لربط المشي والجلوس والخوف */
-  return `<svg viewBox="0 0 220 300" preserveAspectRatio="xMidYMax meet" class="sa-gem-svg" role="img" aria-label="راوي الشاب ثلاثي الأبعاد">
-              <defs>
-                <linearGradient id="rawiSkin3D-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#fbe2d2" />
-                  <stop offset="65%" stop-color="#e7be9f" />
-                  <stop offset="100%" stop-color="#cf9b7a" />
-                </linearGradient>
-                <linearGradient id="rawiHair3D-${u}" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="#4a352b" />
-                  <stop offset="100%" stop-color="#1a120f" />
-                </linearGradient>
-                <linearGradient id="rawiJacket3D-${u}" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#e11d48" />
-                  <stop offset="100%" stop-color="#7f0d1c" />
-                </linearGradient>
-              </defs>
-
-              <!-- طبقة خلفية: خصلات وشاح/شعر عميقة -->
-              <g class="layer-back anim-sway-soft">
-                <path d="M64 92 C64 38, 156 38, 156 92 L160 126 L60 126 Z" fill="url(#rawiHair3D-${u})" />
-                <path d="M74 156 L62 214 L84 214 L94 162 Z" fill="#9f1239" opacity="0.85" />
-              </g>
-
-              <!-- طبقة وسطى: الجذع والرأس والملامح -->
-              <g class="sa-cushion" aria-hidden="true"><rect x="32" y="116" width="156" height="116" rx="36" transform="rotate(-3 110 174)" fill="#fff1f3" stroke="rgba(200,30,50,0.22)" stroke-width="1.6" /><rect x="44" y="128" width="132" height="92" rx="28" transform="rotate(-3 110 174)" fill="#ffffff" opacity="0.72" /></g><g class="sa-walk-legs" aria-hidden="true"><g class="sa-step sa-step-l"><path d="M88 212 L86 282 Q86 288 92 288 L102 288 Q107 288 106 282 L106 212 Z" fill="#272c36" stroke="rgba(20,22,28,0.35)" /><path d="M83 285 Q82 296 92 296 L110 296 Q115 296 112 288 Q98 282 83 285 Z" fill="#17181d" stroke="rgba(20,22,28,0.35)" /><path d="M83 292 Q97 296 113 292" fill="none" stroke="#e11d48" stroke-width="2.4" stroke-linecap="round" /></g><g class="sa-step sa-step-r"><path d="M114 212 L112 282 Q112 288 118 288 L128 288 Q133 288 132 282 L132 212 Z" fill="#272c36" stroke="rgba(20,22,28,0.35)" /><path d="M109 285 Q108 296 118 296 L136 296 Q141 296 138 288 Q124 282 109 285 Z" fill="#17181d" stroke="rgba(20,22,28,0.35)" /><path d="M109 292 Q123 296 139 292" fill="none" stroke="#e11d48" stroke-width="2.4" stroke-linecap="round" /></g></g><g class="sa-dangle" aria-hidden="true"><g class="sa-leg sa-leg-l"><path d="M88 212 L86 282 Q86 288 92 288 L102 288 Q107 288 106 282 L106 212 Z" fill="#272c36" stroke="rgba(20,22,28,0.35)" /><path d="M83 285 Q82 296 92 296 L110 296 Q115 296 112 288 Q98 282 83 285 Z" fill="#17181d" stroke="rgba(20,22,28,0.35)" /><path d="M83 292 Q97 296 113 292" fill="none" stroke="#e11d48" stroke-width="2.4" stroke-linecap="round" /></g><g class="sa-leg sa-leg-r"><path d="M114 212 L112 282 Q112 288 118 288 L128 288 Q133 288 132 282 L132 212 Z" fill="#272c36" stroke="rgba(20,22,28,0.35)" /><path d="M109 285 Q108 296 118 296 L136 296 Q141 296 138 288 Q124 282 109 285 Z" fill="#17181d" stroke="rgba(20,22,28,0.35)" /><path d="M109 292 Q123 296 139 292" fill="none" stroke="#e11d48" stroke-width="2.4" stroke-linecap="round" /></g></g><g class="layer-mid anim-breathe">
-                <!-- الجذع والسترة الحمراء -->
-                <path d="M56 156 Q110 138 164 156 L172 222 L48 222 Z" fill="url(#rawiJacket3D-${u})" />
-                <!-- قميص داخلي أبيض -->
-                <path d="M88 150 L110 184 L132 150 L122 146 L110 166 L98 146 Z" fill="#ffffff" />
-
-                <!-- الرقبة -->
-                <rect x="98" y="132" width="24" height="22" rx="10" fill="url(#rawiSkin3D-${u})" />
-
-                <!-- الرأس -->
-                <ellipse cx="110" cy="102" rx="35" ry="39" fill="url(#rawiSkin3D-${u})" />
-
-                <!-- الأذنان -->
-                <ellipse cx="74" cy="105" rx="6" ry="10" fill="#e5b899" />
-                <ellipse cx="146" cy="105" rx="6" ry="10" fill="#e5b899" />
-
-                <!-- غرة الشعر -->
-                <path d="M72 92 C76 50, 144 50, 148 92 C134 74, 118 78, 108 72 C96 78, 84 74, 72 92 Z" fill="url(#rawiHair3D-${u})" />
-
-                <!-- الحاجبان -->
-                <path d="M86 89 Q96 84 104 88" fill="none" stroke="#291d18" stroke-width="2.6" stroke-linecap="round" />
-                <path d="M116 88 Q124 84 134 89" fill="none" stroke="#291d18" stroke-width="2.6" stroke-linecap="round" />
-
-                <!-- العينان والرمش -->
-                <g class="saf-eye-group">
-                  <circle cx="95" cy="101" r="4.3" fill="#18181b" />
-                  <circle cx="96.5" cy="99.5" r="1.4" fill="#ffffff" />
-                  <circle cx="125" cy="101" r="4.3" fill="#18181b" />
-                  <circle cx="126.5" cy="99.5" r="1.4" fill="#ffffff" />
-
-                  <rect class="saf-eyelid" x="89" y="95.5" width="12" height="11" rx="5" fill="url(#rawiSkin3D-${u})" />
-                  <rect class="saf-eyelid" x="119" y="95.5" width="12" height="11" rx="5" fill="url(#rawiSkin3D-${u})" />
-                </g>
-
-                <!-- الأنف والفم -->
-                <path d="M110 101 L108 110 L113 111" fill="none" stroke="#b98364" stroke-width="2" stroke-linecap="round" />
-                <path class="saf-mouth" d="M101 119 Q110 125 119 119" fill="none" stroke="#7f1d1d" stroke-width="2.5" stroke-linecap="round" />
-              </g>
-
-              <!-- طبقة أمامية: الكتاب المفتوح ويد التلويح -->
-              <g class="layer-front">
-                <!-- اليد الملوّحة -->
-                <g class="saf-wave-hand">
-                  <path d="M156 164 Q182 146 188 126" fill="none" stroke="#e7be9f" stroke-width="10" stroke-linecap="round" />
-                  <circle cx="189" cy="123" r="7.5" fill="#fbe2d2" />
-                </g>
-
-                <!-- الكتاب --><g class="sa-gem-book">
-                <rect x="74" y="160" width="72" height="44" rx="7" fill="#fff1f2" stroke="#8f1020" stroke-width="2.2" />
-                <line x1="110" y1="160" x2="110" y2="204" stroke="#8f1020" stroke-width="2" />
-                <path class="saf-book-page" d="M110 160 L144 162 L144 201 L110 204 Z" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5" />
-                <line x1="82" y1="173" x2="102" y2="173" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" />
-                <line x1="82" y1="182" x2="102" y2="182" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" />
-              </g></g>
-            <g class="sa-pose sa-pose-walk"><g class="sa-arm sa-arm-l"><path d="M64 158 C50 176 44 194 46 210 L60 214 C60 198 64 182 72 168 Z" fill="#b91c2c" stroke="rgba(127,13,28,0.4)" /><circle cx="52" cy="214" r="6" fill="#e7be9f" /></g><rect x="30" y="182" width="24" height="34" rx="4" transform="rotate(11 42 199)" fill="#8f1020" stroke="#ffffff" stroke-width="1.6" /><g class="sa-arm sa-arm-r"><path d="M156 158 C170 176 176 194 174 210 L160 214 C160 198 156 182 148 168 Z" fill="#b91c2c" stroke="rgba(127,13,28,0.4)" /><circle cx="168" cy="214" r="6" fill="#e7be9f" /></g></g><g class="sa-pose sa-pose-coffee"><g class="sa-coffee-in"><g class="sa-sip"><path class="sa-steam sa-steam-1" d="M168 168 C164 160 172 156 168 148" fill="none" stroke="rgba(200,30,50,0.55)" stroke-width="2.6" stroke-linecap="round" /><path class="sa-steam sa-steam-2" d="M180 168 C176 160 184 156 180 148" fill="none" stroke="rgba(200,30,50,0.4)" stroke-width="2.6" stroke-linecap="round" /><path d="M152 176 L196 176 L192 202 Q174 209 156 202 Z" fill="#ffffff" stroke="rgba(200,30,50,0.35)" stroke-width="1.8" /><path d="M152 176 L196 176 L195 185 L153 185 Z" fill="#c81e32" /><path d="M196 182 Q207 185 203 194 Q199 200 192 197" fill="none" stroke="#8f1020" stroke-width="2.8" /><ellipse cx="174" cy="208" rx="22" ry="4.4" fill="#ffe4e6" stroke="rgba(200,30,50,0.25)" /><circle cx="154" cy="198" r="6" fill="#e7be9f" /></g></g></g><g class="sa-pose sa-pose-headphones"><path d="M70 104 C70 46 150 46 150 104" fill="none" stroke="#18181b" stroke-width="9" stroke-linecap="round" /><path d="M70 104 C70 46 150 46 150 104" fill="none" stroke="#e11d48" stroke-width="3" stroke-linecap="round" opacity="0.9" /><rect x="58" y="92" width="22" height="36" rx="11" fill="#18181b" /><rect x="64" y="99" width="10" height="22" rx="5" fill="#c81e32" /><rect x="140" y="92" width="22" height="36" rx="11" fill="#18181b" /><rect x="146" y="99" width="10" height="22" rx="5" fill="#c81e32" /><g class="sa-note sa-note-1" fill="#c81e32"><ellipse cx="192" cy="76" rx="6" ry="4.4" transform="rotate(-18 192 76)" /><path d="M197 75 L197 54 L208 58 L208 66 L197 62 Z" /></g><g class="sa-note sa-note-2" fill="#8f1020"><ellipse cx="26" cy="92" rx="5.2" ry="3.8" transform="rotate(-18 26 92)" /><path d="M30.6 91 L30.6 73 L40 76.4 L40 83.4 L30.6 80 Z" /></g><g class="sa-note sa-note-3" fill="#d97706"><ellipse cx="198" cy="118" rx="4.6" ry="3.4" transform="rotate(-18 198 118)" /><path d="M202 117 L202 102 L210 105 L210 111 L202 108 Z" /></g></g><g class="sa-pose sa-pose-fear"><path d="M66 160 C46 146 34 128 30 106 L44 100 C50 120 60 134 76 144 Z" fill="#b91c2c" stroke="rgba(127,13,28,0.4)" /><circle cx="36" cy="102" r="7" fill="#e7be9f" /><path d="M154 160 C174 146 186 128 190 106 L176 100 C170 120 160 134 144 144 Z" fill="#b91c2c" stroke="rgba(127,13,28,0.4)" /><circle cx="184" cy="102" r="7" fill="#e7be9f" /><path d="M110 4 L114 16 L127 20 L114 24 L110 36 L106 24 L93 20 L106 16 Z" fill="#d97706" /></g></svg>`;
-}
+function buildMaiSittingSvg(u, pose) { return buildStoreBodySvg("mai", u); }
+function buildRawiSittingSvg(u, pose) { return buildStoreBodySvg("rawi", u); }
 
 /**
  * بناء حاوية الأفاتار بالحجم والحالة المحددين مع معرّف فريد للـ gradients
@@ -598,6 +661,51 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-chosen-star{background:linear-gradient(145deg,#e11d48,#8f1020)}",
     "body.sa-calm .sa-rim-aura,body.sa-calm .anim-breathe,body.sa-calm .anim-sway-soft,body.sa-calm .saf-ai-star-icon,body.sa-calm .saf-book-page,body.sa-calm .saf-wave-hand{animation:none!important}",
     "@media (prefers-reduced-motion:reduce){.sa-rim-aura,.sa-home-layer .anim-breathe,.sa-home-layer .anim-sway-soft,.saf-ai-star-icon,.sa-home-layer .saf-book-page,.sa-home-layer .saf-wave-hand{animation:none!important;transition:none!important}.sa-actor-parallax{transform:none!important}}",
+    "/* توحيد الجسدين مع المتجر: صورتا مي وأحمد الحقيقيتان ووضعياتهما */",
+    ".sa-fb-svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 14px 13px rgba(24,14,20,.24)) drop-shadow(0 3px 4px rgba(200,30,50,.16))}",
+    ".sa-fb-svg .av-pose{opacity:0;transition:opacity .35s ease;pointer-events:none}",
+    "[data-pose='reading'] .sa-fb-svg .av-pose-book{opacity:1}",
+    "[data-pose='coffee'] .sa-fb-svg .av-pose-coffee{opacity:1}",
+    "[data-pose='headphones'] .sa-fb-svg .av-pose-phones,[data-pose='headphones'] .sa-fb-svg .av-pose-phones-head{opacity:1}",
+    "[data-pose='wave'] .sa-fb-svg .av-pose-wave{opacity:1}",
+    "[data-pose='walk'] .sa-fb-svg .av-pose-walk{opacity:1}",
+    "[data-pose='fear'] .sa-fb-svg .av-pose-balance{opacity:1}",
+    ".sa-fb-svg .av-legs-sit{opacity:1;transition:opacity .3s ease}",
+    ".sa-fb-svg .av-legs-walk,.sa-fb-svg .av-mai-shoes{opacity:0;transition:opacity .3s ease}",
+    "[data-pose='walk'] .sa-fb-svg .av-legs-sit,[data-pose='fear'] .sa-fb-svg .av-legs-sit{opacity:0}",
+    "[data-pose='walk'] .sa-fb-svg .av-legs-walk,[data-pose='fear'] .sa-fb-svg .av-legs-walk,[data-pose='walk'] .sa-fb-svg .av-mai-shoes,[data-pose='fear'] .sa-fb-svg .av-mai-shoes{opacity:1}",
+    ".sa-fb-svg .av-mai-body,.sa-fb-svg .av-breathe{transform-box:fill-box;transform-origin:50% 88%;animation:safBreathe 4.2s ease-in-out infinite}",
+    ".sa-fb-svg .av-fb-glow{transform-box:fill-box;transform-origin:50% 15%;animation:safSwaySoft 5.4s ease-in-out infinite}",
+    ".sa-fb-svg .av-leg{animation:avLegSwing 2.7s ease-in-out infinite alternate}",
+    ".sa-fb-svg .av-leg-left{transform-origin:56px 166px}",
+    ".sa-fb-svg .av-leg-right{transform-origin:84px 166px;animation-delay:-1.35s}",
+    "@keyframes avLegSwing{0%{transform:rotate(-4.5deg)}100%{transform:rotate(4.5deg)}}",
+    ".sa-fb-svg .av-walk-leg-left{transform-origin:58px 148px;transform:rotate(var(--sa-swing,0deg))}",
+    ".sa-fb-svg .av-walk-leg-right{transform-origin:82px 148px;transform:rotate(var(--sa-swing-r,0deg))}",
+    ".sa-fb-svg .av-walk-arm-left{transform-origin:46px 88px;transform:rotate(var(--sa-arm,0deg))}",
+    ".sa-fb-svg .av-walk-arm-right{transform-origin:94px 88px;transform:rotate(var(--sa-arm-r,0deg))}",
+    ".sa-fb-svg .av-mai-shoe-left{transform:translateY(calc(var(--sa-swing,0deg) * .12))}",
+    ".sa-fb-svg .av-mai-shoe-right{transform:translateY(calc(var(--sa-swing-r,0deg) * .12))}",
+    ".sa-fb-svg .av-balance-arm{animation:avBalanceSway .85s ease-in-out infinite alternate}",
+    ".sa-fb-svg .av-balance-arm-left{transform-origin:46px 88px}",
+    ".sa-fb-svg .av-balance-arm-right{transform-origin:94px 88px;animation-delay:-.42s}",
+    "@keyframes avBalanceSway{0%{transform:rotate(-4deg)}100%{transform:rotate(4deg)}}",
+    ".sa-fb-svg .av-page-turn{transform-origin:70px 130px;animation:avPageTurn 4.4s ease-in-out infinite}",
+    "@keyframes avPageTurn{0%,62%,100%{opacity:0;transform:scaleX(.25)}76%,88%{opacity:.9;transform:scaleX(1)}}",
+    ".sa-fb-svg .av-steam{opacity:0;animation:avSteamRise 2.3s ease-in-out infinite}",
+    ".sa-fb-svg .av-steam-2{animation-delay:.7s}",
+    "@keyframes avSteamRise{0%{opacity:0;transform:translateY(3px)}35%{opacity:.85}100%{opacity:0;transform:translateY(-4px)}}",
+    ".sa-fb-svg .av-sip-arm{transform-origin:94px 88px;animation:avSip 4.6s ease-in-out infinite}",
+    "@keyframes avSip{0%,52%,100%{transform:translate(0,0) rotate(0deg)}68%,84%{transform:translate(-13px,-21px) rotate(-16deg)}}",
+    ".sa-fb-svg .av-mai-cup{animation:avMaiSip 4.6s ease-in-out infinite}",
+    "@keyframes avMaiSip{0%,52%,100%{transform:translate(103px,78px) rotate(0deg)}68%,84%{transform:translate(84px,62px) rotate(-14deg)}}",
+    ".sa-fb-svg .av-wave-arm{transform-origin:94px 88px;animation:avWaveArm .9s ease-in-out infinite alternate}",
+    "@keyframes avWaveArm{0%{transform:rotate(-9deg)}100%{transform:rotate(10deg)}}",
+    ".sa-fb-svg .av-note{animation:avNoteFloat 2.4s ease-in-out infinite}",
+    ".sa-fb-svg .av-note-2{animation-delay:1.1s}",
+    "@keyframes avNoteFloat{0%,100%{opacity:.35;transform:translateY(2px)}50%{opacity:1;transform:translateY(-3px)}}",
+    "body.sa-calm .sa-fb-svg *{animation:none!important;transition:none!important}",
+    "@media (prefers-reduced-motion:reduce){.sa-fb-svg *{animation:none!important;transition:none!important}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";
