@@ -45,6 +45,7 @@ import { PodcastEngine } from "./podcast-engine.js";
 import { LibraryEngine } from "./library-engine.js";
 import { AuthorPortal } from "./author-portal.js";
 import { SettingsEngine } from "./settings-engine.js";
+import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
@@ -1232,6 +1233,12 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   } else if (page === "author" && id) {
     currentRouteKey = "discover";
     await Engines.discovery.renderAuthorDetail(container, ctx, id);
+  } else if (page === "bundle") {
+    currentRouteKey = "discover";
+    await renderBundleView(container, ctx, id);
+  } else if (page === "package" || page === "subscriptions") {
+    currentRouteKey = "settings";
+    await renderPackagesView(container, ctx, page === "package" ? id : "");
   } else if (page === "library") {
     currentRouteKey = "library";
     restoreMainDock("library");

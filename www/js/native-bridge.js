@@ -705,12 +705,13 @@ export const DeepLinksBridge = {
       if (!isCustomScheme && !isSafaqatHost) return "";
 
       const cleanHash = parsed.hash.replace(/^#\/?/, "").trim();
-      if (cleanHash && /^(discover|book|author|podcast|episode|library|local-book|settings|my-works)(\/|$|\?)/i.test(cleanHash)) {
+      if (cleanHash && /^(discover|book|author|bundle|package|packages|subscriptions|offers|podcast|episode|library|local-book|settings|my-works)(\/|$|\?)/i.test(cleanHash)) {
         return cleanHash;
       }
 
       const p = (parsed.searchParams.get("p") || parsed.searchParams.get("page") || "").toLowerCase();
       const qId = parsed.searchParams.get("id") || "";
+      const qIds = parsed.searchParams.get("ids") || "";
       const tParam = parsed.searchParams.get("t") || "";
       const tabParam = parsed.searchParams.get("tab") || "";
 
@@ -723,6 +724,16 @@ export const DeepLinksBridge = {
         if ((p === "book" || p === "author" || p === "podcast" || p === "episode") && qId) {
           return `${p}/${encodeURIComponent(qId)}${qsStr}`;
         }
+        // باكج كتب: تلقائي بمعرّفات مفصولة بفاصلة، أو مخزّن بمعرّف واحد
+        if (p === "bundle") {
+          if (qIds) return `bundle/${qIds.split(",").map((x) => encodeURIComponent(x.trim())).filter(Boolean).join(",")}`;
+          if (qId) return `bundle/${encodeURIComponent(qId)}`;
+          return "bundle";
+        }
+        // باقة اشتراك واحدة، أو صفحة الباقات كلها
+        if (p === "package" && qId) return `package/${encodeURIComponent(qId)}`;
+        if (p === "subscriptions" || p === "packages" || p === "package") return "subscriptions";
+        if (p === "offers") return "bundle";
         if (["discover", "library", "podcast", "settings", "my-works"].includes(p)) {
           return `${p}${qsStr}`;
         }
@@ -740,6 +751,20 @@ export const DeepLinksBridge = {
       if (["book", "author", "podcast", "episode"].includes(first)) {
         return second ? `${first}/${encodeURIComponent(decodeURIComponent(second))}${qs}` : `${first}${qs}`;
       }
+      // باكج: bundle/auto/id1.id2.id3 (رابط الجسر) أو bundle/<id> أو bundle/id1,id2
+      if (first === "bundle") {
+        const rest = segs.slice(1).map((x) => { try { return decodeURIComponent(x); } catch (_) { return x; } });
+        if ((rest[0] || "").toLowerCase() === "auto" && rest[1]) {
+          return `bundle/${rest[1].split(/[.,]/).map((x) => encodeURIComponent(x.trim())).filter(Boolean).join(",")}`;
+        }
+        if (rest[0]) return `bundle/${rest[0].split(",").map((x) => encodeURIComponent(x.trim())).filter(Boolean).join(",")}`;
+        return "bundle";
+      }
+      if (first === "package") {
+        return second ? `package/${encodeURIComponent(decodeURIComponent(second))}` : "subscriptions";
+      }
+      if (first === "subscriptions" || first === "packages") return "subscriptions";
+      if (first === "offers") return "bundle";
       if (["discover", "library", "settings", "my-works"].includes(first)) {
         return `${first}${qs}`;
       }

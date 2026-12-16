@@ -1489,6 +1489,7 @@ function patchAndroidManifest() {
                 <data android:scheme="https" android:host="safaqatkitabiya.com" />
                 <data android:scheme="https" android:host="www.safaqatkitabiya.com" />
                 <data android:scheme="https" android:host="app.safaqatkitabiya.com" />
+                <data android:scheme="https" android:host="api.safaqatkitabiya.com" />
             </intent-filter>
 
             <!-- Custom Deep Link Scheme: saad:// -->

@@ -22,6 +22,7 @@ import {
   computeOfflineVerifyByMs,
   decideOfflineAccess
 } from "../www/js/sync-merge.js";
+import { DeepLinksBridge } from "../www/js/native-bridge.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -169,4 +170,37 @@ test("فحوص ثابتة: فرض FLAG_SECURE داخل القارئ ومنع ن�
   const podcast = read("www/js/podcast-engine.js");
   assert.match(podcast, /res\.status !== 206/);
   assert.match(podcast, /Chunk size mismatch/);
+});
+
+test("روابط عميقة: كتاب ومؤلف وباكج وباقة بكل الصيغ", () => {
+  const f = DeepLinksBridge.parseAppUrlToRoute;
+  assert.equal(f("saad://book/b1"), "book/b1");
+  assert.equal(f("saad://author/a1"), "author/a1");
+  assert.equal(f("saad://bundle/bundle-1"), "bundle/bundle-1");
+  assert.equal(f("saad://bundle/b1,b2,b3"), "bundle/b1,b2,b3");
+  assert.equal(f("saad://bundle/auto/b1.b2.b3"), "bundle/b1,b2,b3");
+  assert.equal(f("saad://package/p1"), "package/p1");
+  assert.equal(f("saad://subscriptions"), "subscriptions");
+  assert.equal(f("https://safaqatkitabiya.com/?p=book&id=b1"), "book/b1");
+  assert.equal(f("https://safaqatkitabiya.com/?p=author&id=a1"), "author/a1");
+  assert.equal(f("https://safaqatkitabiya.com/?p=bundle&ids=b1,b2"), "bundle/b1,b2");
+  assert.equal(f("https://safaqatkitabiya.com/?p=bundle&id=bundle-1"), "bundle/bundle-1");
+  assert.equal(f("https://safaqatkitabiya.com/?p=subscriptions"), "subscriptions");
+  assert.equal(f("https://api.safaqatkitabiya.com/book/b1"), "book/b1");
+  assert.equal(f("https://api.safaqatkitabiya.com/author/a1"), "author/a1");
+  assert.equal(f("https://api.safaqatkitabiya.com/bundle/auto/b1.b2.b3"), "bundle/b1,b2,b3");
+  assert.equal(f("https://api.safaqatkitabiya.com/bundle/bundle-1"), "bundle/bundle-1");
+  assert.equal(f("https://app.safaqatkitabiya.com/#bundle/b1,b2"), "bundle/b1,b2");
+  assert.equal(f("https://evil.example.com/book/b1"), "");
+});
+
+test("روابط عميقة: الموجّه والعرضان موجودان في التطبيق", () => {
+  const app = read("www/js/app.js");
+  assert.match(app, /renderBundleView/);
+  assert.match(app, /renderPackagesView/);
+  const views = read("www/js/deeplink-views.js");
+  assert.match(views, /collection\(db, "bundles"\)/);
+  assert.match(views, /collection\(db, "packages"\)/);
+  const manifest = read("scripts/configure-android.mjs");
+  assert.match(manifest, /api\.safaqatkitabiya\.com/);
 });
