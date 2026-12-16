@@ -964,10 +964,20 @@ let zgEngine = null;
 async function loadLiveStoreData() {
   State.catalogError = false;
   try {
-    const r = await fetch("https://api.safaqatkitabiya.com/catalog/books.json");
-    if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,authorVerified:b.authorVerified===true,authorUrl:safeHttps(b.authorUrl),category:b.category,branch:b.branch||"",description:b.description||"",tags:Array.isArray(b.tags)?b.tags:[],availability:b.availability||"",isFree:b.isFree===true,isFeatured:b.isFeatured===true,pages:Number(b.pages||0),publishYear:Number(b.publishYear||0),rating:Number(b.rating||0),paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.cover),url:safeHttps(b.url),paperStock:1,hasDigitalCopy:b.availability!=="paper_only",updatedAt:b.updatedAt||""}));
+    let d = null;
+    for (let attempt = 0; attempt < 4 && !(d?.books?.length); attempt++) {
+      try {
+        const r = await fetch("https://api.safaqatkitabiya.com/catalog/books.json", { cache: "no-store" });
+        if (r.ok) d = await r.json();
+      } catch (_) {}
+      if (!(d?.books?.length) && attempt < 3) await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
+    }
+    if (!(d?.books?.length)) {
+      try { d = JSON.parse(localStorage.getItem("saad_catalog_cache_v1") || "null"); } catch (_) {}
+    }
+    if (!(d?.books?.length)) throw new Error("catalog-empty");
+    try { localStorage.setItem("saad_catalog_cache_v1", JSON.stringify(d)); } catch (_) {}
+    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,authorVerified:b.authorVerified===true,authorUrl:safeHttps(b.authorUrl),category:b.category,branch:b.branch||"",description:b.description||"",tags:Array.isArray(b.tags)?b.tags:[],availability:b.availability||"",isFree:b.isFree===true,isFeatured:b.isFeatured===true,pages:Number(b.pages||0),publishYear:Number(b.publishYear||0),rating:Number(b.rating||0),paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.coverUrl || b.cover),url:safeHttps(b.url),paperStock:1,hasDigitalCopy:b.availability!=="paper_only",updatedAt:b.updatedAt||""}));
     State.verifiedAuthorIds=new Set(State.books.filter(b=>b.authorVerified&&b.authorId).map(b=>b.authorId));
     const cats=[...new Set(State.books.map(b=>b.category).filter(Boolean))];
     State.categories=cats.map((name,i)=>({id:"cat"+i,name}));
