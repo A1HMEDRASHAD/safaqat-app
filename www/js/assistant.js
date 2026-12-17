@@ -735,23 +735,90 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
 
   /* ---------- عقل محلي فوق الكتالوج (بديل عند 501) ---------- */
+  var STOPWORDS = { "في":1,"من":1,"الى":1,"إلى":1,"على":1,"عن":1,"ما":1,"ماذا":1,"هل":1,"اريد":1,"أريد":1,"ابغى":1,"ابي":1,"كتاب":1,"كتب":1,"روايه":1,"رواية":1,"قصه":1,"قصة":1,"رشح":1,"اقترح":1,"لي":1,"عندي":1,"ابحث":1,"دور":1,"خذني":1,"افتح":1,"بودكاست":1,"حلقه":1,"حلقة":1,"المؤلف":1,"كاتب":1,"شي":1,"شيء":1,"حاجه":1,"حاجة":1,"مزاجي":1,"مزاج":1,"احس":1,"أحس":1,"اشعر":1,"أشعر":1,"انا":1,"أنا":1,"اليوم":1,"جدا":1,"جداً":1,"مره":1,"مرة":1,"كثير":1,"شوي":1,"قليلا":1 };
+  function contentWords(q) {
+    return norm(q).split(" ").filter(function (w) { return w.length > 2 && !STOPWORDS[w]; });
+  }
+  function editClose(a, b) {
+    if (Math.abs(a.length - b.length) > 1 || a.length < 4) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1;
+  }
+  function wordHit(word, hayWords) {
+    for (var i = 0; i < hayWords.length; i++) {
+      var h = hayWords[i];
+      if (h === word || h.indexOf(word) === 0 || word.indexOf(h) === 0) return 1;
+      if (editClose(word, h)) return 0.6; /* تسامح مع خطأ حرف واحد */
+    }
+    return 0;
+  }
+  function isKidsBook(b) {
+    return b.isKids === true || b.isKidsFriendly === true || norm(b.category).indexOf("اطفال") > -1 || norm(b.branch).indexOf("اطفال") > -1;
+  }
+  function kidsOnlyActive() {
+    var brain = window.SaadProfileBrain;
+    return !!(brain && brain.ctx && brain.ctx().isKids);
+  }
+  function visibleCatalog() {
+    var books = state.books || [];
+    return kidsOnlyActive() ? books.filter(isKidsBook) : books;
+  }
   function searchBooks(q, limit) {
-    var nq = norm(q), words = nq.split(" ").filter(function (w) { return w.length > 2; });
-    var scored = (state.books || []).map(function (b) {
-      var hay = norm([b.title, b.authorName, b.category, b.branch, (b.tags || []).join ? b.tags.join(" ") : b.tags].join(" "));
-      var desc = norm(b.description || "");
+    var words = contentWords(q);
+    var nq = words.join(" ");
+    var scored = visibleCatalog().map(function (b) {
+      var titleW = norm(b.title).split(" "), authorW = norm(b.authorName).split(" ");
+      var hayW = norm([b.title, b.authorName, b.category, b.branch, (b.tags || []).join ? b.tags.join(" ") : b.tags].join(" ")).split(" ");
+      var descW = norm(b.description || b.synopsis || "").split(" ");
       var score = 0;
       if (nq && norm(b.title).indexOf(nq) > -1) score += 50;
       words.forEach(function (w) {
-        if (norm(b.title).indexOf(w) > -1) score += 12;
-        if (norm(b.authorName).indexOf(w) > -1) score += 10;
-        if (hay.indexOf(w) > -1) score += 5;
-        if (desc.indexOf(w) > -1) score += 1;
+        score += 12 * wordHit(w, titleW);
+        score += 10 * wordHit(w, authorW);
+        score += 5 * wordHit(w, hayW);
+        score += 1 * wordHit(w, descW);
       });
       if (b.isFeatured) score += 2;
       return { b: b, score: score };
     }).filter(function (x) { return x.score > 4; }).sort(function (a, b2) { return b2.score - a.score; });
     return scored.slice(0, limit || 3).map(function (x) { return x.b; });
+  }
+  /* خريطة مزاج: كلمات الشعور -> فئات وفروع ووسوم الكتالوج */
+  var MOOD_MAP = [
+    { keys: ["حزين", "حزن", "ابكي", "بكاء", "ضايق", "مكتئب", "وحيد", "فقد", "موجوع"], cats: ["الشعر والخواطر", "الروايات"], words: ["حزن", "فقد", "حب", "فراق", "دموع"], say: "أفهمك، ولحزنك أرشّح ما يواسيك لا ما يثقلك" },
+    { keys: ["سعيد", "فرح", "مبسوط", "ضحك", "خفيف", "بهجه", "مرح"], cats: ["القصص القصيرة", "أدب الأطفال"], words: ["ضحك", "فرح", "مغامره", "خفيف"], say: "لفرحك شيء خفيف يليق به" },
+    { keys: ["خايف", "رعب", "مرعب", "اثاره", "إثارة", "تشويق", "غموض", "جريمه", "تحقيق"], cats: ["الروايات", "ديستوبيا وخيال علمي"], words: ["رعب", "غموض", "تشويق", "جريمه", "استخبارات"], say: "لطلبك التشويق والغموض" },
+    { keys: ["رومانسي", "حب", "عشق", "غرام"], cats: ["الروايات", "الشعر والخواطر"], words: ["حب", "عشق", "رومانسي"], say: "لقلبك حكاية حب" },
+    { keys: ["ملل", "زهقان", "طفشان", "مغامره", "حماس"], cats: ["ديستوبيا وخيال علمي", "الروايات"], words: ["مغامره", "خيال", "حماس", "حرب"], say: "لكسر الملل مغامرة تأخذك بعيداً" },
+    { keys: ["هدوء", "سكينه", "روحاني", "ايمان", "تامل", "طمأنينه"], cats: ["الدين والروحانيات", "الشعر والخواطر"], words: ["روح", "سكينه", "ايمان", "سلام"], say: "لهدوئك ما يطمئن الروح" },
+    { keys: ["تطوير", "نجاح", "تحفيز", "عادات", "ثقه", "قياده"], cats: ["تطوير الذات والتنمية"], words: ["نجاح", "عادات", "تحفيز", "ذات"], say: "لطموحك كتاب يبنيك" },
+    { keys: ["اطفال", "طفلي", "ابني", "بنتي", "صغار"], cats: ["أدب الأطفال"], words: ["اطفال", "قصص"], say: "للصغار حكايات على مقاسهم", kids: true }
+  ];
+  function moodPicks(text) {
+    var q = norm(text);
+    for (var i = 0; i < MOOD_MAP.length; i++) {
+      var m = MOOD_MAP[i], hit = false;
+      for (var j = 0; j < m.keys.length; j++) if (q.indexOf(norm(m.keys[j])) > -1) { hit = true; break; }
+      if (!hit) continue;
+      var pool = m.kids ? (state.books || []).filter(isKidsBook) : visibleCatalog();
+      var scored = pool.map(function (b) {
+        var score = 0;
+        if (m.cats.indexOf(b.category) > -1) score += 10;
+        var hay = norm([b.title, b.branch, (b.tags || []).join ? b.tags.join(" ") : b.tags, b.description || b.synopsis || ""].join(" "));
+        m.words.forEach(function (w) { if (hay.indexOf(norm(w)) > -1) score += 4; });
+        if (b.isFeatured) score += 2;
+        var brain = window.SaadProfileBrain;
+        if (brain) { var byId = {}; (state.books || []).forEach(function (x) { byId[x.id] = x; }); score += brain.tasteScore(b, byId); }
+        return { b: b, score: score };
+      }).filter(function (x) { return x.score > 0; }).sort(function (a, b2) { return b2.score - a.score; });
+      if (scored.length) return { say: m.say, books: scored.slice(0, 3).map(function (x) { return x.b; }) };
+    }
+    return null;
   }
   function localReply(text) {
     var q = norm(text);
@@ -760,9 +827,30 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       var explained = window.SaadProfileBrain.explain(text);
       if (explained) return { text: explained, direct: true, actions: navActions("settings") };
     }
+    if (has("قدراتك", "ماذا تستطيع", "وش تقدر", "ايش تقدر", "ماذا تفعل", "وش تسوي", "خدماتك", "ساعدني في ايه")) {
+      return { text: "أقدر أبحث لك في الكتب والمؤلفين والبودكاست والحلقات وأنقلك إليها مباشرة، أرشّح على مزاجك وذوق ملفك، أكمل معك قراءتك من حيث وقفت، أشرح أي تقنية في التطبيق فوراً، وأنقلك للإعدادات والاشتراك والمحفوظ دون اتصال. جرّب: «ابغى بودكاست كذا» أو «أنا حزين رشّح لي» أو «أكمل قراءتي».", direct: true,
+        actions: navActions("library").concat(MODE === "app" ? navActions("podcast") : []) };
+    }
+    if (has("اكمل قراءتي", "أكمل قراءتي", "كمل قراءتي", "من حيث وقفت", "وين وقفت", "اخر كتاب", "آخر كتاب")) {
+      var cont = window.SaadProfileBrain && window.SaadProfileBrain.continueReading ? window.SaadProfileBrain.continueReading(state.books || []) : null;
+      if (cont && cont.book) return { text: "نكمل من حيث وقفت" + (cont.percent ? "، وصلت إلى " + cont.percent + "٪" : "") + " في «" + cont.book.title + "».", direct: true, books: [cont.book] };
+      return { text: "لم أجد كتاباً بدأت قراءته في ملفك هذا بعد. أرشّح لك بداية تليق بذوقك؟", direct: true, actions: navActions("discover").concat(navActions("library")) };
+    }
     if (MODE === "app") {
       var navIntent = has("خذني", "وديني", "ودني", "افتح", "روح", "ابغى", "ابي", "اريد", "ابحث", "دور", "وين", "اين");
-      if (has("بودكاست", "حلقه", "حلقات") && !has("ابحث عن", "دور على")) return { text: "أنقلك إلى البودكاست مباشرة.", actions: navActions("podcast") };
+      if (has("بودكاست", "حلقه", "حلقات")) {
+        /* بودكاست محدد بالاسم قبل العام: «ابغى بودكاست X» يبحث عن X أولاً */
+        var podQuery = contentWords(text).join(" ");
+        if (podQuery.length > 2 && window.SaadAppSearch) {
+          var podHits = (window.SaadAppSearch(podQuery, 6) || []).filter(function (h) { return h.type === "podcast" || h.type === "episode"; });
+          if (podHits.length) {
+            var pl = { podcast: "بودكاست", episode: "حلقة" };
+            return { text: "وجدت لك البودكاست الذي طلبته. اضغط وسأنقلك إليه مباشرة:", direct: true,
+              actions: podHits.slice(0, 4).map(function (h) { return { label: (pl[h.type] || "بودكاست") + ": " + h.title, type: "app-route", route: h.route, doneText: "وصلت إلى «" + h.title + "»." }; }) };
+          }
+        }
+        if (!has("ابحث عن", "دور على")) return { text: "أنقلك إلى البودكاست مباشرة.", actions: navActions("podcast") };
+      }
       if (has("اعدادات", "حسابي", "بصمه", "قفل", "اشعارات", "مظهر", "وضع ليلي", "خط القراءه", "اجهزتي", "حذف حسابي", "خصوصيه")) return { text: "أنقلك إلى الحساب والإعدادات مباشرة.", actions: navActions("settings") };
       if (has("اوفلاين", "دون اتصال", "محفوظاتي", "تنزيلاتي", "تحميلاتي")) return { text: "أنقلك إلى المحفوظ دون اتصال.", actions: navActions("offline") };
       if (has("مكتبتي المحليه", "ملفاتي", "مستنداتي")) return { text: "أنقلك إلى مكتبتك المحلية.", actions: navActions("local") };
@@ -796,10 +884,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (has("سلام", "مرحبا", "اهلا", "هلا") && q.length < 30) {
       return { text: meta().shortGreeting, actions: navActions("library").concat(navActions("subscriptions")) };
     }
+    var mood = moodPicks(text);
+    if (mood) return { text: mood.say + "، من كتالوج الدار:", books: mood.books };
     var free = has("مجاني", "مجانا");
     var found = searchBooks(text, 3);
     if (free && state.books) {
-      var frees = state.books.filter(function (b) { return b.isFree; }).slice(0, 3);
+      var frees = visibleCatalog().filter(function (b) { return b.isFree; }).slice(0, 3);
       if (frees.length) return { text: "هذه إصدارات مجانية من كتالوج الدار:", books: frees };
     }
     if (found.length) {
@@ -807,7 +897,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     }
     if (has("رشح", "اقترح", "كتاب", "روايه", "اقرا", "جديد")) {
       var byId = {}; (state.books || []).forEach(function (b) { byId[b.id] = b; });
-      var picks = (state.books || []).filter(function (b) { return b.cover; })
+      var picks = visibleCatalog().filter(function (b) { return b.cover; })
         .sort(function (a, b) {
           var brain = window.SaadProfileBrain;
           var sa = (a.isFeatured ? 2 : 0) + (brain ? brain.tasteScore(a, byId) : 0);
@@ -820,6 +910,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       actions: navActions("library").concat(navActions("subscriptions")) };
   }
 
+  function markAiAbsent(status) {
+    /* تعليم غياب النموذج: لا نعيد المحاولة خمس دقائق، والبديل المحلي يجيب فوراً */
+    state.aiAvailable = false;
+    state.aiAbsentAt = Date.now();
+    state.aiAbsentStatus = status || 0;
+  }
   function handleUser(text) {
     text = String(text || "").trim();
     if (!text || state.busy) return;
@@ -834,7 +930,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       };
       var preLocal = localReply(text);
       if (preLocal && preLocal.direct) { finish(preLocal); return; }
-      if (state.aiAvailable === false) { finish(preLocal); return; }
+      if (state.aiAvailable === false && Date.now() - (state.aiAbsentAt || 0) < 5 * 60 * 1000) { finish(preLocal); return; }
       var history = state.messages.slice(-8).map(function (m) { return { role: m.role, content: m.text }; });
       fetchJson(API + "/ai/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -846,10 +942,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
           var local = localReply(text);
           finish({ text: String(replyText), books: local.books, actions: local.actions });
         } else {
-          if (r.status === 501) state.aiAvailable = false;
+          markAiAbsent(r.status);
           finish(localReply(text));
         }
-      }).catch(function () { finish(localReply(text)); });
+      }).catch(function () { markAiAbsent(0); finish(localReply(text)); });
     });
   }
 

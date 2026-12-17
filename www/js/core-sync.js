@@ -625,6 +625,7 @@ if (typeof window !== "undefined") {
       favoriteIds: Array.isArray(Store.favorites) ? Store.favorites.slice(0, 60) : [],
       favoritesCount: Array.isArray(Store.favorites) ? Store.favorites.length : 0,
       readingCount: Object.keys(Store.readingProgress || {}).length,
+      readingProgress: Store.readingProgress || {},
       recentSearches: (Store.recentSearches || []).map((r) => r.query || r).filter(Boolean).slice(0, 8),
       stats: Store.stats || {}
     };

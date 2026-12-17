@@ -119,10 +119,26 @@
       var hay = norm([book.title, book.authorName, book.category, book.branch].join(" "));
       norm(s).split(" ").forEach(function (w) { if (w.length > 2 && hay.indexOf(w) > -1) score += 3; });
     });
-    if (c.isKids && book.isKids !== true) score -= 100;
+    if (c.isKids && !(book.isKids === true || book.isKidsFriendly === true || norm(book.category).indexOf("اطفال") > -1 || norm(book.branch).indexOf("اطفال") > -1)) score -= 100;
     return score;
   }
+  function continueReading(books) {
+    var c = ctx(), prog = c.readingProgress || {};
+    var best = null;
+    (books || []).forEach(function (book) {
+      var raw = prog[book.id];
+      if (raw == null) return;
+      var pct = typeof raw === "number" ? raw : Number(raw.percent != null ? raw.percent : raw.progress);
+      if (!isFinite(pct)) pct = 0;
+      if (pct > 1) pct = pct / 100;
+      if (pct <= 0 || pct >= 0.98) return;
+      var at = (raw && raw.updatedAt) || 0;
+      if (!best || at > best.at || (at === best.at && pct > best.pct)) best = { book: book, pct: pct, at: at };
+    });
+    return best ? { book: best.book, percent: Math.round(best.pct * 100) } : null;
+  }
   window.SaadProfileBrain = {
+    continueReading: continueReading,
     ctx: ctx, name: name, greeting: greeting, explain: explain,
     contextForAi: contextForAi, loadMemory: loadMemory, saveMemory: saveMemory,
     tasteScore: tasteScore
