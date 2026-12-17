@@ -204,11 +204,13 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-desc-hidden{display:none!important}",
     /* المقولة مكان الوصف: نفس خطه (ترث كلاس الوصف)، شفافة بلا زجاج، علامتا اقتباس جانبيتان */
     ".sa-quote-inline{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:block;width:100%!important;max-width:none!important;text-wrap:balance;transition:opacity .34s ease,transform .34s ease}",
-    ".sa-quote-line{display:flex;align-items:baseline;gap:.45em;width:100%}",
+    ".sa-quote-line{display:flex;align-items:center;gap:.45em;width:100%}",
+    ".sa-quote-rows{flex:1;min-width:0;display:block;text-align:center}",
+    ".sa-quote-row{display:block;text-align:center;white-space:nowrap;line-height:1.65}",
     ".sa-quote-text{flex:1;min-width:0;width:100%;font:inherit;text-wrap:balance}",
     ".sa-quote-inline.is-fading{opacity:0;transform:translateY(-4px)}",
     ".sa-quote-mark{color:#C62828;font-weight:800;line-height:1;flex-shrink:0;font-size:1.15em}",
-    ".sa-quote-author{display:block;width:100%;margin-top:.15em;line-height:1.5;font-weight:700;color:#A51D24;white-space:nowrap}",
+    ".sa-quote-author{display:block;width:100%;margin-top:.15em;line-height:1.5;font-weight:700;color:#A51D24;white-space:nowrap;text-align:center}",
     ".sa-quote-author::before{content:'— ';opacity:.7}",
     /* نفس القاعدة لأي شريط نحيف/هيرو منسوخ داخل هذه الواجهة */
     ".quote-ribbon-content,.hero-quote-content{display:block;width:100%;max-width:none}",
@@ -544,15 +546,43 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       q.dataset.bound = "1";
       q.addEventListener("mouseenter", function () { state.quotePaused = true; });
       q.addEventListener("mouseleave", function () { state.quotePaused = false; });
+      var rzT = null;
+      window.addEventListener("resize", function () { clearTimeout(rzT); rzT = setTimeout(function () { paintQuote(true); }, 160); });
     }
     paintQuote(true);
+  }
+  /* توزيع كلمات الاقتباس على أسطر أفقية متساوية الطول قدر الإمكان (لا يعتمد على text-wrap وحده) */
+  function balanceQuoteLines(text, widthPx, fontPx) {
+    var words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length < 4) return [words.join(" ")];
+    var cpl = Math.max(16, Math.floor((widthPx || 320) / ((fontPx || 16) * 0.55)));
+    var total = words.join(" ").length;
+    var lines = Math.max(1, Math.ceil(total / cpl));
+    if (lines === 1) return [words.join(" ")];
+    lines = Math.min(lines, words.length);
+    var target = total / lines, INF = 1e18, n = words.length;
+    var dp = [], cut = [];
+    for (var i = 0; i <= n; i++) { dp.push(new Array(lines + 1).fill(INF)); cut.push(new Array(lines + 1).fill(0)); }
+    dp[0][0] = 0;
+    for (var l = 1; l <= lines; l++) for (var j = 1; j <= n; j++) for (var k = l - 1; k < j; k++) {
+      if (dp[k][l - 1] >= INF) continue;
+      var len = words.slice(k, j).join(" ").length;
+      var cost = dp[k][l - 1] + Math.pow(len - target, 2) + (len > cpl * 1.12 ? Math.pow(len - cpl, 2) * 8 : 0);
+      if (cost < dp[j][l]) { dp[j][l] = cost; cut[j][l] = k; }
+    }
+    var out = [], end = n;
+    for (var m = lines; m >= 1; m--) { var st = cut[end][m]; out.unshift(words.slice(st, end).join(" ")); end = st; }
+    return out.filter(Boolean);
   }
   function paintQuote(instant) {
     var q = quoteNode();
     if (!q || !state.quotes.length || !state.flags.quotes) return;
     var item = state.quotes[state.quoteIdx % state.quotes.length];
+    var fontPx = 16;
+    try { fontPx = parseFloat(getComputedStyle(q).fontSize) || 16; } catch (e) {}
+    var rows = balanceQuoteLines(item.text, (q.clientWidth || window.innerWidth - 32) - fontPx * 2.2, fontPx);
     var html = '<span class="sa-quote-line"><span class="sa-quote-mark" aria-hidden="true">❝</span>' +
-      '<span class="sa-quote-text">' + esc(item.text) + '</span>' +
+      '<span class="sa-quote-rows">' + rows.map(function (r) { return '<span class="sa-quote-row">' + esc(r) + '</span>'; }).join("") + '</span>' +
       '<span class="sa-quote-mark" aria-hidden="true">❞</span></span>' +
       (item.author ? '<span class="sa-quote-author">' + esc(item.author) + "</span>" : "");
     if (instant || q.innerHTML === html) { q.innerHTML = html; return; }
@@ -663,7 +693,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         '<span class="sa-page-head-meta"><h2 class="sa-page-name">' + esc(m.name) + '</h2>' +
         '<span class="sa-state-caption"><span class="sa-online-dot" aria-hidden="true"></span><span>' + esc(st.label) + "</span></span></span>" +
         '<span class="sa-page-head-actions"><button type="button" class="sa-icon-btn" id="sa-head-new" aria-label="محادثة جديدة"><i data-lucide="message-square-plus"></i></button>' +
-        '<button type="button" class="sa-icon-btn" id="sa-head-settings" aria-label="إعدادات المساعد"><i data-lucide="settings-2"></i></button></span></div>" +
+        '<button type="button" class="sa-icon-btn" id="sa-head-settings" aria-label="إعدادات المساعد"><i data-lucide="settings-2"></i></button></span></div>' +
         chatBodyHtml(m) +
       "</section>";
     bindChat(page, preserve);
