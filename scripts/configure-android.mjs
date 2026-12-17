@@ -692,6 +692,57 @@ public class SaadNativePlugin extends Plugin {
     }
 
     /* ------------------------------------------------------------------------
+     * 1ب. استدعاء Google Play Protect الحقيقي بالنظام
+     * يفتح شاشة Play Protect الرسمية في خدمات Google Play حيث زر «فحص».
+     * لا توجد واجهة عامة لبدء الفحص نفسه برمجياً؛ الاستدعاء الرسمي هو فتح
+     * شاشته، مع بدائل نظامية عند غياب خدمات Google.
+     * ---------------------------------------------------------------------- */
+    @PluginMethod
+    public void openPlayProtect(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            String[][] candidates = {
+                {"com.google.android.gms",
+                 "com.google.android.gms.security.settings.VerifyAppsSettingsActivity",
+                 "play-protect"},
+                {"com.android.vending",
+                 "com.google.android.finsky.activities.MainActivity",
+                 "play-store"}
+            };
+            for (String[] c : candidates) {
+                try {
+                    Intent intent = new Intent();
+                    intent.setComponent(new android.content.ComponentName(c[0], c[1]));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(intent);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", true);
+                    ret.put("via", c[2]);
+                    call.resolve(ret);
+                    return;
+                } catch (Exception ignored) {
+                    // جرّب البديل التالي
+                }
+            }
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(intent);
+                JSObject ret = new JSObject();
+                ret.put("opened", true);
+                ret.put("via", "security-settings");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Play Protect unavailable: " + e.getMessage());
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------------
      * 2. إبقاء الشاشة مضاءة أثناء القراءة (FLAG_KEEP_SCREEN_ON)
      * ---------------------------------------------------------------------- */
     @PluginMethod
