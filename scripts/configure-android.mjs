@@ -1688,6 +1688,12 @@ function writeSaadLauncherIcons() {
   fs.mkdirSync(values, { recursive: true });
   fs.writeFileSync(path.join(values, "ic_launcher_background.xml"),
     '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#FAF7F5</color></resources>\n', "utf8");
+  // أيقونة تكيفية: خلفية كريمية بيضاء لا حمراء، مهما ولّد capacitor-assets قبلنا
+  const anydpi = path.join(res, "mipmap-anydpi-v26");
+  fs.mkdirSync(anydpi, { recursive: true });
+  const adaptive = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@color/ic_launcher_background"/>\n  <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n';
+  fs.writeFileSync(path.join(anydpi, "ic_launcher.xml"), adaptive, "utf8");
+  fs.writeFileSync(path.join(anydpi, "ic_launcher_round.xml"), adaptive, "utf8");
   console.log("[SAAD Android] Natural SAAD launcher icons written for all densities.");
 }
 
