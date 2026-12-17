@@ -328,16 +328,22 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     "body.sa-calm .sa-stage *,body.sa-calm .sa-panel{animation:none!important;transition:none!important}",
     "@media (prefers-reduced-motion:reduce){.sa-stage *,.sa-panel,.sa-dock-btn{animation:none!important;transition:none!important}}",
     /* صفحة المساعد الخاصة داخل التطبيق: صورة دائرية صغيرة وإطار زجاجي ضبابي متوهج قليلاً، والشاشة للدردشة */
-    ".sa-assistant-page-host{box-sizing:border-box;width:100%;max-width:760px;margin:0 auto;padding:10px 14px calc(104px + env(safe-area-inset-bottom,0px))}",
+    ".sa-assistant-page-host{box-sizing:border-box;width:100%;max-width:720px;margin:0 auto;padding:16px 20px calc(104px + env(safe-area-inset-bottom,0px))}",
     ".sa-page-chat{display:flex;flex-direction:column;height:calc(100dvh - 196px);min-height:430px;box-sizing:border-box;border-radius:28px;overflow:hidden;background:rgba(255,255,255,.78);backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);border:1px solid rgba(198,40,40,.16);box-shadow:0 18px 44px rgba(38,14,14,.10)}",
-    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:16px 14px 10px;border-bottom:1px solid rgba(34,24,24,.07)}",
+    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 20px 16px;border-bottom:1px solid rgba(34,24,24,.07)}",
     ".sa-page-avatar{width:76px;height:76px;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
     ".sa-page-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover;object-position:50% 0}",
-    ".sa-page-name{margin:4px 0 0;font-size:1.05rem;line-height:1.3}",
-    ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}",
+    ".sa-page-name{margin:6px 0 0;font-size:1.08rem;line-height:1.35;color:#7F1D1D}",
+    ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:20px 22px;gap:14px}",
+    ".sa-page-chat .sa-msg-row{max-width:82%}",
+    ".sa-page-chat .sa-bubble{padding:12px 16px;border-radius:20px;line-height:1.8}",
+    ".sa-page-chat .sa-quick-chips{padding:12px 18px 6px;gap:8px}",
+    ".sa-page-chat .sa-input-form{padding:12px 18px 16px;gap:10px}",
+    ".sa-page-chat .sa-input-field{min-height:48px;padding:12px 18px}",
+    ".sa-page-chat .sa-send-btn{width:48px;height:48px}",
     ".sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{flex:0 0 auto}",
     ".sa-page-chat *{animation:none!important}",
-    "@media (max-height:680px){.sa-page-chat{height:calc(100dvh - 176px);min-height:360px}.sa-page-avatar{width:60px;height:60px}}",
+    "@media (max-height:680px){.sa-page-chat{height:calc(100dvh - 176px);min-height:360px}.sa-page-avatar{width:64px;height:64px}.sa-page-head{padding:14px 16px 10px;gap:4px}.sa-page-chat .sa-messages{padding:14px 16px;gap:10px}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";
