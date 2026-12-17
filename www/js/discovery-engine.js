@@ -1055,10 +1055,10 @@ export async function renderDiscover(container, ctx, params) {
           ${
             filteredBooks.length === 0
               ? `
-            <div class="empty-state-card glass-surface">
-              <div class="empty-state-icon"><i data-lucide="filter-x"></i></div>
-              <h3 class="empty-state-title">لا توجد كتب تطابق هذا الاختيار</h3>
-              <p class="empty-state-desc">جرّب إزالة أحد الفلاتر أو استكشف بقية تصنيفات الدار.</p>
+            <div class="empty-state-card glass-surface sfq-empty-state" data-sfq-pilot="empty-state-task5">
+              <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="filter-x"></i></div>
+              <h3 class="empty-state-title sfq-empty-state__title">لا توجد كتب تطابق هذا الاختيار</h3>
+              <p class="empty-state-desc sfq-empty-state__desc">جرّب إزالة أحد الفلاتر أو استكشف بقية تصنيفات الدار.</p>
               <button type="button" class="btn btn-soft" id="btn-reset-filters">
                 <i data-lucide="rotate-ccw"></i>
                 <span>إعادة ضبط الفلاتر</span>
