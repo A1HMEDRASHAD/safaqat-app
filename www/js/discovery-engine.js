@@ -873,7 +873,7 @@ function renderAuthorsPulseHtml(ctx) {
           ${snippets
             .map((s) => {
               const author = Store.authors.find(
-                (a) => a.id === s.authorId || (s.authorEmail && a.linkedEmail === String(s.authorEmail).toLowerCase())
+                (a) => a.id === s.authorId
               );
               const name = author?.name || s.authorName || "كاتب لدى الدار";
               const av = author ? getAuthorAvatarUrl(author) : "";
@@ -2093,8 +2093,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
     if (author) {
       return (
         b.authorId === author.id ||
-        normalizeArabic(b.authorName) === normalizeArabic(author.name) ||
-        (author.linkedEmail && b.authorEmail === author.linkedEmail)
+        normalizeArabic(b.authorName) === normalizeArabic(author.name)
       );
     }
     return b.authorId === authorRef || normalizeArabic(b.authorName) === refNorm;

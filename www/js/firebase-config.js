@@ -355,12 +355,10 @@ const PUBLIC_SUBFOLDERS = [
 export function extractBookStorageKey(bookObj) {
   if (!bookObj || typeof bookObj !== "object") return "";
   const candidates = [
-    bookObj.ebookKey,
     bookObj.filePath,
     bookObj.pdfPath,
     bookObj.fileKey,
     bookObj.r2Key,
-    bookObj.ebookUrl,
     bookObj.fileUrl
   ];
 

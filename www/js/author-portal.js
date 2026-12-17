@@ -109,7 +109,6 @@ function getBooksForAuthor(author) {
   return Store.books
     .filter((b) => {
       if (author.id && b.authorId === author.id) return true;
-      if (email && b.authorEmail && b.authorEmail === email) return true;
       if (normName && normalizeArabic(b.authorName) === normName) return true;
       return false;
     })

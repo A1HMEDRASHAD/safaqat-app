@@ -2908,7 +2908,7 @@ export async function openReader(opts = {}, appCtx = null) {
         const buf = await offline.blob.arrayBuffer();
         await hydrateLoadedBuffer(buf, offline.format || session.format, setLoadProgress);
       } else {
-        // تحديث بيانات الكتاب من السحابة لضمان أحدث ebookKey وصيغة ونسبة معاينة
+        // تحديث بيانات الكتاب من السحابة لضمان أحدث صيغة ونسبة معاينة (المفتاح في books_private عند الجسر)
         const freshBook = (await refreshBookFromCloud(session.bookId)) || session.book;
         session.book = freshBook;
         session.format = String(freshBook?.format || session.format || "pdf").toLowerCase();

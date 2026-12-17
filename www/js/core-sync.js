@@ -4,7 +4,6 @@ import {
   APP_VERSION,
   STORE_BUILD,
   BridgeClient,
-  extractBookStorageKey,
   doc,
   getDoc,
   getDocs,
@@ -381,7 +380,12 @@ export function isPaperOnlyBook(book) {
   if (availability === "paper_only") return true;
   if (availability === "both" || availability === "ebook_only") return false;
   if (book.hasEbook === true) return false;
-  return !String(book.ebookKey || "").trim() && !String(book.ebookUrl || "").trim();
+  return book.hasEbook !== true; // مفتاح الملف في books_private، لا يصل التطبيق
+}
+
+export function isOwnAuthorBook(book) {
+  const profileId = Store.roles?.authorProfile?.id || "";
+  return Boolean(profileId && book?.authorId && String(book.authorId) === String(profileId));
 }
 
 export function canReadBookFull(book) {
@@ -390,10 +394,7 @@ export function canReadBookFull(book) {
   if (Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
     return true;
   }
-  const email = Store.user?.email?.toLowerCase().trim() || "";
-  if (email && book.authorEmail && String(book.authorEmail).toLowerCase().trim() === email) {
-    return true;
-  }
+  if (isOwnAuthorBook(book)) return true;
   return false;
 }
 
@@ -417,8 +418,7 @@ export function subscriptionExpiresAtMs(sub = Store.subscription) {
 export function currentEntitlementBasis(book) {
   if (!book || isPaperOnlyBook(book)) return null;
   if (book.isFree === true) return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };
-  const email = Store.user?.email?.toLowerCase().trim() || "";
-  if (email && book.authorEmail && String(book.authorEmail).toLowerCase().trim() === email) {
+  if (isOwnAuthorBook(book)) {
     return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };
   }
   if (Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
@@ -654,34 +654,17 @@ export function getVisibleBooks() {
   });
 }
 
-function extractBookKeyComplete(d) {
-  const direct = extractBookStorageKey(d);
-  if (direct) return direct;
-
-  const extra = String(d?.ebookUrl || "").trim();
-  if (!extra) return "";
-  if (extra.startsWith("books/") || extra.startsWith("protected/books/")) return extra;
-  if (/^https?:\/\//i.test(extra)) {
-    try {
-      const parsed = new URL(extra);
-      const qKey = decodeURIComponent(parsed.searchParams.get("key") || "").replace(/^\/+/, "");
-      if (qKey.startsWith("books/") || qKey.startsWith("protected/books/")) return qKey;
-      const p = decodeURIComponent(parsed.pathname).replace(/^\/+/, "");
-      if (p.startsWith("books/") || p.startsWith("protected/books/")) return p;
-    } catch (_) {}
-  }
-  return "";
-}
-
 export function normalizeBookRecord(id, data) {
-  const d = data || {};
+  // ebookKey/authorEmail/ebookUrl في books_private: تُحذف هنا حتى لو جاءت
+  // من كاش قديم أو وثيقة قبل الترحيل، فلا تعيش في حالة التطبيق ولا كاشه.
+  const { ebookKey: _legacyKey, ebookUrl: _legacyUrl, authorEmail: _legacyEmail, ...d } = data || {};
   const ratingCount = Number(d.ratingCount ?? d.ratingsCount ?? 0);
   const ratingAvg = Number(
     d.ratingAvg ??
       d.avgRating ??
       (ratingCount > 0 && d.ratingSum ? Number(d.ratingSum) / ratingCount : 0)
   );
-  const ebookKey = extractBookKeyComplete(d);
+  const hasEbook = d.hasEbook === true || Boolean(_legacyKey || _legacyUrl);
   const createdMs =
     typeof d.createdAt?.toMillis === "function"
       ? d.createdAt.toMillis()
@@ -696,7 +679,6 @@ export function normalizeBookRecord(id, data) {
     title: String(d.title || "كتاب بدون عنوان").trim(),
     authorName: String(d.authorName || d.author || "مؤلف لدى الدار").trim(),
     authorId: String(d.authorId || "").trim(),
-    authorEmail: String(d.authorEmail || "").toLowerCase().trim(),
     category: String(d.category || "عام").trim(),
     branchName: String(d.branchName || d.branch || "").trim(),
     branch: String(d.branch || d.branchName || "").trim(),
@@ -705,17 +687,9 @@ export function normalizeBookRecord(id, data) {
     coverKey: d.coverKey || "",
     backCoverUrl: d.backCoverUrl || d.backCover || "",
     backCoverKey: d.backCoverKey || "",
-    ebookKey,
-    ebookUrl: d.ebookUrl || "",
+    hasEbook,
     availability: String(d.availability || "").trim(),
-    format: String(
-      d.format ||
-        (ebookKey.toLowerCase().endsWith(".epub")
-          ? "epub"
-          : ebookKey.toLowerCase().endsWith(".txt")
-          ? "txt"
-          : "pdf")
-    ).toLowerCase(),
+    format: String(d.format || "pdf").toLowerCase(),
     isFree: d.isFree === true,
     isKids: kidsFlag,
     isKidsFriendly: kidsFlag,
