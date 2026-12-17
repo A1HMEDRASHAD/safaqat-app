@@ -1442,7 +1442,7 @@ function writeAndroidResources() {
   const stringsPath = path.join(valuesDir, "strings.xml");
   if (fs.existsSync(stringsPath)) {
     let strings = fs.readFileSync(stringsPath, "utf8");
-    const appDisplayName = "صاد | صفقات كتابية";
+    const appDisplayName = "SAAD"; // الاسم الظاهر SAAD فقط بالإنجليزية
     for (const key of ["app_name", "title_activity_main"]) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
       if (re.test(strings)) {
@@ -1501,6 +1501,20 @@ function patchAndroidManifest() {
 
   if (!xml.includes('android:supportsRtl="true"')) {
     xml = xml.replace(/<application\b/, `<application android:supportsRtl="true"`);
+  }
+  // دعم الاستنساخ (Dual Apps / Dual Messenger / Secure Folder / ملف العمل):
+  // لا هوية مشتركة ولا ارتباط مهمة يمنع نسخة ثانية مستقلة البيانات والحساب.
+  xml = xml.replace(/\s*android:sharedUserId="[^"]*"/g, "");
+  xml = xml.replace(/\s*android:taskAffinity="[^"]*"/g, "");
+  xml = xml.replace(/android:launchMode="singleInstance"/g, 'android:launchMode="singleTop"');
+  // اسم التطبيق SAAD فقط في المشغّل والإشعارات والنظام.
+  if (/android:label="[^"]*"/.test(xml)) {
+    xml = xml.replace(/android:label="[^"]*"/, 'android:label="@string/app_name"');
+  } else {
+    xml = xml.replace(/<application\b/, `<application android:label="@string/app_name"`);
+  }
+  if (!xml.includes("com.safaqatkitabiya.saad.CLONE_SUPPORTED")) {
+    xml = xml.replace("</application>", `        <meta-data android:name="com.safaqatkitabiya.saad.CLONE_SUPPORTED" android:value="true" />\n    </application>`);
   }
   // أمان: لا حركة مرور غير مشفرة إطلاقاً (كل الاتصالات HTTPS).
   xml = xml.replace(/\s*android:usesCleartextTraffic="(?:true|false)"/g, "");
