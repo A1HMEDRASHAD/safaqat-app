@@ -1,5 +1,5 @@
 /* SAAD Stage 3 Task 9 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0
-   One controlled slot only (نبض الكتّاب). Legacy classes/text/icon/geometry preserved exactly.
+   Controlled slots: نبض الكتّاب + flush الرفوف والقوائم (library). Legacy classes/text/icon/geometry preserved exactly.
    Icon red stays the current var(--crimson-primary); no switch to Garnet in this pilot. */
 :root {
   --sfq-section-space-2: 8px;
@@ -11,6 +11,9 @@
   gap: var(--sfq-section-space-3);
   margin-block-end: var(--sfq-section-space-3);
   min-inline-size: 0;
+}
+.sfq-section-head--flush {
+  margin-block-end: 0;
 }
 .sfq-section-head__group {
   display: inline-flex; align-items: center;

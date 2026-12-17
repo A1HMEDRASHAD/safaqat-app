@@ -1569,10 +1569,10 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
 
       <!-- تنظيم الكتاب في الرفوف والقوائم الخاصة -->
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
-        <div class="section-head" style="margin-bottom:0;">
-          <div class="section-title-group">
-            <i data-lucide="folder" class="section-title-icon"></i>
-            <h2 class="section-title">الرفوف والقوائم</h2>
+        <div class="section-head sfq-section-head sfq-section-head--flush" data-sfq-pilot="section-head-flush-library">
+          <div class="section-title-group sfq-section-head__group">
+            <i data-lucide="folder" class="section-title-icon sfq-section-head__icon"></i>
+            <h2 class="section-title sfq-section-head__title">الرفوف والقوائم</h2>
           </div>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-studio-new-shelf">
             <i data-lucide="plus"></i>
