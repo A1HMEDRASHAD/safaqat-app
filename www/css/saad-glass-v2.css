@@ -207,3 +207,14 @@ body.saad-body::before {
     -webkit-backdrop-filter: none;
   }
 }
+
+/* لا خلفية زجاجية حادة الحواف في التطبيق إطلاقاً */
+.glass-surface{border-radius:24px;overflow:hidden}
+.glass-card,.book-card,.podcast-card,.author-chip-card,.episode-row-card,.offline-item-card,.shelf-folder-card,.snippet-card,.interaction-card,.kpi-stat-card,.empty-state-card,.footer-card{border-radius:22px}
+.greeting-strip{background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important;padding:0 2px;min-height:34px}
+.greeting-title{font-size:1.05rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50vw}
+.greeting-subtitle{display:none}
+.header-actions{transform:translateY(-4px)}
+.greeting-strip .icon-btn,.greeting-strip .profile-pill-btn{margin-top:-8px;align-self:flex-start}
+.sa-quote-inline,.quote-ribbon-content,.hero-quote-content{width:100%!important;max-width:none!important}
+.sa-quote-text,.quote-ribbon-text,.hero-quote-text{width:100%;text-wrap:balance;text-align:center}
