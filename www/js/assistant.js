@@ -328,17 +328,17 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     "body.sa-calm .sa-stage *,body.sa-calm .sa-panel{animation:none!important;transition:none!important}",
     "@media (prefers-reduced-motion:reduce){.sa-stage *,.sa-panel,.sa-dock-btn{animation:none!important;transition:none!important}}",
     /* صفحة المساعد الخاصة داخل التطبيق: صورة دائرية صغيرة وإطار زجاجي ضبابي متوهج قليلاً، والشاشة للدردشة */
-    ".sa-assistant-page-host{box-sizing:border-box;width:100%;max-width:720px;margin:0 auto;padding:16px 20px calc(104px + env(safe-area-inset-bottom,0px))}",
-    ".sa-page-chat{display:flex;flex-direction:column;height:calc(100dvh - 196px);min-height:430px;box-sizing:border-box;border-radius:28px;overflow:hidden;background:rgba(255,255,255,.78);backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);border:1px solid rgba(198,40,40,.16);box-shadow:0 18px 44px rgba(38,14,14,.10)}",
-    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 20px 16px;border-bottom:1px solid rgba(34,24,24,.07)}",
-    ".sa-page-avatar{width:76px;height:76px;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
+    ".sa-assistant-page-host{box-sizing:border-box;width:100vw;max-width:none;margin:0 calc(50% - 50vw);padding:0 0 calc(96px + env(safe-area-inset-bottom,0px))}",
+    ".sa-page-chat{display:flex;flex-direction:column;height:calc(100dvh - 150px);min-height:430px;box-sizing:border-box;border-radius:0;overflow:hidden;background:transparent;border:0;box-shadow:none}",
+    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid rgba(34,24,24,.08);background:rgba(255,255,255,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}",
+    ".sa-page-avatar{width:52px;height:52px;flex:0 0 auto;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
     ".sa-page-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover;object-position:50% 0}",
-    ".sa-page-name{margin:6px 0 0;font-size:1.08rem;line-height:1.35;color:#7F1D1D}",
-    ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:20px 22px;gap:14px}",
+    ".sa-page-head-meta{display:flex;flex-direction:column;gap:1px;min-width:0}.sa-page-name{margin:0;font-size:1.05rem;line-height:1.35;color:#7F1D1D}",
+    ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:16px;gap:12px;background:transparent}",
     ".sa-page-chat .sa-msg-row{max-width:82%}",
     ".sa-page-chat .sa-bubble{padding:12px 16px;border-radius:20px;line-height:1.8}",
-    ".sa-page-chat .sa-quick-chips{padding:12px 18px 6px;gap:8px}",
-    ".sa-page-chat .sa-input-form{padding:12px 18px 16px;gap:10px}",
+    ".sa-page-chat .sa-quick-chips{padding:8px 12px 4px;gap:8px;background:transparent;border-top:0}",
+    ".sa-page-chat .sa-input-form{padding:8px 12px 12px;gap:10px;background:transparent}",
     ".sa-page-chat .sa-input-field{min-height:48px;padding:12px 18px}",
     ".sa-page-chat .sa-send-btn{width:48px;height:48px}",
     ".sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{flex:0 0 auto}",
@@ -498,6 +498,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function applyQuotePlacement() {
     applyTitleStyle();
     var desc = descEl(), q = quoteNode();
+    if (document.getElementById("sa-assistant-page")) { if (q) q.remove(); return; }
     if (!state.flags.quotes || !state.quotes.length) {
       if (q) q.remove();
       if (desc) desc.classList.remove("sa-desc-hidden");
@@ -611,8 +612,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     page.innerHTML =
       '<section class="sa-page-chat" aria-label="صفحة المساعد — ' + esc(m.name) + '">' +
         '<div class="sa-page-head"><span class="sa-page-avatar"><img src="' + src + '" alt="' + esc(m.name) + '" draggable="false" /></span>' +
-        '<h2 class="sa-page-name">' + esc(m.name) + '</h2>' +
-        '<span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></div>" +
+        '<span class="sa-page-head-meta"><h2 class="sa-page-name">' + esc(m.name) + '</h2>' +
+        '<span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></span></div>" +
         chatBodyHtml(m) +
       "</section>";
     bindChat(page);

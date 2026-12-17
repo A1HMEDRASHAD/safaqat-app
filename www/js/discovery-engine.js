@@ -937,17 +937,9 @@ export async function renderDiscover(container, ctx, params) {
   container.innerHTML = `
     <div class="page-stack">
       <section class="greeting-strip">
-        <div style="min-width:0;">
+        <div class="greeting-top">
           <h1 class="greeting-title">${ctx.escapeHtml(ctx.formatGreeting())}</h1>
-          <p class="greeting-subtitle">
-            ${
-              isKidsModeActive()
-                ? "مكتبة آمنة ومختارة لصغار القراء"
-                : "مساحتك الورقية الهادئة من دار صفقات كتابية"
-            }
-          </p>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <div class="greeting-actions">
           <button type="button" class="icon-btn" id="btn-smart-picker" aria-label="اختر لي كتاباً" title="اختر لي كتاباً">
             <i data-lucide="dices"></i>
           </button>
@@ -962,6 +954,14 @@ export async function renderDiscover(container, ctx, params) {
               : ""
           }
         </div>
+        </div>
+        <p class="greeting-subtitle">
+          ${
+            isKidsModeActive()
+              ? "مكتبة آمنة ومختارة لصغار القراء"
+              : "مساحتك الورقية الهادئة من دار صفقات كتابية"
+          }
+        </p>
       </section>
 
       ${renderResumeHeroHtml(books, ctx)}
