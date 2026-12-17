@@ -356,7 +356,7 @@ function openQuickPeekSheet(book, ctx) {
           <span>${paperOnly ? "غير متاح للقراءة في التطبيق" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
         </button>
         <div style="display:flex;gap:10px;">
-          <button type="button" class="btn btn-ghost" style="flex:1;" id="qp-full-page">
+          <button type="button" class="btn btn-ghost sfq-btn sfq-btn--ghost" data-sfq-pilot="btn-ghost-qp-full-page" style="flex:1;" id="qp-full-page">
             <i data-lucide="maximize-2"></i>
             <span>صفحة الكتاب</span>
           </button>

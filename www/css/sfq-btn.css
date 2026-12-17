@@ -1,0 +1,46 @@
+/* SAAD Stage 3 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0
+   Controlled slot: #qp-full-page ghost button only.
+   Legacy .btn/.btn-ghost classes, effective geometry, glass surface,
+   press scale, disabled state, text, icon and click hook preserved exactly. */
+.sfq-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  padding-block: 0;
+  padding-inline: 20px;
+  border-radius: var(--r-control, 8px);
+  font-weight: 600;
+  font-size: 0.94rem;
+  line-height: 1;
+  white-space: nowrap;
+  overflow-wrap: break-word;
+  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s var(--ease-spring), background-color 0.2s ease, opacity 0.2s ease;
+}
+.sfq-btn:active {
+  transform: scale(0.95);
+}
+.sfq-btn:disabled {
+  opacity: 0.52;
+  pointer-events: none;
+}
+.sfq-btn--ghost {
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-btn {
+    transition: none;
+  }
+  .sfq-btn:active {
+    transform: none;
+  }
+}
