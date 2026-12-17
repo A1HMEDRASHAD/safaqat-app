@@ -30,3 +30,9 @@ assert(disc.includes("greeting-top") && disc.includes("greeting-actions"));
 assert(glass.includes(".greeting-title{flex:1") && glass.includes("white-space:nowrap"));
 assert(glass.includes(".greeting-actions{") && glass.includes("margin-top:-10px"));
 assert(glass.includes(".greeting-strip>.sa-quote-inline{width:100%!important"));
+// الاقتباس في الرئيسية والبودكاست فقط
+const pod = readFileSync(new URL("../www/js/podcast-engine.js", import.meta.url), "utf8");
+const lib = readFileSync(new URL("../www/js/library-engine.js", import.meta.url), "utf8");
+assert(disc.includes("data-quote-host") && pod.includes("data-quote-host"));
+assert(!lib.includes("data-quote-host"));
+assert(a.includes('querySelector("[data-quote-host]")') && a.includes("لا اقتباس خارج الرئيسية والبودكاست"));

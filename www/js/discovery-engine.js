@@ -955,7 +955,7 @@ export async function renderDiscover(container, ctx, params) {
           }
         </div>
         </div>
-        <p class="greeting-subtitle">
+        <p class="greeting-subtitle" data-quote-host>
           ${
             isKidsModeActive()
               ? "مكتبة آمنة ومختارة لصغار القراء"

@@ -1761,11 +1761,9 @@ export async function renderPodcastHome(container, ctx, params) {
   container.innerHTML = `
     <div class="page-stack">
       <section class="greeting-strip">
-        <div style="min-width:0;">
+        <div class="greeting-top">
           <h1 class="greeting-title">عالم البودكاست</h1>
-          <p class="greeting-subtitle">بث سريع، تحميل مجزّأ قابل للاستئناف، وأدوات استماع ذكية</p>
-        </div>
-        <div class="pod-header-actions">
+        <div class="greeting-actions pod-header-actions">
           <button type="button" class="icon-btn pod-interactive-btn" id="btn-pod-commute" aria-label="اختر لي حسب وقت مشوارك" title="وقت مشوارك">
             <i data-lucide="clock"></i>
           </button>
@@ -1777,6 +1775,8 @@ export async function renderPodcastHome(container, ctx, params) {
             <i data-lucide="rss"></i>
           </button>
         </div>
+        </div>
+        <p class="greeting-subtitle" data-quote-host>بث سريع، تحميل مجزّأ قابل للاستئناف، وأدوات استماع ذكية</p>
       </section>
 
       <!-- الشريط الأفقي «أكمل الاستماع / آخر ما استمعت إليه» -->

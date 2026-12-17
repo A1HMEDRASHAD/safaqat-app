@@ -486,7 +486,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
 
   /* ---------- المقولة مكان الوصف + عنوان الدار ---------- */
   function descEl() {
-    return document.getElementById("hero-subtitle") || document.querySelector(".greeting-subtitle");
+    return document.querySelector("[data-quote-host]"); /* الاقتباس في الرئيسية والبودكاست فقط */
   }
   function applyTitleStyle() {
     var t = document.getElementById("brand-site-subtitle");
@@ -514,14 +514,11 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       }
       var wantCls=(desc.className||"").replace("sa-desc-hidden","").trim()+" sa-quote-inline"; if(q.className!==wantCls) q.className=wantCls;
       if (q.previousElementSibling !== desc) desc.parentNode.insertBefore(q, desc.nextSibling);
-    } else if (!q) {
-      /* لا وصف في هذه الواجهة: شريط نحيف شفاف تحت الهيدر مباشرة */
-      var header = document.querySelector("header");
-      if (!header || !header.parentNode) return;
-      q = document.createElement("p");
-      q.id = "sa-quote-inline"; q.className = "sa-quote-inline";
-      q.style.cssText = "width:100%;box-sizing:border-box;text-align:center;padding:6px 16px;margin:0;font-size:.85rem";
-      header.parentNode.insertBefore(q, header.nextSibling);
+    } else if (q) {
+      q.remove(); /* لا اقتباس خارج الرئيسية والبودكاست */
+      return;
+    } else {
+      return;
     }
     if (q && !q.dataset.bound) {
       q.dataset.bound = "1";
