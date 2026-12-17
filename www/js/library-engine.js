@@ -374,12 +374,12 @@ function openCreateOrRenameShelfSheet(ctx, onChanged, existingShelf = null) {
     icon: "folder-plus",
     bodyHtml: `
       <form id="form-shelf-manage" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field-group">
-          <label class="field-label" for="input-shelf-name">اسم الرف</label>
+        <div class="field-group sfq-field" data-sfq-pilot="field-shelf-name">
+          <label class="field-label sfq-field__label" for="input-shelf-name">اسم الرف</label>
           <input
             type="text"
             id="input-shelf-name"
-            class="field-input"
+            class="field-input sfq-field__input"
             placeholder="مثلاً: روايات الفانتازيا، قراءات السفر، مراجع..."
             value="${ctx.escapeHtml(existingShelf?.name || "")}"
             required
