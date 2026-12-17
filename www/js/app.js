@@ -1098,10 +1098,10 @@ function renderSmartSearchResults() {
 
   if (matched.length === 0 && suggestions.length === 0) {
     els.searchResults.innerHTML = `
-      <div class="empty-state-card">
-        <div class="empty-state-icon"><i data-lucide="search-x"></i></div>
-        <h3 class="empty-state-title">لم نجد نتائج مطابقة</h3>
-        <p class="empty-state-desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
+      <div class="empty-state-card sfq-empty-state" data-sfq-pilot="empty-state-task7">
+        <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
+        <h3 class="empty-state-title sfq-empty-state__title">لم نجد نتائج مطابقة</h3>
+        <p class="empty-state-desc sfq-empty-state__desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
       </div>
     `;
     refreshIcons(els.searchResults);
