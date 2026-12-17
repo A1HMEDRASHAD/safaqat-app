@@ -1008,6 +1008,13 @@ function buildSearchPool() {
   return pool;
 }
 
+/* بحث التطبيق الشامل متاح للمساعد: كتب ومؤلفون وبودكاست وحلقات ومحلي وأوفلاين */
+window.SaadAppSearch = function (query, limit) {
+  try { return rankSearchItems(buildSearchPool(), String(query || ""), { limit: limit || 5 }); }
+  catch (_) { return []; }
+};
+window.SaadNavigate = function (route) { navigate(route); };
+
 function renderSmartSearchResults() {
   const rawQuery = els.searchInput.value.trim();
   els.btnClearSearch.classList.toggle("hidden", rawQuery.length === 0);
@@ -1257,6 +1264,17 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   } else if (page === "episode" && id) {
     currentRouteKey = "podcast";
     await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
+  } else if (page === "assistant") {
+    currentRouteKey = "assistant";
+    els.appFooter?.classList.add("hidden");
+    setContextualDock([
+      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") },
+      { id: "assistant-new", icon: "message-square-plus", label: "جديدة", showLabel: true,
+        onClick: () => window.dispatchEvent(new CustomEvent("saad:assistant-new")) },
+      { id: "assistant-settings", icon: "settings-2", label: "إعداداته", showLabel: true, onClick: () => navigate("settings") }
+    ]);
+    container.innerHTML = '<div id="sa-assistant-page" class="sa-assistant-page-host"></div>';
+    window.dispatchEvent(new CustomEvent("saad:assistant-page"));
   } else if (page === "my-works") {
     currentRouteKey = "settings";
     await Engines.author.renderAuthorPortal(container, ctx);

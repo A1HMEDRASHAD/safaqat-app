@@ -327,6 +327,17 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     /* الهدوء اليدوي أو تقليل الحركة: ثبات تام داخل المحادثة، بلا أي حركة */
     "body.sa-calm .sa-stage *,body.sa-calm .sa-panel{animation:none!important;transition:none!important}",
     "@media (prefers-reduced-motion:reduce){.sa-stage *,.sa-panel,.sa-dock-btn{animation:none!important;transition:none!important}}",
+    /* صفحة المساعد الخاصة داخل التطبيق: صورة دائرية صغيرة وإطار زجاجي ضبابي متوهج قليلاً، والشاشة للدردشة */
+    ".sa-assistant-page-host{box-sizing:border-box;width:100%;max-width:760px;margin:0 auto;padding:10px 14px calc(104px + env(safe-area-inset-bottom,0px))}",
+    ".sa-page-chat{display:flex;flex-direction:column;height:calc(100dvh - 196px);min-height:430px;box-sizing:border-box;border-radius:28px;overflow:hidden;background:rgba(255,255,255,.78);backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);border:1px solid rgba(198,40,40,.16);box-shadow:0 18px 44px rgba(38,14,14,.10)}",
+    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:16px 14px 10px;border-bottom:1px solid rgba(34,24,24,.07)}",
+    ".sa-page-avatar{width:76px;height:76px;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
+    ".sa-page-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover;object-position:50% 0}",
+    ".sa-page-name{margin:4px 0 0;font-size:1.05rem;line-height:1.3}",
+    ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}",
+    ".sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{flex:0 0 auto}",
+    ".sa-page-chat *{animation:none!important}",
+    "@media (max-height:680px){.sa-page-chat{height:calc(100dvh - 176px);min-height:360px}.sa-page-avatar{width:60px;height:60px}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";
@@ -395,7 +406,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function runAction(action) {
     if (!action || !action.type) return Promise.resolve(false);
     var label = action.label || "تنفيذ الإجراء";
-    return askConfirm(label, action.confirm || ("هل أنفّذ الآن: " + label + "؟")).then(function (ok) {
+    var direct = hasConsent() && (action.type === "app-route" || action.type === "scroll");
+    return (direct ? Promise.resolve(true) : askConfirm(label, action.confirm || ("هل أنفّذ الآن: " + label + "؟"))).then(function (ok) {
       if (!ok) { pushMsg("assistant", "حسناً، لن أنفّذ شيئاً. أخبرني بما تريد متى شئت."); paint(); return false; }
       /* تُغلق المحادثة ويُنفَّذ الإجراء فعلياً؛ لا مرافقة ولا فقاعة فوق الشريط */
       state.open = false; paint(); syncDock(); schedulePose();
@@ -437,6 +449,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         { label: "اشتراكي في التطبيق", type: "app-route", route: "settings", confirm: "أنقلك إلى إعدادات حسابك داخل التطبيق لمتابعة اشتراكك؟", doneText: "هذه إعدادات حسابك." },
         { label: "باقات الاشتراك في المتجر", type: "open-url", url: STORE + "/?p=subscriptions", confirm: "أفتح باقات اشتراك تطبيق صاد في المتجر؟", doneText: "فتحت باقات الاشتراك في المتجر." }];
       if (kind === "orders") return [{ label: "طلباتي وفواتيري في المتجر", type: "open-url", url: STORE + "/?p=account", confirm: "الطلبات والفواتير في حسابك بالمتجر، أفتحه لك الآن؟", doneText: "فتحت حسابك في المتجر." }];
+      if (kind === "podcast") return [{ label: "افتح البودكاست", type: "app-route", route: "podcast", doneText: "هذه صفحة البودكاست." }];
+      if (kind === "settings") return [{ label: "افتح الإعدادات", type: "app-route", route: "settings", doneText: "هذه إعدادات حسابك." }];
+      if (kind === "offline") return [{ label: "مكتبتي المحفوظة", type: "app-route", route: "library?tab=offline", doneText: "هذه كتبك وحلقاتك المحفوظة دون اتصال." }];
+      if (kind === "local") return [{ label: "مكتبتي المحلية", type: "app-route", route: "library?tab=local", doneText: "هذه مكتبتك المحلية." }];
+      if (kind === "myworks") return [{ label: "أعمالي كمؤلف", type: "app-route", route: "my-works", doneText: "هذه صفحة أعمالك." }];
+      if (kind === "packages") return [{ label: "باقات الاشتراك", type: "app-route", route: "subscriptions", doneText: "هذه باقات الاشتراك." }];
     }
     if (kind === "library" || kind === "discover") return [{ label: "المكتبة الحية", type: "scroll", id: "live-catalog", confirm: "أنقلك إلى قسم المكتبة الحية في هذه الصفحة؟", doneText: "هذه المكتبة الحية." }];
     if (kind === "subscriptions") return [
@@ -565,13 +583,71 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
   var QUICK = [
     { label: "رشّح لي كتاباً", prompt: "رشّح لي كتاباً مميزاً" },
-    { label: "باقات الاشتراك", prompt: "ما هي باقات الاشتراك؟" },
-    { label: "المكتبة", prompt: "أرني المكتبة" },
-    { label: "طلباتي وفواتيري", prompt: "أين طلباتي وفواتيري؟" }
+    { label: "البودكاست", prompt: "خذني إلى البودكاست" },
+    { label: "مكتبتي", prompt: "خذني إلى مكتبتي" },
+    { label: "إعداداتي", prompt: "خذني إلى الإعدادات" },
+    { label: "اشتراكي", prompt: "ما هي باقات الاشتراك؟" }
   ];
 
   var host = null;
+  function chatBodyHtml(m) {
+    return '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
+      '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
+        return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '">' + esc(q.label) + "</button>";
+      }).join("") + "</div>" +
+      '<form class="sa-input-form" id="sa-widget-form"><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..." autocomplete="off" />' +
+      '<button type="submit" class="sa-send-btn" ' + (state.busy ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>';
+  }
+  function renderAssistantPage() {
+    var page = document.getElementById("sa-assistant-page");
+    if (!page) return;
+    if (!state.flags.mai || !state.prefs.visible) { page.innerHTML = ""; return; }
+    var m = meta(), st = m.states[state.visual] || m.states.idle;
+    var src = state.persona === "rawi" ? RAWI_AVATAR : MAI_AVATAR;
+    var hadFocus = document.activeElement && document.activeElement.id === "sa-widget-input";
+    page.innerHTML =
+      '<section class="sa-page-chat" aria-label="صفحة المساعد — ' + esc(m.name) + '">' +
+        '<div class="sa-page-head"><span class="sa-page-avatar"><img src="' + src + '" alt="' + esc(m.name) + '" draggable="false" /></span>' +
+        '<h2 class="sa-page-name">' + esc(m.name) + '</h2>' +
+        '<span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></div>" +
+        chatBodyHtml(m) +
+      "</section>";
+    bindChat(page);
+    if (hadFocus) { var i2 = page.querySelector("#sa-widget-input"); if (i2) i2.focus(); }
+    refreshIcons(page);
+  }
+  function bindChat(root) {
+    root.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
+      btn.addEventListener("click", function () { handleUser(QUICK[Number(btn.getAttribute("data-sa-quick"))].prompt); });
+    });
+    root.querySelectorAll("[data-sa-action]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var parts = btn.getAttribute("data-sa-action").split(":");
+        var msg = state.messages[Number(parts[0])];
+        if (msg && msg.actions) runAction(msg.actions[Number(parts[1])]);
+      });
+    });
+    root.querySelectorAll("[data-sa-book-action]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var parts = btn.getAttribute("data-sa-book-action").split(":");
+        var msg = state.messages[Number(parts[0])];
+        var book = msg && msg.books && msg.books[Number(parts[1])];
+        if (book) runAction(bookActions(book)[Number(parts[2])]);
+      });
+    });
+    var form = root.querySelector("#sa-widget-form");
+    if (form) form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var inp = root.querySelector("#sa-widget-input");
+      var v = inp ? inp.value : "";
+      if (inp) inp.value = "";
+      handleUser(v);
+    });
+    var box = root.querySelector("#sa-widget-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+  }
   function paint() {
+    if (MODE === "app") { if (host) host.style.display = "none"; renderAssistantPage(); return; }
     if (!host) return;
     if (!state.flags.mai || !state.prefs.visible) { state.open = false; host.style.display = "none"; return; }
     if (MODE === "landing" && state.authed !== true) state.open = false; /* اللاندنغ: المحادثة لصاحب جلسة المتجر فقط */
@@ -670,6 +746,25 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function localReply(text) {
     var q = norm(text);
     function has() { for (var i = 0; i < arguments.length; i++) if (q.indexOf(norm(arguments[i])) > -1) return true; return false; }
+    if (MODE === "app") {
+      var navIntent = has("خذني", "وديني", "ودني", "افتح", "روح", "ابغى", "ابي", "اريد", "ابحث", "دور", "وين", "اين");
+      if (has("بودكاست", "حلقه", "حلقات") && !has("ابحث عن", "دور على")) return { text: "أنقلك إلى البودكاست مباشرة.", actions: navActions("podcast") };
+      if (has("اعدادات", "حسابي", "بصمه", "قفل", "اشعارات", "مظهر", "وضع ليلي", "خط القراءه", "اجهزتي", "حذف حسابي", "خصوصيه")) return { text: "أنقلك إلى الحساب والإعدادات مباشرة.", actions: navActions("settings") };
+      if (has("اوفلاين", "دون اتصال", "محفوظاتي", "تنزيلاتي", "تحميلاتي")) return { text: "أنقلك إلى المحفوظ دون اتصال.", actions: navActions("offline") };
+      if (has("مكتبتي المحليه", "ملفاتي", "مستنداتي")) return { text: "أنقلك إلى مكتبتك المحلية.", actions: navActions("local") };
+      if (has("اعمالي", "لوحه المؤلف", "نشر كتابي")) return { text: "أنقلك إلى أعمالك كمؤلف.", actions: navActions("myworks") };
+      if (navIntent && window.SaadAppSearch) {
+        var query = text.replace(/^(خذني|وديني|ودني|افتح|روح|ابغى|ابي|أريد|اريد|ابحث عن|ابحث|دور على|دور|وين|أين|اين)\s*(إلى|الى|ل|عن)?\s*/i, "").trim();
+        if (query.length > 2) {
+          var hits = window.SaadAppSearch(query, 4) || [];
+          if (hits.length) {
+            var typeLabel = { book: "كتاب", author: "مؤلف", podcast: "بودكاست", episode: "حلقة", local: "محلي" };
+            return { text: "بحثت في التطبيق كله ووجدت الأقرب لطلبك. اضغط وسأنقلك إليه مباشرة:",
+              actions: hits.map(function (h) { return { label: (typeLabel[h.type] || "") + ": " + h.title, type: "app-route", route: h.route, doneText: "وصلت إلى «" + h.title + "»." }; }) };
+          }
+        }
+      }
+    }
     if (has("اشتراك", "باقه", "باقات", "vip", "عضويه")) {
       return { text: "باقات اشتراك تطبيق صاد تفتح لك القراءة الرقمية المحمية في التطبيق، والاشتراك يتم من متجر الدار بحسابك الموثّق. أنقلك إليها؟", actions: navActions("subscriptions") };
     }
@@ -931,6 +1026,15 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function toggleAssistant() {
     if (!state.prefs.visible) return; /* الإخفاء الكلي من إعدادات الحساب فقط */
     /* اللاندنغ: الضغط على صورة الشخصية يوجّه لحساب المتجر / تسجيل الدخول، ولا محادثة للزائر */
+    if (MODE === "app") {
+      if (window.location.hash.replace(/^#\/?/, "") === "assistant") return;
+      checkSignedIn().then(function (ok) {
+        if (!ok) { openLoginGate(); return; }
+        ensureGreeting(); loadCatalog();
+        window.location.hash = "#assistant";
+      });
+      return;
+    }
     if (state.open) { state.open = false; paint(); syncDock(); schedulePose(); return; }
     checkSignedIn().then(function (ok) {
       if (!ok) { if (MODE === "landing") window.location.href = STORE + "/?p=account"; else openLoginGate(); return; } /* بوابة تسجيل الدخول الموجودة في التطبيق */
@@ -1044,7 +1148,17 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     }
     checkSignedIn().then(function () { syncDock(); paint(); injectAssistantSettings(); });
     try { var bc = new BroadcastChannel("safaqat-assistant"); bc.onmessage = function (e) { var d = e.data || {}; if (d.type === "persona" && (d.persona === "mai" || d.persona === "rawi")) { state.persona = d.persona; if (state.messages.length <= 1) state.messages = []; syncDock(); paint(); } }; } catch (e) {}
-    window.SafaqatAssistant = { open: function () { if (!state.open) toggleAssistant(); }, mode: MODE };
+    window.addEventListener("saad:assistant-page", function () {
+      checkSignedIn().then(function (ok) {
+        if (!ok) { openLoginGate(); return; }
+        ensureGreeting(); loadCatalog(); paint(); syncDock();
+      });
+    });
+    window.addEventListener("saad:assistant-new", function () {
+      state.messages = []; ensureGreeting(); paint();
+      var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
+    });
+    window.SafaqatAssistant = { open: function () { toggleAssistant(); }, mode: MODE };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
