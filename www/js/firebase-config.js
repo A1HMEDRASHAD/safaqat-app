@@ -487,7 +487,7 @@ export const BridgeClient = {
       if (res.status === 401) {
         errMsg = "يرجى تسجيل الدخول للوصول إلى هذا الكتاب.";
       } else if (res.status === 403) {
-        errMsg = errMsg || "هذا الكتاب متاح للمشتركين أو بعد الشراء.";
+        errMsg = errMsg || "هذا الكتاب متاح للمشتركين.";
       } else if (res.status === 404) {
         errMsg = "ملف الكتاب غير متوفر حالياً في الخزنة السحابية.";
       }

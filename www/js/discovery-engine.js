@@ -352,8 +352,8 @@ function openQuickPeekSheet(book, ctx) {
 
       <div class="quick-peek-actions">
         <button type="button" class="btn btn-primary btn-block" id="qp-read-now">
-          <i data-lucide="${paperOnly ? "shopping-bag" : "book-open"}"></i>
-          <span>${paperOnly ? "شراء نسخة ورقية من الموقع" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
+          <i data-lucide="${"book-open"}"></i>
+          <span>${paperOnly ? "غير متاح للقراءة في التطبيق" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
         </button>
         <div style="display:flex;gap:10px;">
           <button type="button" class="btn btn-ghost" style="flex:1;" id="qp-full-page">
@@ -386,10 +386,7 @@ function openQuickPeekSheet(book, ctx) {
 
   slot.querySelector("#qp-read-now")?.addEventListener("click", () => {
     ctx.closeSheet();
-    if (paperOnly) {
-      window.open(`${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`, "_blank");
-      return;
-    }
+    if (paperOnly) { ctx.showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning"); return; }
     ctx.openReader({
       source: "cloud",
       book,
@@ -1411,10 +1408,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   const similarBooks = getSimilarBooks(book, visibleBooks, 6);
 
   const openBookInReader = () => {
-    if (paperOnly) {
-      window.open(`${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`, "_blank");
-      return;
-    }
+    if (paperOnly) { ctx.showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning"); return; }
     ctx.openReader({
       source: "cloud",
       book,
@@ -1437,8 +1431,8 @@ export async function renderBookDetail(container, ctx, bookId) {
       { id: "back", icon: "arrow-right", label: "رجوع", onClick: () => ctx.goBack("discover") },
       {
         id: "read",
-        icon: paperOnly ? "shopping-bag" : "book-open",
-        label: paperOnly ? "شراء نسخة ورقية" : progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
+        icon: "book-open",
+        label: paperOnly ? "غير متاح في التطبيق" : progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
         showLabel: true,
         tone: "primary",
         onClick: openBookInReader
@@ -1531,11 +1525,11 @@ export async function renderBookDetail(container, ctx, bookId) {
 
         <div style="display:flex;flex-direction:column;gap:10px;">
           <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
-            <i data-lucide="${paperOnly ? "shopping-bag" : "book-open"}"></i>
+            <i data-lucide="${"book-open"}"></i>
             <span>
               ${
                 paperOnly
-                  ? "شراء نسخة ورقية من الموقع"
+                  ? "غير متاح للقراءة في التطبيق"
                   : progPct > 0 && progPct < 100
                   ? `أكمل القراءة (${progPct}%)`
                   : fullAccess

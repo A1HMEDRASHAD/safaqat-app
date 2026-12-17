@@ -1,6 +1,6 @@
 /* ============================================================================
  * عروض الروابط العميقة: باكج الكتب وباقات الاشتراك داخل تطبيق صاد
- * - الباكج: كتبه من كتالوج التطبيق نفسه، وكل كتاب يفتح صفحته، والشراء
+ * - الباكج: كتبه من كتالوج التطبيق نفسه، وكل كتاب يفتح صفحته للقراءة
  *   الورقي من متجر الدار (التطبيق للقراءة فقط، بلا شراء داخلي).
  * - الباقات: تُقرأ من مجموعة packages العامة، والاشتراك من موقع الدار.
  * ========================================================================== */
@@ -158,12 +158,9 @@ export async function renderBundleView(container, ctx, id = "") {
       <h2 class="section-title">${esc(title)}</h2>
     </div>
     ${description ? `<p style="line-height:1.8;">${esc(description)}</p>` : ""}
-    <p style="opacity:.85;">${books.length} كتب في هذا الباكج — افتح أي كتاب لقراءته أو معاينته، واطلب النسخ الورقية من متجر الدار.</p>
+    <p style="opacity:.85;">${books.length} كتب في هذا الباكج — افتح أي كتاب لقراءته أو معاينته داخل التطبيق.</p>
     <div class="books-grid">${books.map((b) => ctx.renderBookCardHtml(b)).join("")}</div>
-    <a class="btn btn-primary btn-block" href="${esc(storeUrl)}" target="_blank" rel="noopener" style="margin-top:14px;">
-      <i data-lucide="shopping-bag"></i>
-      <span>اطلب الباكج من متجر الدار</span>
-    </a>`;
+`;
   bindBookCards(container, ctx);
   ctx.refreshIcons(container);
 }

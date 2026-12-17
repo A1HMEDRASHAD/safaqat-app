@@ -168,6 +168,9 @@ export function subscribeStore(fn) {
 }
 
 export function emitStore(reason = "update") {
+  if (["profile_switched", "profiles_changed", "realtime_profile", "profile_data_loaded"].includes(reason)) {
+    try { window.dispatchEvent(new CustomEvent("saad:profile-changed", { detail: { reason, profileId: Store.activeProfileId } })); } catch (_) {}
+  }
   for (const fn of listeners) {
     try {
       fn(Store, reason);
@@ -223,7 +226,7 @@ function applyRemoteProfileDoc(data) {
   }
   const entry = Store.profiles.find((pr) => pr.id === Store.activeProfileId);
   if (entry) {
-    for (const k of ["name", "avatar", "isKids"]) {
+    for (const k of ["name", "avatar", "isKids", "assistantPersona"]) {
       if (k in data && entry[k] !== data[k]) { entry[k] = data[k]; changed = true; }
     }
   }
@@ -606,6 +609,26 @@ export function getUserDisplayName() {
     Store.user?.email?.split("@")[0] ||
     "ضيفنا الكريم"
   );
+}
+
+/* سياق آمن للمساعد: اسم الملف الإضافي الحالي وسلوكه فقط، بلا أي معلومة حساسة */
+if (typeof window !== "undefined") {
+  window.SaadAssistantContext = function () {
+    const profile = getActiveProfile() || {};
+    return {
+      profileId: Store.activeProfileId || "main",
+      profileName: getUserDisplayName(),
+      isKids: Boolean(profile.isKids),
+      assistantPersona: profile.assistantPersona || "",
+      profileCount: Store.profiles.length,
+      profileNames: Store.profiles.map((p) => p.name).filter(Boolean),
+      favoriteIds: Array.isArray(Store.favorites) ? Store.favorites.slice(0, 60) : [],
+      favoritesCount: Array.isArray(Store.favorites) ? Store.favorites.length : 0,
+      readingCount: Object.keys(Store.readingProgress || {}).length,
+      recentSearches: (Store.recentSearches || []).map((r) => r.query || r).filter(Boolean).slice(0, 8),
+      stats: Store.stats || {}
+    };
+  };
 }
 
 export function getUserAvatarUrl() {
@@ -1386,7 +1409,7 @@ export async function switchProfile(profileId) {
   return true;
 }
 
-export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null } = {}) {
+export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null, assistantPersona = null } = {}) {
   const cleanName = String(name || "").trim();
   if (!cleanName) throw new Error("يرجى كتابة اسم الملف الشخصي.");
 
@@ -1407,6 +1430,7 @@ export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = f
     name: cleanName,
     avatar: avatar || existing?.avatar || "",
     isKids: Boolean(isKids),
+    assistantPersona: assistantPersona === "rawi" || assistantPersona === "mai" ? assistantPersona : (existing?.assistantPersona || ""),
     pinHash,
     isDefault: Boolean(existing?.isDefault),
     createdAt: existing?.createdAt || Date.now(),

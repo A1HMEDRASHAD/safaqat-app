@@ -1194,7 +1194,7 @@ export function getAppContext() {
     Engines,
     openReader: async (opts) => {
       if (opts?.book && isPaperOnlyBook(opts.book)) {
-        window.open(`https://safaqatkitabiya.com/?p=book&id=${encodeURIComponent(opts.book.id)}`, "_blank");
+        showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning");
         return;
       }
       if (!Engines.reader || typeof Engines.reader.open !== "function") {

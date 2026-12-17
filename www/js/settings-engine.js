@@ -302,6 +302,8 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
   const isMain = Boolean(existingProfile?.isDefault);
   const hasPin = Boolean(existingProfile?.pinHash);
   let kidsToggle = Boolean(existingProfile?.isKids);
+  let profileAvatar = existingProfile?.avatar || "";
+  let profilePersona = existingProfile?.assistantPersona || "";
 
   const slot = ctx.openSheet({
     title: isEdit ? `إعدادات ملف «${existingProfile.name}»` : "إنشاء ملف عائلي جديد",
@@ -333,6 +335,20 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
         `
             : ""
         }
+
+        <div class="field-group">
+          <label class="field-label">صورة الملف والمساعد المفضل له</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-sm btn-soft" id="btn-fp-avatar"><i data-lucide="image"></i><span>${profileAvatar ? "تغيير الصورة" : "إضافة صورة"}</span></button>
+            <input type="file" id="input-fp-avatar" accept="image/*" class="hidden" />
+            <select id="fp-persona" class="field-input" style="flex:1;min-width:150px;" aria-label="مساعد هذا الملف">
+              <option value="">المساعد: حسب إعدادات الحساب</option>
+              <option value="mai" ${profilePersona === "mai" ? "selected" : ""}>مي لهذا الملف</option>
+              <option value="rawi" ${profilePersona === "rawi" ? "selected" : ""}>راوي لهذا الملف</option>
+            </select>
+          </div>
+          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته ومساعده وذاكرته وذوقه، والتبديل بين الملفات لا يخلط شيئاً.</small>
+        </div>
 
         <div class="field-group">
           <label class="field-label" for="fp-pin">
@@ -389,6 +405,17 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
     haptic("light");
   });
 
+  slot.querySelector("#btn-fp-avatar")?.addEventListener("click", () => slot.querySelector("#input-fp-avatar")?.click());
+  slot.querySelector("#input-fp-avatar")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const up = await uploadAvatarToBridge(file);
+      profileAvatar = up.url;
+      ctx.showToast("تم رفع صورة الملف، احفظ لتثبيتها.", "success");
+    } catch (err) { ctx.showToast(err?.message || "تعذر رفع الصورة.", "danger"); }
+  });
+
   slot.querySelector("#form-family-profile")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = slot.querySelector("#fp-name").value.trim();
@@ -411,8 +438,10 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
       const saved = await saveFamilyProfile({
         id: existingProfile?.id || "",
         name,
+        avatar: profileAvatar,
         isKids: isMain ? false : kidsToggle,
-        pin: pinParam
+        pin: pinParam,
+        assistantPersona: slot.querySelector("#fp-persona")?.value || ""
       });
       haptic("success");
       ctx.closeSheet();
