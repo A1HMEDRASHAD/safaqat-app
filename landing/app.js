@@ -94,6 +94,78 @@ function bookSearchScore(book,tokens){
   return score;
 }
 
+/* اقتراحات فورية على نمط يوتيوب بعد حرفين: إكمالات وهاشتاقات ومؤلفون وكتب بأغلفة */
+function buildLandingSuggestions(rawQuery){
+  const q=normalizeAr(rawQuery); if(q.length<2)return{terms:[],authors:[],books:[]};
+  const stripAl=w=>w.length>3&&w.startsWith("ال")?w.slice(2):w;
+  const found=new Map();
+  const add=(text,kind,base)=>{const clean=String(text||"").trim().replace(/\s+/g," ").replace(/^#\s*/,"");const norm=normalizeAr(clean);
+    if(!clean||norm.length<2||norm===q)return;const key=kind+":"+norm;const prev=found.get(key);
+    if(!prev||base>prev.score)found.set(key,{text:clean,kind,score:base+(prev?4:0)});else prev.score+=4;};
+  const consider=(phrase,kind)=>{const clean=String(phrase||"").trim();if(!clean)return;const norm=normalizeAr(clean);if(!norm)return;
+    if(norm.startsWith(q)){add(clean,kind,100);return;}
+    if(norm.includes(" "+q)){add(clean,kind,74);return;}
+    const words=clean.split(" "),nw=norm.split(" "),last=q.split(" ").pop();
+    for(let i=0;i<nw.length;i++){const w=nw[i];
+      if(w.startsWith(last)||stripAl(w).startsWith(last)||w.startsWith(stripAl(last))){add(words.slice(i).join(" "),kind,i===0?92:66);return;}}};
+  const authorMap=new Map();
+  for(const b of State.books){
+    for(const t of b.tags||[])consider(t,"tag");
+    for(const ph of [b.title,b.authorName,b.category,b.branch])consider(ph,"term");
+    if(b.authorName&&normalizeAr(b.authorName).includes(q)&&!authorMap.has(b.authorName))
+      authorMap.set(b.authorName,{name:b.authorName,cover:b.coverUrl||"",count:State.books.filter(x=>x.authorName===b.authorName).length});
+  }
+  const all=[...found.values()].sort((a,b)=>b.score-a.score||a.text.length-b.text.length);
+  const tags=all.filter(x=>x.kind==="tag").slice(0,3),terms=all.filter(x=>x.kind!=="tag");
+  const out=[];for(const x of terms){if(out.length<Math.max(1,7-tags.length))out.push(x);}
+  for(const x of tags)out.push(x);
+  for(const x of terms){if(out.length>=7)break;if(!out.includes(x))out.push(x);}
+  const tokens=q.split(" ").filter(Boolean);
+  const books=State.books.map(b=>({b,score:bookSearchScore(b,tokens)})).filter(x=>x.score>0)
+    .sort((a,b)=>b.score-a.score).slice(0,10).map(x=>x.b);
+  return{terms:out.slice(0,7),authors:[...authorMap.values()].slice(0,8),books};
+}
+function renderLandingSuggestions(){
+  const box=document.getElementById("catalog-search-suggest");
+  const input=document.getElementById("catalog-search-input");
+  if(!box||!input)return;
+  const raw=input.value.trim();
+  if(normalizeAr(raw).length<2){box.classList.add("hidden");box.innerHTML="";return;}
+  const {terms,authors,books}=buildLandingSuggestions(raw);
+  if(!terms.length&&!authors.length&&!books.length){box.classList.add("hidden");box.innerHTML="";return;}
+  const boldRest=(text)=>{const t=String(text||"");const i=t.toLowerCase().indexOf(raw.toLowerCase());
+    if(i<0)return `<b>${escapeHtml(t)}</b>`;
+    return `${escapeHtml(t.slice(0,i+raw.length))}<b>${escapeHtml(t.slice(i+raw.length))}</b>`;};
+  box.innerHTML=`
+    ${terms.length?`<div class="ss-terms">${terms.map(sg=>`
+      <button type="button" class="ss-term ss-focusable" data-ss-term="${escapeHtml(sg.text)}">
+        <i data-lucide="${sg.kind==="tag"?"hash":"search"}"></i>
+        <span class="ss-term-text">${boldRest(sg.text)}</span>
+        <span class="ss-term-kind">${sg.kind==="tag"?"هاشتاق":"اقتراح"}</span>
+      </button>`).join("")}</div>`:""}
+    ${authors.length?`<div class="ss-group-label">المؤلفون</div><div class="ss-authors">${authors.map(a=>`
+      <button type="button" class="ss-author-card ss-focusable" data-ss-author="${escapeHtml(a.name)}">
+        ${a.cover?`<img src="${escapeHtml(safeHttps(a.cover))}" alt="" loading="lazy" />`:`<span class="ss-author-fallback">${escapeHtml(a.name.charAt(0))}</span>`}
+        <strong>${escapeHtml(a.name)}</strong><small>${a.count} إصدار</small>
+      </button>`).join("")}</div>`:""}
+    ${books.length?`<div class="ss-group-label">الكتب</div><div class="ss-books">${books.map(b=>`
+      <button type="button" class="ss-book-card ss-focusable" data-ss-book="${escapeHtml(b.id)}">
+        ${b.coverUrl?`<img src="${escapeHtml(safeHttps(b.coverUrl))}" alt="" loading="lazy" />`:`<span class="ss-book-fallback">${escapeHtml((b.title||"ص").charAt(0))}</span>`}
+        <strong>${escapeHtml(b.title||"")}</strong><small>${escapeHtml(b.authorName||"")}</small>
+      </button>`).join("")}</div>`:""}`;
+  box.classList.remove("hidden");
+  refreshIcons(box);
+  box.querySelectorAll("[data-ss-term],[data-ss-author]").forEach(btn=>btn.addEventListener("click",()=>{
+    input.value=btn.getAttribute("data-ss-term")||btn.getAttribute("data-ss-author")||"";
+    State.searchQuery=input.value;State.visibleLimit=24;renderLiveCatalog();renderLandingSuggestions();input.focus();
+  }));
+  box.querySelectorAll("[data-ss-book]").forEach(btn=>btn.addEventListener("click",()=>{
+    const book=State.books.find(b=>String(b.id)===btn.getAttribute("data-ss-book"));
+    box.classList.add("hidden");
+    if(book)openBookQuickModal(book);
+  }));
+}
+
 function refreshIcons(root = document) {
   if (window.lucide && typeof window.lucide.createIcons === "function") {
     window.lucide.createIcons({ root });
@@ -1017,9 +1089,33 @@ function bindGlobalEvents() {
     });
   });
 
-  document.getElementById("catalog-search-input")?.addEventListener("input", (e) => {
+  const catalogSearchInput = document.getElementById("catalog-search-input");
+  catalogSearchInput?.addEventListener("input", (e) => {
     State.searchQuery = e.target.value || ""; State.visibleLimit = 24;
     renderLiveCatalog();
+    renderLandingSuggestions();
+  });
+  catalogSearchInput?.addEventListener("focus", renderLandingSuggestions);
+  catalogSearchInput?.addEventListener("keydown", (e) => {
+    const box = document.getElementById("catalog-search-suggest");
+    if (e.key === "Escape") { box?.classList.add("hidden"); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...(box?.querySelectorAll(".ss-focusable") || [])];
+      if (!items.length) return;
+      e.preventDefault();
+      const cur = items.findIndex((el) => el.classList.contains("ss-active"));
+      const next = e.key === "ArrowDown" ? Math.min(items.length - 1, cur + 1) : Math.max(0, cur - 1);
+      items.forEach((el) => el.classList.remove("ss-active"));
+      items[next].classList.add("ss-active");
+      items[next].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      const active = box?.querySelector(".ss-focusable.ss-active");
+      if (active) { e.preventDefault(); active.click(); }
+    }
+  });
+  document.addEventListener("click", (e) => {
+    const box = document.getElementById("catalog-search-suggest");
+    if (box && !e.target.closest(".search-pill-box")) box.classList.add("hidden");
   });
   document.getElementById("catalog-availability")?.addEventListener("change", (e) => { State.availabilityFilter = e.target.value; State.visibleLimit = 24; renderLiveCatalog(); });
   document.getElementById("catalog-sort")?.addEventListener("change", (e) => { State.sortMode = e.target.value; State.visibleLimit = 24; renderLiveCatalog(); });

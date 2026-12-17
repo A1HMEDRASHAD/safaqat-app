@@ -40,7 +40,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@500;700;800;900&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=20261216fix2" />
+  <link rel="stylesheet" href="./styles.css?v=20261217ytsearch" />
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
@@ -378,7 +378,9 @@
                   id="catalog-search-input"
                   placeholder="ابحث بالعنوان أو المؤلف أو التصنيف أو النبذة..."
                   aria-label="ابحث في رفوف الكتب"
+                  autocomplete="off"
                 />
+                <div id="catalog-search-suggest" class="ss-dropdown hidden" role="listbox" aria-label="اقتراحات البحث"></div>
               </div>
 
               <div class="view-toggle-group" role="group" aria-label="طريقة عرض الكتب">
@@ -591,7 +593,7 @@
   <div id="landing-toast-region" class="toast-region" aria-live="polite"></div>
 
   <script src="./config.js?v=20261216fix2"></script>
-  <script src="./app.js?v=20261216qa1"></script>
+  <script src="./app.js?v=20261217ytsearch"></script>
 <script>window.SAFAQAT_ASSISTANT={mode:"landing"}</script>
 <script>
     /* المساعد (162KB) خارج مسار التحميل الأول: يُحمَّل عند خمول المتصفح
