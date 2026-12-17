@@ -102,7 +102,7 @@
   }
   function saveMemory(messages) {
     try {
-      var rows = (messages || []).slice(-40).map(function (m) { return { role: m.role, text: String(m.text || "").slice(0, 600) }; });
+      var rows = (messages || []).slice(-40).map(function (m) { return { role: m.role, text: String(m.text || "").slice(0, 600), at: m.at || null }; });
       localStorage.setItem(memoryKey(), JSON.stringify(rows));
     } catch (e) {}
   }

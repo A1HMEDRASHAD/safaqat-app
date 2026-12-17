@@ -49,7 +49,7 @@
     persona: "mai", visual: "idle", open: false, busy: false,
     messages: [], books: null, quotes: [], quoteIdx: 0, quoteTimer: null, quotePaused: false,
     flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null,
-    pose: "reading", authed: null, authCheckedAt: 0, justOpened: false,
+    pose: "reading", authed: null, authCheckedAt: 0, justOpened: false, draft: "", requestSeq: 0,
     /* التحكم بالمساعد كله من إعدادات الحساب فقط */
     prefs: { visible: true, motion: "live" }
   };
@@ -328,22 +328,42 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     "body.sa-calm .sa-stage *,body.sa-calm .sa-panel{animation:none!important;transition:none!important}",
     "@media (prefers-reduced-motion:reduce){.sa-stage *,.sa-panel,.sa-dock-btn{animation:none!important;transition:none!important}}",
     /* صفحة المساعد الخاصة داخل التطبيق: صورة دائرية صغيرة وإطار زجاجي ضبابي متوهج قليلاً، والشاشة للدردشة */
-    ".sa-assistant-page-host{box-sizing:border-box;width:100vw;max-width:none;margin:0 calc(50% - 50vw);padding:0 0 calc(96px + env(safe-area-inset-bottom,0px))}",
-    ".sa-page-chat{display:flex;flex-direction:column;height:calc(100dvh - 150px);min-height:430px;box-sizing:border-box;border-radius:0;overflow:hidden;background:transparent;border:0;box-shadow:none}",
-    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid rgba(34,24,24,.08);background:rgba(255,255,255,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}",
-    ".sa-page-avatar{width:52px;height:52px;flex:0 0 auto;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
+    "body.sa-assistant-route #app-header,body.sa-assistant-route #announcement-bar,body.sa-assistant-route #offline-banner,body.sa-assistant-route #app-footer{display:none!important}",
+    "body.sa-assistant-route .app-shell{padding:0!important;min-height:var(--sa-chat-height,100dvh)}",
+    "body.sa-assistant-route .saad-main{width:100%;max-width:none;margin:0;padding:0;animation:none}",
+    ".sa-assistant-page-host{box-sizing:border-box;width:100vw;max-width:none;height:var(--sa-chat-height,100dvh);margin:0;padding:0}",
+    ".sa-page-chat{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;border-radius:0;overflow:hidden;background:radial-gradient(circle at 85% 0%,rgba(198,40,40,.07),transparent 34%),linear-gradient(180deg,#FFF9F5,#FAF1EC);border:0;box-shadow:none;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}",
+    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;border-bottom:1px solid rgba(34,24,24,.08);background:rgba(255,255,255,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}",
+    ".sa-page-avatar-btn{flex:0 0 auto;padding:0;border:0;background:transparent;cursor:pointer;border-radius:50%}",
+    ".sa-page-head-actions{margin-inline-start:auto;display:flex;gap:8px;flex:0 0 auto}",
+    ".sa-online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22A06B;margin-inline-end:5px;vertical-align:middle}",
+    ".sa-page-avatar{display:block;width:52px;height:52px;flex:0 0 auto;border-radius:50%;padding:4px;box-sizing:border-box;background:rgba(255,255,255,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(198,40,40,.18),0 0 22px rgba(198,40,40,.28),0 10px 24px rgba(38,14,14,.14)}",
     ".sa-page-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover;object-position:50% 0}",
     ".sa-page-head-meta{display:flex;flex-direction:column;gap:1px;min-width:0}.sa-page-name{margin:0;font-size:1.05rem;line-height:1.35;color:#7F1D1D}",
     ".sa-page-chat .sa-messages{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:16px;gap:12px;background:transparent}",
     ".sa-page-chat .sa-msg-row{max-width:82%}",
     ".sa-page-chat .sa-bubble{padding:12px 16px;border-radius:20px;line-height:1.8}",
-    ".sa-page-chat .sa-quick-chips{padding:8px 12px 4px;gap:8px;background:transparent;border-top:0}",
-    ".sa-page-chat .sa-input-form{padding:8px 12px 12px;gap:10px;background:transparent}",
-    ".sa-page-chat .sa-input-field{min-height:48px;padding:12px 18px}",
-    ".sa-page-chat .sa-send-btn{width:48px;height:48px}",
+    ".sa-page-chat .sa-quick-chips{flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden;padding:8px 12px 4px;gap:8px;background:transparent;border-top:0;scrollbar-width:none}",
+    ".sa-page-chat .sa-quick-chip{flex:0 0 auto!important;white-space:nowrap!important}",
+    ".sa-page-chat .sa-quick-chip:disabled{opacity:.5;cursor:not-allowed}",
+    ".sa-page-chat .sa-input-form{align-items:flex-end;padding:8px 12px 10px;gap:10px;background:rgba(255,255,255,.78);border-top:1px solid rgba(34,24,24,.07);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}",
+    ".sa-page-chat textarea.sa-input-field{min-height:48px;max-height:124px;padding:13px 18px;resize:none;overflow-y:auto;line-height:1.55;font-family:inherit;border-radius:24px}",
+    ".sa-page-chat .sa-send-btn{width:48px;height:48px;flex:0 0 auto}",
+    ".sa-page-chat .sa-send-btn.is-stop{background:#2C2222}",
     ".sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{flex:0 0 auto}",
+    ".sa-date-chip{align-self:center;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.88);border:1px solid rgba(34,24,24,.07);color:#7A6A6A;font-size:.72rem;font-weight:700}",
+    ".sa-msg-meta{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:3px;font-size:.68rem;line-height:1;opacity:.72}",
+    ".sa-msg-meta svg{width:14px;height:14px}",
+    ".sa-copy-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-inline-start:2px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer;opacity:.75}",
+    ".sa-copy-btn svg{width:13px;height:13px}",
+    ".sa-scroll-bottom{position:absolute;inset-inline-end:16px;bottom:calc(176px + env(safe-area-inset-bottom,0px));z-index:3;width:42px;height:42px;border-radius:50%;border:1px solid rgba(34,24,24,.09);background:rgba(255,255,255,.94);color:#A51D24;box-shadow:0 8px 22px rgba(38,14,14,.18);display:none;align-items:center;justify-content:center;cursor:pointer}",
+    ".sa-scroll-bottom.is-visible{display:inline-flex}",
+    ".sa-scroll-bottom svg{width:19px;height:19px}",
+    ".sa-page-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;text-align:center;color:#5D5151}",
+    ".sa-page-empty button{border:0;border-radius:999px;padding:11px 20px;background:#C62828;color:#fff;font-family:inherit;font-weight:800;cursor:pointer}",
     ".sa-page-chat *{animation:none!important}",
-    "@media (max-height:680px){.sa-page-chat{height:calc(100dvh - 176px);min-height:360px}.sa-page-avatar{width:64px;height:64px}.sa-page-head{padding:14px 16px 10px;gap:4px}.sa-page-chat .sa-messages{padding:14px 16px;gap:10px}}",
+    "@media (min-width:760px){.sa-page-chat .sa-messages,.sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{padding-inline:max(24px,calc((100vw - 860px)/2))}.sa-page-chat .sa-msg-row{max-width:64%}}",
+    "@media (max-height:680px){.sa-page-avatar{width:44px;height:44px}.sa-page-head{padding-top:calc(7px + env(safe-area-inset-top,0px));padding-bottom:7px;gap:9px}.sa-page-chat .sa-messages{padding-top:12px;padding-bottom:12px;gap:9px}.sa-page-chat{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";
@@ -550,7 +570,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
 
   /* ---------- المحادثة ---------- */
   function pushMsg(role, text, extra) {
-    var m = { role: role, text: text || "", books: (extra && extra.books) || null, actions: (extra && extra.actions) || null };
+    var m = { role: role, text: text || "", at: Date.now(), books: (extra && extra.books) || null, actions: (extra && extra.actions) || null };
     state.messages.push(m);
     if (state.messages.length > 60) state.messages.splice(0, state.messages.length - 60);
     if (MODE === "app" && window.SaadProfileBrain) window.SaadProfileBrain.saveMemory(state.messages);
@@ -570,16 +590,34 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         return '<button type="button" class="sa-msg-link-chip" data-sa-book-action="' + mi + ":" + bi + ":" + ai + '">' + esc(a.label) + "</button>";
       }).join("") + "</div></div></div>";
   }
+  function msgTime(at) {
+    if (!at) return "";
+    try { return new Date(at).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; }
+  }
+  function msgDay(at) {
+    if (!at) return "";
+    var d = new Date(at), now = new Date();
+    if (d.toDateString() === now.toDateString()) return "اليوم";
+    var y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return "أمس";
+    try { return d.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return ""; }
+  }
   function messagesHtml() {
+    var lastDay = "";
     return state.messages.map(function (m, mi) {
-      var inner = '<div class="sa-bubble">' + esc(m.text).replace(/\n/g, "<br>") + "</div>";
+      var day = msgDay(m.at), dayHtml = "";
+      if (day && day !== lastDay) { lastDay = day; dayHtml = '<div class="sa-date-chip">' + esc(day) + "</div>"; }
+      var meta = '<div class="sa-msg-meta">' + (msgTime(m.at) ? "<span>" + esc(msgTime(m.at)) + "</span>" : "") +
+        (m.role === "user" ? '<i data-lucide="check-check" aria-hidden="true"></i>' : "") +
+        (MODE === "app" ? '<button type="button" class="sa-copy-btn" data-sa-copy="' + mi + '" aria-label="نسخ الرسالة"><i data-lucide="copy"></i></button>' : "") + "</div>";
+      var inner = '<div class="sa-bubble">' + esc(m.text).replace(/\n/g, "<br>") + meta + "</div>";
       if (m.books && m.books.length) inner += m.books.map(function (b, bi) { return bookCardHtml(b, mi, bi); }).join("");
       if (m.actions && m.actions.length) {
         inner += '<div class="sa-msg-links">' + m.actions.map(function (a, ai) {
           return '<button type="button" class="sa-msg-link-chip" data-sa-action="' + mi + ":" + ai + '">' + esc(a.label) + "</button>";
         }).join("") + "</div>";
       }
-      return '<div class="sa-msg-row ' + m.role + '">' + inner + "</div>";
+      return dayHtml + '<div class="sa-msg-row ' + m.role + '">' + inner + "</div>";
     }).join("") + (state.busy ? '<div class="sa-msg-row assistant"><div class="sa-typing-pill" role="status"><span class="sa-typing-dots"><span></span><span></span><span></span></span></div></div>' : "");
   }
   var QUICK = [
@@ -593,31 +631,64 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   var host = null;
   function chatBodyHtml(m) {
     return '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
+      '<button type="button" class="sa-scroll-bottom" id="sa-scroll-bottom" aria-label="النزول إلى آخر رسالة"><i data-lucide="chevron-down"></i></button>' +
       '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
-        return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '">' + esc(q.label) + "</button>";
+        return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '"' + (state.busy ? " disabled" : "") + '>' + esc(q.label) + "</button>";
       }).join("") + "</div>" +
-      '<form class="sa-input-form" id="sa-widget-form"><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..." autocomplete="off" />' +
-      '<button type="submit" class="sa-send-btn" ' + (state.busy ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>';
+      '<form class="sa-input-form" id="sa-widget-form"><textarea id="sa-widget-input" class="sa-input-field" rows="1" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..." autocomplete="off" aria-label="اكتب رسالتك إلى ' + esc(m.name) + '">' + esc(state.draft || "") + "</textarea>" +
+      (state.busy
+        ? '<button type="button" class="sa-send-btn is-stop" id="sa-stop-btn" aria-label="إيقاف الرد"><i data-lucide="square"></i></button>'
+        : '<button type="submit" class="sa-send-btn" aria-label="إرسال الرسالة"><i data-lucide="send"></i></button>') + "</form>";
   }
   function renderAssistantPage() {
     var page = document.getElementById("sa-assistant-page");
     if (!page) return;
-    if (!state.flags.mai || !state.prefs.visible) { page.innerHTML = ""; return; }
-    var m = meta(), st = m.states[state.visual] || m.states.idle;
+    if (!state.flags.mai || !state.prefs.visible) {
+      page.innerHTML = '<section class="sa-page-chat"><div class="sa-page-empty"><h2>المساعد مخفي حالياً</h2><p>يمكنك إعادة إظهاره من إعدادات حسابك، والتبديل بين مي وراوي من هناك فقط.</p><button type="button" id="sa-empty-settings">فتح الإعدادات</button></div></section>';
+      var eb = page.querySelector("#sa-empty-settings");
+      if (eb) eb.addEventListener("click", function () { window.location.hash = "#settings"; });
+      return;
+    }
+    var m = meta(), st = state.busy ? m.states.typing : (m.states[state.visual] || m.states.idle);
     var src = state.persona === "rawi" ? RAWI_AVATAR : MAI_AVATAR;
+    var oldBox = page.querySelector("#sa-widget-messages");
+    var oldInput = page.querySelector("#sa-widget-input");
+    if (oldInput) state.draft = oldInput.value;
+    var preserve = oldBox ? { top: oldBox.scrollTop, nearBottom: oldBox.scrollHeight - oldBox.scrollTop - oldBox.clientHeight < 90 } : null;
     var hadFocus = document.activeElement && document.activeElement.id === "sa-widget-input";
+    var selStart = oldInput ? oldInput.selectionStart : null, selEnd = oldInput ? oldInput.selectionEnd : null;
     page.innerHTML =
       '<section class="sa-page-chat" aria-label="صفحة المساعد — ' + esc(m.name) + '">' +
-        '<div class="sa-page-head"><span class="sa-page-avatar"><img src="' + src + '" alt="' + esc(m.name) + '" draggable="false" /></span>' +
+        '<div class="sa-page-head"><button type="button" class="sa-page-avatar-btn" id="sa-head-profile" aria-label="إعدادات ' + esc(m.name) + '"><span class="sa-page-avatar"><img src="' + src + '" alt="' + esc(m.name) + '" draggable="false" /></span></button>' +
         '<span class="sa-page-head-meta"><h2 class="sa-page-name">' + esc(m.name) + '</h2>' +
-        '<span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></span></div>" +
+        '<span class="sa-state-caption"><span class="sa-online-dot" aria-hidden="true"></span><span>' + esc(st.label) + "</span></span></span>" +
+        '<span class="sa-page-head-actions"><button type="button" class="sa-icon-btn" id="sa-head-new" aria-label="محادثة جديدة"><i data-lucide="message-square-plus"></i></button>' +
+        '<button type="button" class="sa-icon-btn" id="sa-head-settings" aria-label="إعدادات المساعد"><i data-lucide="settings-2"></i></button></span></div>" +
         chatBodyHtml(m) +
       "</section>";
-    bindChat(page);
-    if (hadFocus) { var i2 = page.querySelector("#sa-widget-input"); if (i2) i2.focus(); }
+    bindChat(page, preserve);
+    if (hadFocus) {
+      var i2 = page.querySelector("#sa-widget-input");
+      if (i2) { i2.focus(); try { i2.setSelectionRange(selStart, selEnd); } catch (e) {} }
+    }
     refreshIcons(page);
   }
-  function bindChat(root) {
+  function stopAssistant() {
+    if (!state.busy) return;
+    state.requestSeq += 1; state.busy = false; state.visual = "idle"; paint();
+    var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
+  }
+  function newAssistantChat() {
+    state.requestSeq += 1; state.busy = false; state.visual = "idle"; state.draft = "";
+    state.messages = []; ensureGreeting(); paint();
+    var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
+  }
+  function autoGrowInput(inp) {
+    if (!inp) return;
+    inp.style.height = "auto";
+    inp.style.height = Math.min(inp.scrollHeight, 124) + "px";
+  }
+  function bindChat(root, preserve) {
     root.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
       btn.addEventListener("click", function () { handleUser(QUICK[Number(btn.getAttribute("data-sa-quick"))].prompt); });
     });
@@ -636,16 +707,59 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (book) runAction(bookActions(book)[Number(parts[2])]);
       });
     });
+    root.querySelectorAll("[data-sa-copy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var msg = state.messages[Number(btn.getAttribute("data-sa-copy"))];
+        if (!msg) return;
+        var done = function () { btn.setAttribute("aria-label", "تم نسخ الرسالة"); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg.text).then(done).catch(function () {});
+        else {
+          var ta = document.createElement("textarea"); ta.value = msg.text; document.body.appendChild(ta);
+          ta.select(); try { document.execCommand("copy"); done(); } catch (e) {} ta.remove();
+        }
+      });
+    });
+    var headNew = root.querySelector("#sa-head-new");
+    if (headNew) headNew.addEventListener("click", newAssistantChat);
+    var goSettings = function () { window.location.hash = "#settings"; };
+    var headSettings = root.querySelector("#sa-head-settings");
+    if (headSettings) headSettings.addEventListener("click", goSettings);
+    var headProfile = root.querySelector("#sa-head-profile");
+    if (headProfile) headProfile.addEventListener("click", goSettings);
+    var stopBtn = root.querySelector("#sa-stop-btn");
+    if (stopBtn) stopBtn.addEventListener("click", stopAssistant);
+    var inp = root.querySelector("#sa-widget-input");
+    if (inp) {
+      autoGrowInput(inp);
+      inp.addEventListener("input", function () { state.draft = inp.value; autoGrowInput(inp); });
+      inp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          var form2 = root.querySelector("#sa-widget-form");
+          if (form2) form2.requestSubmit ? form2.requestSubmit() : form2.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+      });
+    }
     var form = root.querySelector("#sa-widget-form");
     if (form) form.addEventListener("submit", function (e) {
       e.preventDefault();
-      var inp = root.querySelector("#sa-widget-input");
       var v = inp ? inp.value : "";
-      if (inp) inp.value = "";
+      if (!String(v || "").trim() || state.busy) return;
+      state.draft = ""; if (inp) { inp.value = ""; autoGrowInput(inp); }
       handleUser(v);
     });
     var box = root.querySelector("#sa-widget-messages");
-    if (box) box.scrollTop = box.scrollHeight;
+    var downBtn = root.querySelector("#sa-scroll-bottom");
+    var syncDown = function () {
+      if (!box || !downBtn) return;
+      downBtn.classList.toggle("is-visible", box.scrollHeight - box.scrollTop - box.clientHeight >= 140);
+    };
+    if (box) {
+      box.scrollTop = preserve && !preserve.nearBottom ? preserve.top : box.scrollHeight;
+      box.addEventListener("scroll", syncDown, { passive: true });
+      syncDown();
+    }
+    if (downBtn && box) downBtn.addEventListener("click", function () { box.scrollTop = box.scrollHeight; syncDown(); });
   }
   function paint() {
     if (MODE === "app") { if (host) host.style.display = "none"; renderAssistantPage(); return; }
@@ -919,9 +1033,11 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (!text || state.busy) return;
     if (state.authed !== true) { toggleAssistant(); return; } /* الاستخدام لصاحب حساب مسجّل فقط */
     pushMsg("user", text);
+    var seq = ++state.requestSeq;
     state.busy = true; setVisual("thinking"); paint();
     loadCatalog().then(function () {
       var finish = function (reply) {
+        if (seq !== state.requestSeq) return; /* أوقف المستخدم هذا الرد */
         state.busy = false; setVisual("typing", 1600);
         pushMsg("assistant", reply.text, { books: reply.books, actions: reply.actions });
         paint();
@@ -1277,10 +1393,18 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         ensureGreeting(); loadCatalog(); paint(); syncDock();
       });
     });
-    window.addEventListener("saad:assistant-new", function () {
-      state.messages = []; ensureGreeting(); paint();
-      var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
-    });
+    window.addEventListener("saad:assistant-new", newAssistantChat);
+    var syncChatHeight = function () {
+      var h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      if (h) document.documentElement.style.setProperty("--sa-chat-height", Math.round(h) + "px");
+    };
+    syncChatHeight();
+    window.addEventListener("resize", syncChatHeight);
+    window.addEventListener("orientationchange", syncChatHeight);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncChatHeight);
+      window.visualViewport.addEventListener("scroll", syncChatHeight);
+    }
     window.SafaqatAssistant = { open: function () { toggleAssistant(); }, mode: MODE };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

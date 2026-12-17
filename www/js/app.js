@@ -1266,7 +1266,8 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   Engines.podcast?.player?.bindContext?.(ctx);
 
   const container = els.appView;
-  els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works");
+  document.body.classList.toggle("sa-assistant-route", page === "assistant");
+  els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works" || page === "assistant");
 
   if (page === "discover" || page === "home") {
     currentRouteKey = "discover";

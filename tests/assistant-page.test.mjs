@@ -11,7 +11,7 @@ assert(a.includes(".sa-page-avatar{width:52px;height:52px;flex:0 0 auto;border-r
 assert(a.includes("backdrop-filter:blur(14px)") && a.includes("0 0 22px rgba(198,40,40,.28)"));
 assert(a.includes('class="sa-page-name"'));
 // هيكل ثابت بلا اهتزاز: ارتفاع ثابت، تمرير داخلي، لا حركة في الصفحة
-assert(a.includes("height:calc(100dvh - 150px)") && a.includes("scrollbar-gutter:stable"));
+assert(a.includes("height:var(--sa-chat-height,100dvh)") && a.includes("scrollbar-gutter:stable"));
 assert(a.includes(".sa-page-chat *{animation:none!important}"));
 // الشريط السفلي يتكيف بأدوات صفحة المساعد
 assert(app.includes("assistant-new") && app.includes("assistant-settings"));
@@ -36,3 +36,14 @@ const lib = readFileSync(new URL("../www/js/library-engine.js", import.meta.url)
 assert(disc.includes("data-quote-host") && pod.includes("data-quote-host"));
 assert(!lib.includes("data-quote-host"));
 assert(a.includes('querySelector("[data-quote-host]")') && a.includes("لا اقتباس خارج الرئيسية والبودكاست"));
+
+// صفحة كاملة حقيقية كمحادثة واتساب: لا ترويسة عامة، إدخال فوق الشريط، وميزات محادثة كاملة
+assert(app.includes('classList.toggle("sa-assistant-route", page === "assistant")'));
+assert(a.includes("body.sa-assistant-route #app-header") && a.includes("body.sa-assistant-route .saad-main"));
+assert(a.includes("padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))"));
+assert(a.includes("<textarea") && a.includes("state.draft") && a.includes("e.shiftKey"));
+assert(a.includes("sa-stop-btn") && a.includes("stopAssistant") && a.includes("requestSeq"));
+assert(a.includes("data-sa-copy") && a.includes("msgTime") && a.includes("sa-date-chip"));
+assert(a.includes("sa-scroll-bottom") && a.includes("preserve.nearBottom"));
+assert(a.includes("visualViewport") && a.includes("--sa-chat-height"));
+assert(a.includes("sa-page-empty") && a.includes("sa-head-new") && a.includes("sa-head-settings"));
