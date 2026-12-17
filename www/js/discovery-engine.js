@@ -431,10 +431,10 @@ function openSmartBookPickerSheet(books, ctx) {
       <div class="field-group">
         <span class="field-label">الوقت والمدة</span>
         <div class="chips-scroll" style="padding:0;">
-          <button type="button" class="filter-chip active" data-pick-len="any">أي طول</button>
-          <button type="button" class="filter-chip" data-pick-len="short">جلسة سريعة</button>
-          <button type="button" class="filter-chip" data-pick-len="medium">قراءة مسائية</button>
-          <button type="button" class="filter-chip" data-pick-len="long">رحلة مطوّلة</button>
+          <button type="button" class="filter-chip active sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="any">أي طول</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="short">جلسة سريعة</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="medium">قراءة مسائية</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="long">رحلة مطوّلة</button>
         </div>
       </div>
 

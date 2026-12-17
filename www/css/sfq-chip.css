@@ -1,0 +1,42 @@
+/* SAAD Stage 3 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0
+   Controlled slot: the four pick-len chips only.
+   Legacy .filter-chip class, geometry, active red, press scale and data hooks preserved exactly. */
+.sfq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  min-width: 0;
+  height: auto;
+  padding-block: 0;
+  padding-inline: 15px;
+  border-radius: var(--r-chip, 999px);
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(14px) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(14px) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+  transition: transform 0.22s var(--ease-spring), background-color 0.2s ease, color 0.2s ease;
+}
+.sfq-chip:active {
+  transform: scale(0.94);
+}
+.sfq-chip.active {
+  background: linear-gradient(135deg, var(--crimson-primary), var(--crimson-deep));
+  background-color: var(--brand-500);
+  color: #FFF8F4;
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), var(--shadow-crimson);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-chip {
+    transition: none;
+  }
+  .sfq-chip:active {
+    transform: none;
+  }
+}
