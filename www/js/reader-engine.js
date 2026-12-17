@@ -8,6 +8,10 @@ import {
   BridgeClient,
   extractBookStorageKey
 } from "./firebase-config.js";
+import { connectionProfile, readerRangeChunkSize, withRetry, ByteChunkCache } from "./net-perf.js";
+
+/* كاش قطع بث الكتب في الجلسة: الرجوع لصفحة أو إعادة الفتح لا يعيد الجلب */
+const readerChunkCache = new ByteChunkCache(8 * 1024 * 1024);
 import {
   Store,
   canReadBookFull,
@@ -141,13 +145,19 @@ const session = {
 
 async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
   const pdfjs = await loadPdfJs();
-  const initialProbe = await BridgeClient.fetchProtectedBook({
-    bookId,
-    key,
-    preview,
-    range: "bytes=0-65535",
-    signal: session.abortController?.signal
-  });
+  const profile = connectionProfile();
+  const rangeChunk = readerRangeChunkSize(profile.tier);
+  const initialProbe = await withRetry(
+    () =>
+      BridgeClient.fetchProtectedBook({
+        bookId,
+        key,
+        preview,
+        range: `bytes=0-${rangeChunk - 1}`,
+        signal: session.abortController?.signal
+      }),
+    { retries: 3, signal: session.abortController?.signal }
+  );
 
   const accessMode = initialProbe.accessMode;
   const previewPercent = initialProbe.previewPercent;
@@ -174,18 +184,32 @@ async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
   }
 
   const rangeTransport = new pdfjs.PDFDataRangeTransport(totalSize, firstChunk);
+  const cacheKeyBase = `${bookId || key}|${preview ? "p" : "f"}|${totalSize}`;
   rangeTransport.requestDataRange = async (begin, end) => {
+    const clampedEnd = Math.min(totalSize - 1, Math.max(begin, end - 1));
+    const cacheKey = `${cacheKeyBase}|${begin}-${clampedEnd}`;
+    const cached = readerChunkCache.get(cacheKey);
+    if (cached) {
+      rangeTransport.onDataRange(begin, cached.slice());
+      return;
+    }
     try {
-      const clampedEnd = Math.min(totalSize - 1, Math.max(begin, end - 1));
-      const res = await BridgeClient.fetchProtectedBook({
-        bookId,
-        key,
-        preview,
-        range: `bytes=${begin}-${clampedEnd}`,
-        signal: session.abortController?.signal
-      });
-      const buf = await res.response.arrayBuffer();
-      rangeTransport.onDataRange(begin, new Uint8Array(buf));
+      // فشل شبكة عابر لا يقتل الكتاب: إعادة محاولة بتراجع أسي قبل الاستسلام
+      const buf = await withRetry(
+        async () => {
+          const res = await BridgeClient.fetchProtectedBook({
+            bookId,
+            key,
+            preview,
+            range: `bytes=${begin}-${clampedEnd}`,
+            signal: session.abortController?.signal
+          });
+          return new Uint8Array(await res.response.arrayBuffer());
+        },
+        { retries: 4, signal: session.abortController?.signal }
+      );
+      readerChunkCache.set(cacheKey, buf);
+      rangeTransport.onDataRange(begin, buf.slice());
     } catch (_) {
       rangeTransport.abort();
     }
@@ -194,7 +218,7 @@ async function openPdfViaBridge({ bookId, key, preview, onProgress }) {
   if (onProgress) onProgress(65);
   const loadingTask = pdfjs.getDocument({
     range: rangeTransport,
-    rangeChunkSize: 131072,
+    rangeChunkSize: rangeChunk,
     cMapUrl: `${PDFJS_BASE}/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${PDFJS_BASE}/standard_fonts/`,

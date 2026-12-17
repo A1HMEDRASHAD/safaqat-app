@@ -17,6 +17,7 @@ import {
 } from "./core-sync.js";
 import { haptic, MediaSessionBridge } from "./native-bridge.js";
 import { AudioFocus } from "./reader-audio.js";
+import { connectionProfile } from "./net-perf.js";
 
 const BRIDGE_ORIGIN = String(
   BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
@@ -868,7 +869,10 @@ class PodcastPlayerEngine {
     if (this.isOfflinePlayback || !this.activeAudioSrc) return;
 
     this.lookaheadTimerId = setInterval(() => {
-      if (!this.isPlaying || this.isOfflinePlayback || !navigator.onLine) return;
+      // أولوية التشغيل الحالي: لا تحميل استباقي أثناء التخزين المؤقت أو توفير البيانات
+      if (!this.isPlaying || this.isBuffering || this.isOfflinePlayback || !navigator.onLine) return;
+      const profile = connectionProfile();
+      if (profile.saveData) return;
       const targetMinutes = Math.max(3, Math.min(10, Number(Store.prefs.podcastBufferMinutes || 5)));
       const bufferedAhead = Math.max(0, this.bufferedEnd - this.currentTime);
       if (bufferedAhead >= targetMinutes * 60) return;
@@ -878,12 +882,14 @@ class PodcastPlayerEngine {
         this.lastPrefetchedByte,
         Math.floor(Math.max(this.bufferedEnd, this.currentTime) * approxBytesPerSec)
       );
-      const chunkEnd = estimatedOffset + 524287;
+      const lookaheadBytes = profile.tier === "slow" ? 131072 : profile.tier === "medium" ? 262144 : 524288;
+      const chunkEnd = estimatedOffset + lookaheadBytes - 1;
       this.lastPrefetchedByte = chunkEnd + 1;
 
       fetch(this.activeAudioSrc, {
         headers: { Range: `bytes=${estimatedOffset}-${chunkEnd}` },
-        mode: "cors"
+        mode: "cors",
+        priority: "low" // لا ينافس بث التشغيل الحالي على الرابط الضعيف
       }).catch(() => {});
     }, 10000);
   }

@@ -49,6 +49,11 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getNativeBridge, isNativeApp } from "./native-bridge.js";
+import { connectionProfile, bookChunkSize, bookChunkConcurrency, withRetry } from "./net-perf.js";
+
+/* قطع تحميل كتاب لم تكتمل في هذه الجلسة: إعادة النقر تستأنف الناقص فقط
+ * (في الذاكرة فقط، لا تُحفظ نسخة محمية غير مشفرة على الجهاز). */
+const partialBookDownloads = new Map();
 
 export const APP_VERSION = typeof SAAD_BUILD_VERSION !== "undefined" ? SAAD_BUILD_VERSION : "1.1.1";
 export const STORE_BUILD = typeof SAAD_STORE_BUILD !== "undefined" ? SAAD_STORE_BUILD : false;
@@ -523,7 +528,9 @@ export const BridgeClient = {
   },
 
   /**
-   * يجلب مصفوفة البايتات الكاملة للكتاب (مع متابعة نسبة التقدم إن توفّر onProgress)
+   * يجلب بايتات الكتاب كاملة بتحميل مجزّأ تكيّفي قابل للاستئناف:
+   * قطع Range بحجم وتوازٍ حسب سرعة الاتصال، إعادة محاولة لكل قطعة
+   * بتراجع أسي، والقطع المنجزة تبقى في ذاكرة الجلسة فلا تضيع عند انقطاع.
    */
   async fetchProtectedBookBytes({
     bookId = "",
@@ -533,46 +540,19 @@ export const BridgeClient = {
     signal,
     onProgress = null
   } = {}) {
-    const result = await this.fetchProtectedBook({ bookId, key, preview, range, signal });
-    const { response, contentLength, contentType, accessMode, previewPercent, status, contentRange } = result;
+    const profile = connectionProfile();
+    const chunkSize = bookChunkSize(profile.tier);
+    // فحص أول قطعة: يعرفنا الحجم الكلي ووضع الوصول قبل الالتزام بالتحميل
+    const probe = await withRetry(
+      () => this.fetchProtectedBook({ bookId, key, preview, range: range || `bytes=0-${chunkSize - 1}`, signal }),
+      { retries: 3, signal }
+    );
+    const { contentType, accessMode, previewPercent, status, contentRange } = probe;
+    const firstBuf = new Uint8Array(await probe.response.arrayBuffer());
+    const totalMatch = /\/(\d+)$/.exec(contentRange || "");
+    const total = totalMatch ? Number(totalMatch[1]) : (status === 200 ? firstBuf.byteLength : probe.contentLength || 0);
 
-    let buffer;
-    if (typeof onProgress === "function" && response.body && typeof response.body.getReader === "function") {
-      const reader = response.body.getReader();
-      const chunks = [];
-      let loaded = 0;
-      const total = contentLength || 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          loaded += value.byteLength;
-          const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
-          try {
-            onProgress(pct, loaded, total);
-          } catch (_) {}
-        }
-      }
-
-      const merged = new Uint8Array(loaded);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      buffer = merged.buffer;
-    } else {
-      buffer = await response.arrayBuffer();
-      if (typeof onProgress === "function") {
-        try {
-          onProgress(100, buffer.byteLength, buffer.byteLength);
-        } catch (_) {}
-      }
-    }
-
-    return {
+    const finish = (buffer) => ({
       buffer,
       bytes: new Uint8Array(buffer),
       blob: new Blob([buffer], { type: contentType }),
@@ -580,9 +560,60 @@ export const BridgeClient = {
       previewPercent,
       status,
       contentRange,
-      contentLength: contentLength || buffer.byteLength,
+      contentLength: total || buffer.byteLength,
       contentType
+    });
+
+    // ملف صغير أو Range صريح من المستدعي: القطعة الأولى هي كل شيء
+    if (range || !total || firstBuf.byteLength >= total) {
+      onProgress?.(100, firstBuf.byteLength, total || firstBuf.byteLength);
+      return finish(firstBuf.buffer.slice(firstBuf.byteOffset, firstBuf.byteOffset + firstBuf.byteLength));
+    }
+
+    const partialKey = `${bookId || key}|${preview ? "p" : "f"}|${total}`;
+    let partial = partialBookDownloads.get(partialKey);
+    if (!partial || partial.chunkSize !== chunkSize) {
+      partial = { chunkSize, chunks: new Map() };
+      partialBookDownloads.set(partialKey, partial);
+    }
+    partial.chunks.set(0, firstBuf);
+
+    const totalChunks = Math.ceil(total / chunkSize);
+    let loaded = 0;
+    for (const c of partial.chunks.values()) loaded += c.byteLength;
+    const report = () => onProgress?.(Math.min(100, Math.round((loaded / total) * 100)), loaded, total);
+    report();
+
+    const missing = [];
+    for (let i = 1; i < totalChunks; i++) if (!partial.chunks.has(i)) missing.push(i);
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missing.length) {
+        const idx = missing[cursor++];
+        const begin = idx * chunkSize;
+        const end = Math.min(total - 1, begin + chunkSize - 1);
+        const res = await withRetry(
+          () => this.fetchProtectedBook({ bookId, key, preview, range: `bytes=${begin}-${end}`, signal }),
+          { retries: 4, signal }
+        );
+        const buf = new Uint8Array(await res.response.arrayBuffer());
+        if (buf.byteLength !== end - begin + 1) {
+          throw new Error("وصلت قطعة ناقصة من الكتاب، أعد المحاولة لاستكمال التحميل.");
+        }
+        partial.chunks.set(idx, buf);
+        loaded += buf.byteLength;
+        report();
+      }
     };
+    const workers = Math.min(bookChunkConcurrency(profile.tier), Math.max(1, missing.length));
+    await Promise.all(Array.from({ length: workers }, worker));
+
+    const merged = new Uint8Array(total);
+    for (let i = 0; i < totalChunks; i++) merged.set(partial.chunks.get(i), i * chunkSize);
+    partialBookDownloads.delete(partialKey);
+    onProgress?.(100, total, total);
+    return finish(merged.buffer);
   },
 
   async uploadFile(file, folder = "public/avatars", extraFields = {}) {
