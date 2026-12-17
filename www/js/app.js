@@ -624,10 +624,10 @@ export async function openOfficialPage(pageId) {
     title: fallbackTitles[pageId] || "صفحة رسمية",
     icon: "file-text",
     bodyHtml: `
-      <div class="skeleton" style="height:18px;width:70%;"></div>
-      <div class="skeleton" style="height:14px;width:100%;"></div>
-      <div class="skeleton" style="height:14px;width:92%;"></div>
-      <div class="skeleton" style="height:14px;width:85%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:18px;width:70%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:100%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:92%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:85%;"></div>
     `
   });
 
