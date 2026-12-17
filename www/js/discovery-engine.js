@@ -863,10 +863,10 @@ function renderAuthorsPulseHtml(ctx) {
       snippets.length > 0
         ? `
       <section>
-        <div class="section-head">
-          <div class="section-title-group">
-            <i data-lucide="quote" class="section-title-icon"></i>
-            <h2 class="section-title">نبض الكتّاب</h2>
+        <div class="section-head sfq-section-head" data-sfq-pilot="section-head-task9">
+          <div class="section-title-group sfq-section-head__group">
+            <i data-lucide="quote" class="section-title-icon sfq-section-head__icon"></i>
+            <h2 class="section-title sfq-section-head__title">نبض الكتّاب</h2>
           </div>
         </div>
         <div class="snippets-rail">
