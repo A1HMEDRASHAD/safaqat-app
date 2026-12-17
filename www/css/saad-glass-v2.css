@@ -218,3 +218,29 @@ body.saad-body::before {
 .greeting-strip .icon-btn,.greeting-strip .profile-pill-btn{margin-top:-8px;align-self:flex-start}
 .sa-quote-inline,.quote-ribbon-content,.hero-quote-content{width:100%!important;max-width:none!important}
 .sa-quote-text,.quote-ribbon-text,.hero-quote-text{width:100%;text-wrap:balance;text-align:center}
+
+/* الشريط السفلي العائم: كل زر يأخذ حقه كاملاً ولا يخرج نصه عن فقاعته */
+.morphing-dock{width:max-content;max-width:calc(100vw - 16px);gap:6px;padding:7px 8px;box-sizing:border-box}
+.morphing-dock .dock-item{flex:0 0 auto;min-width:max-content;box-sizing:border-box}
+.morphing-dock .dock-item svg,.morphing-dock .dock-item-label{flex:0 0 auto}
+.morphing-dock .dock-item.icon-only{width:46px;min-width:46px;padding:0}
+.morphing-dock .dock-item.active,.morphing-dock .dock-item.dock-primary,.morphing-dock .dock-item.dock-dark{padding:0 18px}
+.morphing-dock .sa-dock-btn{flex:0 0 auto!important;min-width:max-content!important;box-sizing:border-box}
+.mobile-action-dock button{flex:0 0 auto;min-width:max-content;box-sizing:border-box}
+@media (max-width:480px){
+  .morphing-dock{gap:4px;padding:6px;max-width:calc(100vw - 12px)}
+  .morphing-dock .dock-item{height:46px;font-size:.84rem;gap:6px;padding:0 10px}
+  .morphing-dock .dock-item.icon-only{width:42px;min-width:42px;padding:0}
+  .morphing-dock .dock-item.active,.morphing-dock .dock-item.dock-primary,.morphing-dock .dock-item.dock-dark{padding:0 15px}
+  .morphing-dock .sa-dock-btn{min-width:0!important;padding:4px 8px 4px 4px!important;gap:5px!important}
+  .morphing-dock .sa-avatar-frame.size-dock{width:36px!important;height:36px!important}
+}
+@media (max-width:430px){
+  .morphing-dock .sa-dock-label{display:none}
+  .morphing-dock .sa-dock-btn{padding:4px!important}
+}
+@media (max-width:360px){
+  .morphing-dock .dock-item{font-size:.8rem}
+  .morphing-dock .dock-item.icon-only{width:38px;min-width:38px}
+  .morphing-dock .dock-item.active,.morphing-dock .dock-item.dock-primary,.morphing-dock .dock-item.dock-dark{padding:0 12px}
+}
