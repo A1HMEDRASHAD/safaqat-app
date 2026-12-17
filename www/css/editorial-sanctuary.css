@@ -1,0 +1,54 @@
+/* Safaqat 2.0 — Editorial Sanctuary
+   Garnet identity, glass only on floating layers, solid cards in scroll areas,
+   concentric corners, zero layout jitter. Loaded last to govern the look. */
+:root{
+  --brand-500:#9E1B32; --brand-600:#7E1428; --brand-400:#C13A52;
+  --brand-soft:rgba(158,27,50,.10); --brand-glow:rgba(158,27,50,.28);
+  --brand-surface:rgba(158,27,50,.055); --brand-border:rgba(158,27,50,.22);
+  --brand-halo:rgba(158,27,50,.24); --brand-halo-strong:rgba(158,27,50,.38);
+  --crimson-badge:#9E1B32; --danger:#9E1B32;
+  --bg-paper:#FBF7F2; --bg-paper-alt:#F4ECE4; --bg-elevated:#FFFFFF;
+  --ink-900:#211417; --ink-800:#332227; --text-primary:#24181B;
+  --text-secondary:#5E4A4F; --text-muted:#8C767C;
+  --r-outer:28px; --r-mid:22px; --r-inner:16px; --r-chip:999px;
+  --card-solid:#FFFFFF; --card-border:rgba(52,24,32,.09);
+  --glass-bg:rgba(255,252,249,.78); --glass-bg-strong:rgba(255,252,249,.94);
+  --glass-dock:rgba(255,252,249,.86); --glass-border:rgba(52,24,32,.10);
+  --glass-blur:22px;
+}
+html{scrollbar-gutter:stable}
+body{background:var(--bg-paper);color:var(--text-primary)}
+/* Solid editorial cards wherever content scrolls: no translucency, no blur */
+[class*="card"],[class*="Card"],.book-item,.author-item,.bundle-item,
+.settings-row,.settings-list,.quote-card,.greeting-card,.panel,.sheet-body,
+table,.list-row,.row-item{
+  background:var(--card-solid);backdrop-filter:none;-webkit-backdrop-filter:none;
+  border:1px solid var(--card-border);border-radius:var(--r-outer);
+  box-shadow:0 1px 2px rgba(52,24,32,.05),0 10px 30px rgba(52,24,32,.06);
+}
+/* Concentric corners: inner media sits one padding-step inside the card radius */
+[class*="card"] img,[class*="card"] [class*="cover"],[class*="card"] [class*="thumb"]{
+  border-radius:calc(var(--r-outer) - 10px);
+}
+button,.btn,[class*="btn-"],input,select,textarea{border-radius:var(--r-inner)}
+[class*="chip"],[class*="pill"],[class*="badge"],[class*="tag"]{border-radius:var(--r-chip)}
+/* Glass reserved for floating layers only */
+.morphing-dock,[class*="dock"],[class*="bottom-bar"],[class*="floating"],
+.modal,[class*="modal"],[class*="dialog"],
+[class*="toast"],[class*="popover"],[class*="dropdown"],[class*="search-suggest"]{
+  background:var(--glass-dock);backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
+  border:1px solid var(--glass-border);
+}
+.morphing-dock,[class*="dock"]{border-radius:var(--r-chip)}
+/* Primary actions in Garnet */
+.btn-primary,[class*="btn-primary"],button[type="submit"],.is-active,[aria-selected="true"]{
+  background-color:var(--brand-500);color:#FFF8F4;
+}
+a{color:var(--brand-600)}
+/* Zero jitter: no hover lifts, no size-changing animation, stable media boxes */
+[class*="card"]:hover{transform:none}
+img{max-width:100%}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
