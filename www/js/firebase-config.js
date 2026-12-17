@@ -50,7 +50,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { getNativeBridge, isNativeApp } from "./native-bridge.js";
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = typeof SAAD_BUILD_VERSION !== "undefined" ? SAAD_BUILD_VERSION : "1.1.1";
+export const STORE_BUILD = typeof SAAD_STORE_BUILD !== "undefined" ? SAAD_STORE_BUILD : false;
 export const PUBLIC_SITE_URL = "https://safaqatkitabiya.com";
 export const PRIVACY_POLICY_URL = "https://safaqatkitabiya.com/privacy.html";
 export const DELETE_ACCOUNT_URL = "https://safaqatkitabiya.com/delete-account.html";

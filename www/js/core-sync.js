@@ -2,6 +2,7 @@ import {
   auth,
   db,
   APP_VERSION,
+  STORE_BUILD,
   BridgeClient,
   extractBookStorageKey,
   doc,
@@ -969,6 +970,8 @@ export async function fetchOfficialPage(pageId) {
 }
 
 export function checkUpdateAvailable() {
+  // نسخة المتاجر: التحديث عبر المتجر فقط، لا تحديث ذاتي (سياسة Play)
+  if (STORE_BUILD) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
   if (!Store.latestRelease) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
   const latestVer = String(Store.latestRelease.version || Store.latestRelease.tag || "").trim();
   if (!latestVer) return { hasUpdate: false, currentVersion: APP_VERSION, latest: Store.latestRelease };

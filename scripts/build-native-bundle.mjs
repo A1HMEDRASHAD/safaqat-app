@@ -237,7 +237,9 @@ import "./www/js/app.js";
     outfile: path.join(jsOutDir, "app.bundle.js"),
     plugins: [saadRewritePlugin],
     define: {
-      "process.env.NODE_ENV": '"production"'
+      "process.env.NODE_ENV": '"production"',
+      "SAAD_BUILD_VERSION": JSON.stringify(process.env.SAAD_VERSION_NAME || "1.1.1"),
+      "SAAD_STORE_BUILD": process.env.SAAD_STORE_BUILD === "true" ? "true" : "false"
     }
   });
 
