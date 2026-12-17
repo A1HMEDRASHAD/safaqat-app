@@ -380,6 +380,7 @@ export function isPaperOnlyBook(book) {
   const availability = String(book.availability || "").trim();
   if (availability === "paper_only") return true;
   if (availability === "both" || availability === "ebook_only") return false;
+  if (book.hasEbook === true) return false;
   return !String(book.ebookKey || "").trim() && !String(book.ebookUrl || "").trim();
 }
 
@@ -877,31 +878,26 @@ function loadGuestStateIntoStore() {
 }
 
 export async function loadInitialCoreData() {
+  /* v1.1.2 — حل حصة Firestore الدائم: الكتالوج والمؤلفون والاقتباسات
+   * والإصدار من الجسر/R2 (طلبات HTTP مخزنة حافياً) لا من Firestore.
+   * كان كل تشغيل يقرأ books+authors+categories كاملة (~300 قراءة/مستخدم).
+   * Firestore يبقى للحساب والمزامنة الشخصية والإعدادات الصغيرة فقط. */
+  const bridgeJson = (path) =>
+    fetch(`${BridgeClient.baseUrl}${path}`, { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const tasks = [
     getDoc(doc(db, "settings", "public")).catch(() => null),
     getDoc(doc(db, "settings", "branding")).catch(() => null),
     getDoc(doc(db, "settings", "labels")).catch(() => null),
     getDoc(doc(db, "settings", "runtime")).catch(() => null),
     getDoc(doc(db, "settings", "tags_index")).catch(() => null),
-    getDocs(collection(db, "categories")).catch(() => null),
-    getDocs(collection(db, "books")).catch(() => null),
-    getDocs(collection(db, "authors")).catch(() => null),
-    getDocs(query(collection(db, "author_snippets"), limit(40))).catch(() => null),
-    getDocs(query(collection(db, "app_releases"), limit(10))).catch(() => null)
+    bridgeJson("/catalog/books.json"),
+    bridgeJson("/catalog/quotes.json"),
+    bridgeJson("/app/update")
   ];
 
-  const [
-    pubSnap,
-    brandSnap,
-    labelsSnap,
-    runtimeSnap,
-    tagsSnap,
-    catsSnap,
-    booksSnap,
-    authorsSnap,
-    snippetsSnap,
-    releasesSnap
-  ] = await Promise.all(tasks);
+  const [pubSnap, brandSnap, labelsSnap, runtimeSnap, tagsSnap, catalog, quotes, update] =
+    await Promise.all(tasks);
 
   if (pubSnap?.exists()) Store.settings = pubSnap.data();
   if (brandSnap?.exists()) Store.branding = brandSnap.data();
@@ -915,51 +911,60 @@ export async function loadInitialCoreData() {
     else if (td.counts && typeof td.counts === "object") Store.tagsIndex = Object.keys(td.counts);
   }
 
-  if (catsSnap) {
-    Store.categories = catsSnap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99));
-  }
-
-  if (booksSnap) {
-    Store.books = booksSnap.docs
-      .map((d) => normalizeBookRecord(d.id, d.data()))
+  const catalogBooks = Array.isArray(catalog?.books) ? catalog.books : [];
+  if (catalogBooks.length) {
+    Store.books = catalogBooks
+      .map((b) => normalizeBookRecord(b.id, {
+        ...b,
+        coverUrl: b.cover || b.coverUrl || "",
+        pagesCount: b.pages || b.pagesCount || 0,
+        createdAt: b.updatedAt || ""
+      }))
       .filter((b) => !isPaperOnlyBook(b))
       .sort((a, b) => b.createdMs - a.createdMs);
+
+    // التصنيفات تُشتق من الكتالوج نفسه: لا قراءة مجموعة categories
+    const catMap = new Map();
+    for (const b of catalogBooks) {
+      const name = String(b.category || "").trim();
+      if (!name || catMap.has(name)) continue;
+      catMap.set(name, {
+        id: b.categoryId || name, name, order: catMap.size,
+        branches: [...new Set(catalogBooks.filter((x) => x.category === name)
+          .map((x) => String(x.branch || "").trim()).filter(Boolean))]
+      });
+    }
+    if (catMap.size) Store.categories = [...catMap.values()];
+    if (!Store.tagsIndex?.length) {
+      Store.tagsIndex = [...new Set(catalogBooks.flatMap((b) => b.tags || []))].slice(0, 60);
+    }
   }
 
-  if (authorsSnap) {
-    Store.authors = authorsSnap.docs
-      .map((d) => normalizeAuthorRecord(d.id, d.data()))
+  const catalogAuthors = Array.isArray(catalog?.authors) ? catalog.authors : [];
+  if (catalogAuthors.length) {
+    Store.authors = catalogAuthors
+      .map((a) => normalizeAuthorRecord(a.id, a))
       .sort((a, b) => b.followersCount - a.followersCount);
   }
 
-  if (snippetsSnap) {
-    Store.snippets = snippetsSnap.docs
-      .map((d) => {
-        const data = d.data();
-        const createdMs =
-          typeof data.createdAt?.toMillis === "function"
-            ? data.createdAt.toMillis()
-            : Date.parse(data.createdAt || 0) || 0;
-        return { id: d.id, ...data, createdMs };
-      })
-      .filter((s) => s.hiddenByAdmin !== true)
-      .sort((a, b) => b.createdMs - a.createdMs);
+  const quoteItems = Array.isArray(quotes?.quotes) ? quotes.quotes : [];
+  if (quoteItems.length) {
+    Store.snippets = quoteItems.map((q, i) => ({
+      id: `quote-${i}`, text: q.text || "", authorName: q.author || "",
+      verified: q.verified === true, kind: q.kind || "", createdMs: 0
+    })).filter((q) => q.text);
   }
 
-  if (releasesSnap && !releasesSnap.empty) {
-    const allReleases = releasesSnap.docs
-      .map((d) => {
-        const data = d.data();
-        const createdMs =
-          typeof data.createdAt?.toMillis === "function"
-            ? data.createdAt.toMillis()
-            : Date.parse(data.createdAt || 0) || 0;
-        return { id: d.id, ...data, createdMs };
-      })
-      .sort((a, b) => b.createdMs - a.createdMs);
-    Store.latestRelease = allReleases[0] || null;
+  if (update?.latest) {
+    Store.latestRelease = {
+      id: update.latest.id || "latest",
+      versionName: update.latest.versionName || "",
+      versionCode: Number(update.latest.versionCode || 0),
+      apkUrl: update.latest.apkUrl || update.latest.downloadUrl || "",
+      changelog: update.latest.changelog || "",
+      mandatory: update.latest.mandatory === true,
+      createdMs: Date.parse(update.latest.createdAt || 0) || 0
+    };
   }
 
   if (Store.user) {
@@ -975,6 +980,8 @@ export async function refreshBookFromCloud(bookId) {
   const id = String(bookId || "").trim();
   if (!id) return null;
   try {
+    const cachedBook = Store.books.find((b) => b.id === id);
+    if (cachedBook) return cachedBook;
     const snap = await getDoc(doc(db, "books", id));
     if (!snap.exists()) return Store.books.find((b) => b.id === id) || null;
     const fresh = normalizeBookRecord(id, snap.data());

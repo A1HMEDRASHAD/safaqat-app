@@ -7,7 +7,11 @@ const assistant = readFileSync(new URL("../www/js/assistant.js", import.meta.url
 // الورقي فقط لا يدخل بيانات التطبيق من أي مسار: تحميل، كاش، تحديث، أوفلاين، مرئي
 assert.match(core, /getVisibleBooks\(\)[\s\S]*?if \(isPaperOnlyBook\(b\)\) return false;/);
 assert.match(core, /parsed\.books\.filter\(\(b\) => !isPaperOnlyBook\(b\)\)/);
-assert.match(core, /\.map\(\(d\) => normalizeBookRecord\(d\.id, d\.data\(\)\)\)\s*\.filter\(\(b\) => !isPaperOnlyBook\(b\)\)/);
+assert.match(core, /catalogBooks[\s\S]*?\.filter\(\(b\) => !isPaperOnlyBook\(b\)\)/);
+// حل الحصة: لا قراءة مجموعة books/authors من Firestore عند التشغيل
+assert.doesNotMatch(core, /getDocs\(collection\(db, "books"\)\)/);
+assert.doesNotMatch(core, /getDocs\(collection\(db, "authors"\)\)/);
+assert.match(core, /bridgeJson\("\/catalog\/books\.json"\)/);
 assert.match(core, /if \(isPaperOnlyBook\(fresh\)\) \{[\s\S]*?return null;/);
 assert.match(core, /freshBook && !isPaperOnlyBook\(freshBook\)/);
 
