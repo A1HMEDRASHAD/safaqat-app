@@ -1,54 +1,130 @@
-/* Safaqat 2.0 — Editorial Sanctuary
-   Garnet identity, glass only on floating layers, solid cards in scroll areas,
-   concentric corners, zero layout jitter. Loaded last to govern the look. */
+/* Safaqat dimension rules (Gemini review): text sizes the card, never vice versa.
+   Cards 6-10px radius; only prominent floating surfaces 12-16px.
+   No fixed height on text cards, no substring card selectors. */
 :root{
-  --brand-500:#9E1B32; --brand-600:#7E1428; --brand-400:#C13A52;
-  --brand-soft:rgba(158,27,50,.10); --brand-glow:rgba(158,27,50,.28);
-  --brand-surface:rgba(158,27,50,.055); --brand-border:rgba(158,27,50,.22);
-  --brand-halo:rgba(158,27,50,.24); --brand-halo-strong:rgba(158,27,50,.38);
-  --crimson-badge:#9E1B32; --danger:#9E1B32;
-  --bg-paper:#FBF7F2; --bg-paper-alt:#F4ECE4; --bg-elevated:#FFFFFF;
-  --ink-900:#211417; --ink-800:#332227; --text-primary:#24181B;
-  --text-secondary:#5E4A4F; --text-muted:#8C767C;
-  --r-outer:28px; --r-mid:22px; --r-inner:16px; --r-chip:999px;
-  --card-solid:#FFFFFF; --card-border:rgba(52,24,32,.09);
-  --glass-bg:rgba(255,252,249,.78); --glass-bg-strong:rgba(255,252,249,.94);
-  --glass-dock:rgba(255,252,249,.86); --glass-border:rgba(52,24,32,.10);
+  --brand-500:#9E1B32;--brand-600:#7E1428;--brand-400:#C13A52;
+  --brand-soft:rgba(158,27,50,.10);--brand-glow:rgba(158,27,50,.28);
+  --brand-surface:rgba(158,27,50,.055);--brand-border:rgba(158,27,50,.22);
+  --brand-halo:rgba(158,27,50,.24);--brand-halo-strong:rgba(158,27,50,.38);
+  --crimson-badge:#9E1B32;--danger:#9E1B32;
+  --bg-paper:#FBF7F2;--bg-paper-alt:#F4ECE4;--bg-elevated:#FFFFFF;
+  --ink-900:#211417;--ink-800:#332227;--text-primary:#24181B;
+  --text-secondary:#5E4A4F;--text-muted:#8C767C;
+  --r-card:10px;--r-card-sm:8px;--r-media:6px;--r-control:8px;
+  --r-prominent:16px;--r-chip:999px;
+  --r-outer:16px;--r-mid:10px;--r-inner:8px;
+  --card-solid:#FFFFFF;--card-border:rgba(52,24,32,.09);
+  --glass-bg:rgba(255,252,249,.78);--glass-bg-strong:rgba(255,252,249,.94);
+  --glass-dock:rgba(255,252,249,.90);--glass-border:rgba(52,24,32,.10);
   --glass-blur:22px;
 }
 html{scrollbar-gutter:stable}
 body{background:var(--bg-paper);color:var(--text-primary)}
-/* Solid editorial cards wherever content scrolls: no translucency, no blur */
-[class*="card"],[class*="Card"],.book-item,.author-item,.bundle-item,
-.settings-row,.settings-list,.quote-card,.greeting-card,.panel,.sheet-body,
-table,.list-row,.row-item{
+*,*::before,*::after{box-sizing:border-box}
+
+/* Exact card containers only */
+:where(.card,.glass-card,.book-card,.book-item,.author-item,.author-card,
+.bundle-item,.bundle-card,.contract-card,.contract-linked-card,.hero-card,
+.plan-card,.package-card,.section-card,.ticket-card,.sub-showcase-card,
+.vip-shimmer-card,.account-profile-card,.settings-card,.maintenance-card,
+.nudge-card,.skeleton-card,.quote-card,.greeting-card,.panel,.settings-list,
+.sheet-body,.stat-card,.dashboard-card,.order-card,.podcast-card,.episode-card){
   background:var(--card-solid);backdrop-filter:none;-webkit-backdrop-filter:none;
-  border:1px solid var(--card-border);border-radius:var(--r-outer);
-  box-shadow:0 1px 2px rgba(52,24,32,.05),0 10px 30px rgba(52,24,32,.06);
+  border:1px solid var(--card-border);border-radius:var(--r-card);
+  box-shadow:0 1px 2px rgba(52,24,32,.05),0 6px 18px rgba(52,24,32,.05);
+  height:auto;min-height:0;max-height:none;min-width:0;max-width:100%;
+  overflow:visible;overflow-wrap:break-word;word-break:normal;
 }
-/* Concentric corners: inner media sits one padding-step inside the card radius */
-[class*="card"] img,[class*="card"] [class*="cover"],[class*="card"] [class*="thumb"]{
-  border-radius:calc(var(--r-outer) - 10px);
+:where(.card,.book-card,.book-item,.author-item,.bundle-item,.contract-card,
+.hero-card,.plan-card,.section-card,.quote-card,.greeting-card,.panel,
+.settings-list,.sheet-body,.stat-card,.order-card,.podcast-card)>*{
+  min-width:0;max-width:100%;overflow-wrap:break-word;
 }
-button,.btn,[class*="btn-"],input,select,textarea{border-radius:var(--r-inner)}
-[class*="chip"],[class*="pill"],[class*="badge"],[class*="tag"]{border-radius:var(--r-chip)}
-/* Glass reserved for floating layers only */
-.morphing-dock,[class*="dock"],[class*="bottom-bar"],[class*="floating"],
-.modal,[class*="modal"],[class*="dialog"],
-[class*="toast"],[class*="popover"],[class*="dropdown"],[class*="search-suggest"]{
+:where(.card,.book-card,.panel,.settings-list) :where(h1,h2,h3,h4,p,span,small,strong,td,th,label){
+  min-width:0;overflow-wrap:break-word;word-break:normal;
+}
+.list-row,.row-item,.settings-row,table{border-radius:var(--r-control);min-width:0;max-width:100%}
+table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+/* Media: slight rounding only */
+.book-cover-wrap,.book-cover-img,.book-cover-link,.cover-wrap,.thumb{
+  border-radius:var(--r-media);min-width:0;max-width:100%;
+}
+img{max-width:100%}
+
+/* Controls modest; pill only true chips/badges/tags */
+button,.btn,input,select,textarea{
+  border-radius:var(--r-control);min-width:0;max-width:100%;
+  height:auto;overflow-wrap:break-word;
+}
+input,select,textarea{width:100%}
+.chip,.pill-btn,.badge,.tag,.filter-chip{border-radius:var(--r-chip);height:auto;min-width:0}
+
+/* Prominent floating surfaces only: 12-16px */
+.store-dock,.morphing-dock,.modal,.modal-dialog,.sheet,.toast,.search-suggest,.popover,.dropdown{
   background:var(--glass-dock);backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
-  border:1px solid var(--glass-border);
+  border:1px solid var(--glass-border);border-radius:var(--r-prominent);
+  min-width:0;max-width:calc(100vw - 16px);height:auto;overflow-wrap:break-word;
 }
-.morphing-dock,[class*="dock"]{border-radius:var(--r-chip)}
-/* Primary actions in Garnet */
-.btn-primary,[class*="btn-primary"],button[type="submit"],.is-active,[aria-selected="true"]{
+.store-dock .dock-icon-btn,.morphing-dock button{border-radius:12px;min-width:0}
+.store-dock .dock-icon-btn.active,.store-dock .dock-icon-btn[aria-current="page"],
+.store-dock .dock-icon-btn[aria-selected="true"],.store-dock .dock-icon-btn:active{
+  background:linear-gradient(135deg,var(--brand-500),var(--brand-600));
+  color:#FFF8F4;box-shadow:0 6px 16px var(--brand-glow);
+}
+.store-dock .dock-icon-btn.active :where(svg,i,span),
+.store-dock .dock-icon-btn:active :where(svg,i,span){color:#FFF8F4}
+.store-dock .dock-pill-indicator{opacity:0}
+
+.btn-primary,button[type="submit"],.pill-btn.active,.filter-chip.active,.chip.active{
   background-color:var(--brand-500);color:#FFF8F4;
 }
-a{color:var(--brand-600)}
-/* Zero jitter: no hover lifts, no size-changing animation, stable media boxes */
-[class*="card"]:hover{transform:none}
-img{max-width:100%}
+a{color:var(--brand-600);overflow-wrap:break-word}
+
+/* Book cards: text plain inside, wraps, never clipped by a capsule */
+.book-card{padding:10px;gap:10px}
+.book-card-body{background:transparent;border:none;box-shadow:none;border-radius:0;
+  padding:2px 2px 0;margin-top:0;gap:5px;min-width:0;width:100%;height:auto}
+.book-card-title,.book-card-author,.book-card-footer{
+  background:transparent;border:none;box-shadow:none;border-radius:0;
+  padding:0;margin:0;width:100%;min-width:0;max-width:100%;height:auto;min-height:0;
+  overflow:visible;overflow-wrap:break-word;word-break:normal;
+}
+.book-card-title{font-size:.95rem;line-height:1.5}
+.book-card-author{font-size:.82rem;line-height:1.55;flex-wrap:wrap}
+.book-card-author>*{min-width:0}
+.book-card-footer{margin-top:auto;padding-top:8px;gap:8px;flex-wrap:wrap;align-items:center}
+.book-card-footer .price-tag{white-space:nowrap;font-size:1rem;line-height:1.4}
+.book-card-footer .price-old{white-space:nowrap}
+.book-card:hover,.card:hover{transform:none}
+
+/* Grids can always shrink: no column wider than its track */
+:where(.books-grid,.authors-grid,.bundles-grid,.packages-grid,.cards-grid,.grid){
+  min-width:0;max-width:100%;
+}
+:where(.books-grid,.authors-grid,.bundles-grid,.packages-grid,.cards-grid)>*{min-width:0}
+
+/* Small phones 320-430: two shrinkable columns, tighter padding */
+@media (max-width:430px){
+  :where(.books-grid,.authors-grid,.bundles-grid,.packages-grid){
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+  }
+  .book-card{padding:8px;gap:8px}
+  .book-card-title{font-size:.9rem}
+  :where(.card,.panel,.quote-card,.greeting-card,.settings-list){padding:12px}
+}
+@media (max-width:360px){
+  :where(.books-grid,.authors-grid,.bundles-grid,.packages-grid){gap:8px}
+  .book-card{padding:7px;gap:7px}
+  .book-card-title{font-size:.86rem;line-height:1.45}
+  .book-card-author{font-size:.78rem}
+  :where(.card,.panel,.quote-card,.greeting-card,.settings-list){padding:10px}
+}
+@media (max-width:320px){
+  .book-card-title{font-size:.82rem}
+  .book-card-footer .price-tag{font-size:.92rem}
+}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
