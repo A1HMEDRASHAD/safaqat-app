@@ -499,7 +499,7 @@ function openSmartBookPickerSheet(books, ctx) {
 
     const cover = getBookCoverUrl(currentPick);
     resultBox.innerHTML = `
-      <div class="picker-result-card">
+      <div class="picker-result-card sfq-card" data-sfq-pilot="card-picker-result">
         <div class="picker-result-cover">
           ${
             cover

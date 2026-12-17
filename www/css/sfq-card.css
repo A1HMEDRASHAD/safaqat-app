@@ -1,0 +1,18 @@
+/* SAAD Stage 3 pilot — sfq-card, controlled slot: picker-result only
+   («اختر لي كتاباً» result card in discovery-engine.js).
+   Legacy .picker-result-card class, cover/title/author/description,
+   external open button and rollPick logic preserved exactly.
+   Values below reproduce the effective legacy definition in
+   saad-discovery.css; no Garnet recolour and no radius-token change. */
+.sfq-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: 14px;
+  padding-inline: 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #FFFFFF, #FDF2F2);
+  border: 1px solid var(--crimson-border);
+  box-shadow: var(--shadow-xs);
+  min-inline-size: 0;
+}
