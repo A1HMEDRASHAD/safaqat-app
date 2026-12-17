@@ -469,7 +469,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (state.books) return Promise.resolve(state.books);
     if (state.catalogLoading) return state.catalogLoading;
     state.catalogLoading = fetchJson(API + "/catalog/books.json").then(function (r) {
-      state.books = (r.json && r.json.books) || [];
+      state.books = ((r.json && r.json.books) || []).filter(function (b) { return MODE !== "app" || (b && (b.availability === "both" || b.availability === "ebook_only")); });
       return state.books;
     }).catch(function () { state.books = []; return state.books; });
     return state.catalogLoading;

@@ -484,8 +484,11 @@ export async function revalidateOfflineBookEntitlement(bookId, profileId = Store
     if (Store.user) await refreshEntitlementState();
     const freshBook = await fetchFreshBookDefinitive(bookId);
     const idx = Store.books.findIndex((b) => b.id === bookId);
-    if (freshBook) {
+    if (freshBook && !isPaperOnlyBook(freshBook)) {
       if (idx !== -1) Store.books[idx] = freshBook; else Store.books.unshift(freshBook);
+      persistCoreCache();
+    } else if (idx !== -1) {
+      Store.books.splice(idx, 1);
       persistCoreCache();
     }
     const entitlement = freshBook ? buildOfflineEntitlement(freshBook) : null;
@@ -619,6 +622,7 @@ export function getUserAvatarUrl() {
 export function getVisibleBooks() {
   const kidsOnly = isKidsModeActive();
   return Store.books.filter((b) => {
+    if (isPaperOnlyBook(b)) return false; // الورقي فقط للموقع، لا يظهر في التطبيق إطلاقاً
     if (b.published === false || b.hidden === true) return false;
     if (kidsOnly && b.isKids !== true && b.isKidsFriendly !== true) return false;
     return true;
@@ -659,7 +663,7 @@ export function normalizeBookRecord(id, data) {
       : typeof d.createdAt === "number"
       ? d.createdAt
       : Date.parse(d.createdAt || 0) || 0;
-  const kidsFlag = d.isKids === true || d.isKidsFriendly === true;
+  const kidsFlag = d.isKids === true || d.isKidsFriendly === true || String(d.category || "").trim() === "أدب الأطفال";
 
   return {
     id,
@@ -669,7 +673,8 @@ export function normalizeBookRecord(id, data) {
     authorId: String(d.authorId || "").trim(),
     authorEmail: String(d.authorEmail || "").toLowerCase().trim(),
     category: String(d.category || "عام").trim(),
-    branchName: String(d.branchName || "").trim(),
+    branchName: String(d.branchName || d.branch || "").trim(),
+    branch: String(d.branch || d.branchName || "").trim(),
     description: String(d.description || "").trim(),
     coverUrl: d.coverUrl || d.cover || "",
     coverKey: d.coverKey || "",
@@ -744,7 +749,7 @@ export function hydrateFromCache() {
       if (parsed.runtime) Store.runtime = { ...Store.runtime, ...parsed.runtime };
       if (Array.isArray(parsed.tagsIndex)) Store.tagsIndex = parsed.tagsIndex;
       if (Array.isArray(parsed.categories)) Store.categories = parsed.categories;
-      if (Array.isArray(parsed.books)) Store.books = parsed.books;
+      if (Array.isArray(parsed.books)) Store.books = parsed.books.filter((b) => !isPaperOnlyBook(b));
       if (Array.isArray(parsed.authors)) Store.authors = parsed.authors;
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
@@ -895,6 +900,7 @@ export async function loadInitialCoreData() {
   if (booksSnap) {
     Store.books = booksSnap.docs
       .map((d) => normalizeBookRecord(d.id, d.data()))
+      .filter((b) => !isPaperOnlyBook(b))
       .sort((a, b) => b.createdMs - a.createdMs);
   }
 
@@ -949,6 +955,11 @@ export async function refreshBookFromCloud(bookId) {
     if (!snap.exists()) return Store.books.find((b) => b.id === id) || null;
     const fresh = normalizeBookRecord(id, snap.data());
     const idx = Store.books.findIndex((b) => b.id === id);
+    if (isPaperOnlyBook(fresh)) {
+      if (idx !== -1) Store.books.splice(idx, 1);
+      persistCoreCache();
+      return null;
+    }
     if (idx !== -1) Store.books[idx] = fresh;
     else Store.books.unshift(fresh);
     persistCoreCache();
