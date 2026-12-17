@@ -940,7 +940,7 @@ export async function renderDiscover(container, ctx, params) {
         <div class="greeting-top">
           <h1 class="greeting-title">${ctx.escapeHtml(ctx.formatGreeting())}</h1>
         <div class="greeting-actions">
-          <button type="button" class="icon-btn" id="btn-smart-picker" aria-label="اختر لي كتاباً" title="اختر لي كتاباً">
+          <button type="button" class="icon-btn sfq-icon-btn" data-sfq-pilot="icon-btn-smart-picker" id="btn-smart-picker" aria-label="اختر لي كتاباً" title="اختر لي كتاباً">
             <i data-lucide="dices"></i>
           </button>
           ${
