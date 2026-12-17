@@ -1515,7 +1515,8 @@ function patchAndroidManifest() {
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/saad_crimson" />
 `;
-    xml = xml.replace("</application>", `${fcmMeta}    </application>`);
+    const channelMeta = `        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="saad_general_updates" />\n`;
+    xml = xml.replace("</application>", `${fcmMeta}${channelMeta}    </application>`);
   }
 
   if (!xml.includes("com.safaqatkitabiya.saad.SaadMediaService")) {

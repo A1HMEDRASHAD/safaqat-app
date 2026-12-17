@@ -585,7 +585,7 @@ export const NotificationsBridge = {
     return false;
   },
 
-  async init({ topic = "new_books", onNavigateRoute } = {}) {
+  async init({ topic = "saad_all", topics = null, onNavigateRoute } = {}) {
     if (notificationsInitialized) return;
     notificationsInitialized = true;
 
@@ -620,11 +620,19 @@ export const NotificationsBridge = {
         }
         if (perm?.receive === "granted") {
           await nb.PushNotifications.register();
-          if (topic && nb.SaadNative?.subscribeToTopic) {
-            await nb.SaadNative.subscribeToTopic({ topic }).catch(() => {});
+          // الجسر يبث إلى saad_all؛ الاشتراك فيه وفي مواضيع الكتب والتحديثات معاً
+          const allTopics = [...new Set([topic, ...(topics || []), "saad_all", "new_books", "app_updates"].filter(Boolean))];
+          for (const t of allTopics) {
+            await nb.SaadNative?.subscribeToTopic?.({ topic: t }).catch(() => {});
           }
         }
 
+        nb.PushNotifications.addListener("pushNotificationReceived", (ev) => {
+          // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً
+          const n = ev?.notification || ev || {};
+          NotificationsBridge.showLocal({ title: n.title || "صَاد", body: n.body || "",
+            route: n.data?.route || (n.data?.type === "app_update" ? "settings" : "podcast?tab=inbox") }).catch(() => {});
+        });
         nb.PushNotifications.addListener("pushNotificationActionPerformed", (ev) => {
           const data = ev?.notification?.data || {};
           const targetRoute =
