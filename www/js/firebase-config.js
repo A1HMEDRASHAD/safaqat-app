@@ -1,5 +1,5 @@
 /* ============================================================================
- * منصة «ص» (SAAD) — إعدادات Firebase والمصادقة الأصلية والجسر السحابي
+ * تطبيق SAAD — إعدادات Firebase والمصادقة الأصلية والجسر السحابي
  * يدعم مصادقة Google الأصلية عبر @capacitor-firebase/authentication في أندرويد
  * ويعيد كائن الاستجابة الكامل المتوافق مع محرك القارئ (Range + Preview + Bytes)
  * ========================================================================== */
@@ -60,7 +60,7 @@ export const STORE_BUILD = typeof SAAD_STORE_BUILD !== "undefined" ? SAAD_STORE_
 export const PUBLIC_SITE_URL = "https://safaqatkitabiya.com";
 export const PRIVACY_POLICY_URL = "https://safaqatkitabiya.com/privacy.html";
 export const DELETE_ACCOUNT_URL = "https://safaqatkitabiya.com/delete-account.html";
-export const BRIDGE_BASE_URL = "https://safaqat-bridge.a1hmedrashad.workers.dev";
+export const BRIDGE_BASE_URL = "https://api.safaqatkitabiya.com";
 
 export const firebaseConfig = {
   apiKey: "AIzaSyAI6_5EC1Z5dRZ0TKAhOv038KrvmjQyogI",

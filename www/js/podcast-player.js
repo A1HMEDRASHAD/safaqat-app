@@ -13,18 +13,19 @@ import {
   addBookmarkOrHighlight,
   updatePreferences,
   recordActivityMinutes,
-  getPodcastShowSettings
+  getPodcastShowSettings,
+  savePodcastShowSettings
 } from "./core-sync.js";
 import { haptic, MediaSessionBridge } from "./native-bridge.js";
 import { AudioFocus } from "./reader-audio.js";
 import { connectionProfile } from "./net-perf.js";
 
 const BRIDGE_ORIGIN = String(
-  BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
+  BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
 ).replace(/\/+$/, "");
 
 const BUBBLE_POS_STORAGE_KEY = "saad_pod_bubble_pos_v2";
-const SPEED_OPTIONS = [0.8, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
+export const SPEED_OPTIONS = [0.8, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
 const SKIP_BACK_OPTIONS = [10, 15, 30];
 const SKIP_FWD_OPTIONS = [15, 30, 45];
 
@@ -83,6 +84,13 @@ class PodcastPlayerEngine {
     this.lastGoodTime = 0;
     this.retryCount = 0;
     this.driveModeActive = false;
+    this.lastError = "";
+    this.pendingSeekTime = null;
+    this.playbackHistory = [];
+    this.playlistContext = [];
+    this.activeRoutePage = "";
+    this.activeRouteId = "";
+    this.lifecycleBound = false;
 
     // معالج الصوت عبر Web Audio API (مُحسّن الصوت + قص الصمت + الموجة الحية)
     this.audioCtx = null;
@@ -134,7 +142,52 @@ class PodcastPlayerEngine {
     this.waveRafId = null;
 
     this.bindAudioElementEvents();
+    this.bindLifecyclePersistence();
     this.registerAudioFocus();
+  }
+
+  bindLifecyclePersistence() {
+    if (this.lifecycleBound || typeof window === "undefined") return;
+    this.lifecycleBound = true;
+    const flushProgress = () => {
+      if (this.currentEpisode && this.currentTime >= 1) {
+        this.persistCurrentProgress(true);
+      }
+    };
+    window.addEventListener("pagehide", flushProgress);
+    window.addEventListener("beforeunload", flushProgress);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) flushProgress();
+    });
+  }
+
+  syncRouteVisibility(page, id) {
+    this.activeRoutePage = String(page || "");
+    this.activeRouteId = String(id || "");
+    this.updateBubbleVisibility();
+  }
+
+  setPlaylistContext(episodes) {
+    if (Array.isArray(episodes) && episodes.length > 0) {
+      this.playlistContext = episodes.filter((e) => e && e.id);
+    }
+  }
+
+  getPlaylistNeighbor(delta) {
+    if (!this.currentEpisode?.id || !this.playlistContext.length) return null;
+    const idx = this.playlistContext.findIndex((e) => e.id === this.currentEpisode.id);
+    if (idx === -1) return null;
+    const target = idx + delta;
+    if (target < 0 || target >= this.playlistContext.length) return null;
+    return this.playlistContext[target];
+  }
+
+  canGoPrevious() {
+    return Boolean(this.currentTime > 5 || this.playbackHistory.length > 0 || this.getPlaylistNeighbor(-1));
+  }
+
+  canGoNext() {
+    return Boolean(Store.podcastQueue.length > 0 || this.getPlaylistNeighbor(1));
   }
 
   bindContext(appCtx) {
@@ -191,7 +244,10 @@ class PodcastPlayerEngine {
       sleepMode: this.sleepMode,
       sleepRemainingSec: this.sleepRemainingSec,
       queueCount: Store.podcastQueue.length,
-      driveModeActive: this.driveModeActive
+      driveModeActive: this.driveModeActive,
+      lastError: this.lastError,
+      canGoPrevious: this.canGoPrevious(),
+      canGoNext: this.canGoNext()
     };
   }
 
@@ -207,6 +263,33 @@ class PodcastPlayerEngine {
    * 3. ربط أحداث عنصر <audio> وحارس تعافي البث وحفظ التقدم
    * ======================================================================== */
 
+  resetAudioElementForNonCorsFallback() {
+    if (!this.webAudioAttached) return;
+    try {
+      this.audio.pause();
+      this.audio.removeAttribute("src");
+      this.audio.load();
+    } catch (_) {}
+    try { this.mediaSource?.disconnect?.(); } catch (_) {}
+    try { this.highPassNode?.disconnect?.(); } catch (_) {}
+    try { this.voiceEqNode?.disconnect?.(); } catch (_) {}
+    try { this.compressorNode?.disconnect?.(); } catch (_) {}
+    try { this.analyserNode?.disconnect?.(); } catch (_) {}
+    try { this.audioCtx?.close?.(); } catch (_) {}
+    this.audioCtx = null;
+    this.mediaSource = null;
+    this.highPassNode = null;
+    this.voiceEqNode = null;
+    this.compressorNode = null;
+    this.analyserNode = null;
+    this.webAudioAttached = false;
+    const fresh = new Audio();
+    fresh.preload = "auto";
+    fresh.playsInline = true;
+    this.audio = fresh;
+    this.bindAudioElementEvents();
+  }
+
   bindAudioElementEvents() {
     const a = this.audio;
 
@@ -214,6 +297,7 @@ class PodcastPlayerEngine {
       if (Number.isFinite(a.duration) && a.duration > 0) {
         this.duration = a.duration;
       }
+      this.lastError = "";
       this.applyPlaybackRate();
       this.setupMediaSession();
       this.updateMediaSessionPosition(true);
@@ -222,11 +306,13 @@ class PodcastPlayerEngine {
 
     a.addEventListener("canplay", () => {
       this.isBuffering = false;
+      this.lastError = "";
       this.emit("canplay");
     });
 
     a.addEventListener("play", () => {
       this.isPlaying = true;
+      this.lastError = "";
       this.retryCount = 0;
       this.lastTimeTickMs = Date.now();
       AudioFocus.claim("podcast_player", "play");
@@ -257,6 +343,7 @@ class PodcastPlayerEngine {
     a.addEventListener("playing", () => {
       this.isBuffering = false;
       this.isPlaying = true;
+      this.lastError = "";
       this.watchdogStuckTicks = 0;
       this.updateMediaSessionState("playing");
       this.emit("playing");
@@ -313,10 +400,12 @@ class PodcastPlayerEngine {
       this.isBuffering = false;
 
       // إن فشل البث عبر الممرّ الصوتي للجسر، ننتقل تلقائياً وبسلاسة للرابط المباشر
+      // مع إعادة تهيئة عنصر <audio> إن كان Web Audio مرتبطاً لمنع الصمت الكامل لغير CORS
       if (!this.isOfflinePlayback && this.usingBridgeAudio && this.currentEpisode.audioUrl) {
         this.usingBridgeAudio = false;
         this.corsEnabledForCurrent = false;
         const resumeAt = this.lastGoodTime || this.currentTime || 0;
+        this.resetAudioElementForNonCorsFallback();
         this.audio.removeAttribute("crossorigin");
         this.activeAudioSrc = this.currentEpisode.audioUrl;
         this.audio.src = this.activeAudioSrc;
@@ -339,9 +428,10 @@ class PodcastPlayerEngine {
       }
 
       this.isPlaying = false;
+      this.lastError = "تعذر بث هذه الحلقة حالياً. تحقق من الاتصال بالإنترنت أو نزّل الحلقة للاستماع أوفلاين.";
       this.stopStallWatchdog();
       this.updateMediaSessionState("paused");
-      this.ctx?.showToast("تعذر بث هذه الحلقة حالياً، تحقق من الاتصال أو نزّلها أوفلاين.", "danger");
+      this.ctx?.showToast(this.lastError, "danger");
       this.emit("error");
     });
 
@@ -464,8 +554,8 @@ class PodcastPlayerEngine {
       return;
     }
 
-    if (Store.podcastQueue.length > 0) {
-      await this.playNextInQueue();
+    if (Store.podcastQueue.length > 0 || this.getPlaylistNeighbor(1)) {
+      await this.playNext();
     } else {
       this.updateMediaSessionState("paused");
       this.emit("ended");
@@ -475,6 +565,7 @@ class PodcastPlayerEngine {
   persistCurrentProgress(immediate = false) {
     if (!this.currentEpisode) return;
     if (!immediate && this.currentTime < 3) return;
+    if (immediate && this.currentTime < 1 && !Store.podcastProgress[this.currentEpisode.id]) return;
     const ep = this.currentEpisode;
     const dur = this.duration || Number(ep.durationSec || 0);
     const completed = dur > 60 && this.currentTime >= dur - 12;
@@ -498,27 +589,38 @@ class PodcastPlayerEngine {
    *    بلا تأخير فحص مسبق، مع تخطي المقدمة وسرعة البرنامج التلقائية
    * ======================================================================== */
 
-  async playEpisode(episode, { startTime = null, openSheetAfter = false, ctx = null } = {}) {
+  async playEpisode(episode, { startTime = null, openSheetAfter = false, openFullPage = false, pushHistory = true, ctx = null } = {}) {
     if (ctx) this.ctx = ctx;
     if (!episode || !episode.id) return;
 
     const sameEp = this.currentEpisode?.id === episode.id;
     if (sameEp && startTime === null) {
-      if (this.isPlaying || this.isBuffering) this.pause();
-      else await this.resume();
-      if (openSheetAfter) this.openPlayerSheet();
+      if (this.lastError) {
+        await this.retryCurrentEpisode();
+      } else if (this.isPlaying || this.isBuffering) {
+        this.pause();
+      } else {
+        await this.resume();
+      }
+      if (openSheetAfter || openFullPage) this.openFullPlayerPage(episode);
       return;
     }
 
     if (sameEp && startTime !== null) {
       this.seekTo(startTime);
       if (!this.isPlaying) await this.resume();
-      if (openSheetAfter) this.openPlayerSheet();
+      if (openSheetAfter || openFullPage) this.openFullPlayerPage(episode);
       return;
     }
 
     if (this.currentEpisode) {
       this.persistCurrentProgress(true);
+      if (pushHistory && this.currentEpisode.id !== episode.id) {
+        this.playbackHistory = [
+          this.currentEpisode,
+          ...this.playbackHistory.filter((h) => h.id !== this.currentEpisode.id)
+        ].slice(0, 25);
+      }
     }
 
     haptic("light");
@@ -528,6 +630,7 @@ class PodcastPlayerEngine {
     this.lastPrefetchedByte = 0;
     this.silenceSavedSec = 0;
     this.retryCount = 0;
+    this.lastError = "";
     this.currentEpisode = { ...episode };
     this.duration = Number(episode.durationSec || 0);
     this.isBuffering = true;
@@ -552,7 +655,8 @@ class PodcastPlayerEngine {
       const rawUrl = String(episode.audioUrl || "").trim();
       if (!rawUrl) {
         this.isBuffering = false;
-        this.ctx?.showToast("رابط الصوت غير متوفر لهذه الحلقة.", "danger");
+        this.lastError = "رابط الصوت غير متوفر لهذه الحلقة.";
+        this.ctx?.showToast(this.lastError, "danger");
         this.emit("error");
         return;
       }
@@ -564,18 +668,21 @@ class PodcastPlayerEngine {
       this.audio.crossOrigin = "anonymous";
     }
 
-    // تحديد نقطة البدء (محددة صراحة، أو آخر موضع محفوظ، أو تخطي المقدمة الخاص بالبرنامج)
+    // تحديد نقطة البدء (محددة صراحة، أو موضع سُحب قبل التشغيل، أو آخر موضع محفوظ، أو تخطي المقدمة)
     const saved = Store.podcastProgress[episode.id];
     const showCfg = getPodcastShowSettings(episode.podcastId);
     let resumeTime = 0;
 
     if (startTime !== null) {
       resumeTime = Math.max(0, Number(startTime));
-    } else if (saved && !saved.completed && Number(saved.currentTime || 0) > 8) {
+    } else if (this.pendingSeekTime && this.pendingSeekTime.episodeId === episode.id) {
+      resumeTime = Math.max(0, Number(this.pendingSeekTime.seconds));
+    } else if (saved && !saved.completed && Number(saved.currentTime || 0) > 2) {
       resumeTime = Number(saved.currentTime);
     } else if (showCfg.skipIntroSec > 0) {
       resumeTime = showCfg.skipIntroSec;
     }
+    this.pendingSeekTime = null;
 
     this.activeAudioSrc = srcToPlay;
     this.audio.src = srcToPlay;
@@ -592,8 +699,8 @@ class PodcastPlayerEngine {
     };
     this.audio.addEventListener("loadedmetadata", seekOnReady, { once: true });
 
-    // ربط معالج الصوت مباشرة ليعمل تحسين الصوت وقص الصمت والموجة الحية من أول لحظة
-    if (this.corsEnabledForCurrent) {
+    // نربط Web Audio API فقط عند تفعيل تحسين الصوت أو قص الصمت (لتجنب صمت غير CORS عند التراجع!)
+    if (this.corsEnabledForCurrent && (Store.prefs.podcastVoiceBoost || Store.prefs.podcastTrimSilence)) {
       this.ensureWebAudioGraph();
       this.applyVoiceBoostNodes();
     }
@@ -609,9 +716,19 @@ class PodcastPlayerEngine {
       this.emit("pause");
     }
 
-    if (openSheetAfter) {
-      this.openPlayerSheet();
+    if (openSheetAfter || openFullPage) {
+      this.openFullPlayerPage(episode);
     }
+  }
+
+  async retryCurrentEpisode() {
+    if (!this.currentEpisode) return;
+    const ep = this.currentEpisode;
+    const resumeAt = Math.max(0, this.lastGoodTime || this.currentTime || 0);
+    this.lastError = "";
+    this.retryCount = 0;
+    this.currentEpisode = null;
+    await this.playEpisode(ep, { startTime: resumeAt, pushHistory: false, ctx: this.ctx });
   }
 
   async resume() {
@@ -642,13 +759,18 @@ class PodcastPlayerEngine {
     else this.resume();
   }
 
+  setPendingSeek(episodeId, seconds) {
+    this.pendingSeekTime = { episodeId: String(episodeId), seconds: Math.max(0, Number(seconds || 0)) };
+  }
+
   seekTo(seconds) {
     if (!this.currentEpisode) return;
     const dur = this.duration || Number(this.currentEpisode.durationSec || 0);
     const clamped = Math.max(0, dur > 0 ? Math.min(dur, Number(seconds)) : Number(seconds));
-    this.audio.currentTime = clamped;
+    try { this.audio.currentTime = clamped; } catch (_) {}
     this.currentTime = clamped;
     this.lastGoodTime = clamped;
+    this.persistCurrentProgress(true);
     this.updateMediaSessionPosition(true);
     this.emit("seek");
   }
@@ -667,10 +789,18 @@ class PodcastPlayerEngine {
 
   async setSpeed(nextSpeed) {
     const clamped = Math.max(0.8, Math.min(2.5, Number(nextSpeed || 1)));
-    await updatePreferences({ podcastSpeed: clamped });
+    // تطبيق فوري على عنصر الصوت حتى دون اتصال/حساب
+    Store.prefs.podcastSpeed = clamped;
+    if (this.currentEpisode?.podcastId) {
+      const showCfg = getPodcastShowSettings(this.currentEpisode.podcastId);
+      if (showCfg.speed) {
+        await savePodcastShowSettings(this.currentEpisode.podcastId, { speed: clamped }).catch(() => {});
+      }
+    }
     this.applyPlaybackRate();
     this.updateMediaSessionPosition(true);
     this.emit("speed");
+    await updatePreferences({ podcastSpeed: clamped }).catch(() => {});
   }
 
   cycleSpeed() {
@@ -1003,11 +1133,44 @@ class PodcastPlayerEngine {
     this.emit("queue");
   }
 
+  async playNext() {
+    if (Store.podcastQueue.length > 0) {
+      return await this.playNextInQueue();
+    }
+    const nextEp = this.getPlaylistNeighbor(1);
+    if (nextEp) {
+      await this.playEpisode(nextEp, { ctx: this.ctx });
+      return true;
+    }
+    return false;
+  }
+
+  async playPrevious() {
+    if (this.currentTime > 5) {
+      this.seekTo(0);
+      return true;
+    }
+    if (this.playbackHistory.length > 0) {
+      const prevEp = this.playbackHistory.shift();
+      if (prevEp) {
+        await this.playEpisode(prevEp, { pushHistory: false, ctx: this.ctx });
+        return true;
+      }
+    }
+    const prevNeighbor = this.getPlaylistNeighbor(-1);
+    if (prevNeighbor) {
+      await this.playEpisode(prevNeighbor, { pushHistory: false, ctx: this.ctx });
+      return true;
+    }
+    this.seekTo(0);
+    return false;
+  }
+
   async playNextInQueue() {
     if (Store.podcastQueue.length === 0) return false;
     const [nextEp, ...rest] = Store.podcastQueue;
     await savePodcastQueue(rest);
-    await this.playEpisode(nextEp);
+    await this.playEpisode(nextEp, { ctx: this.ctx });
     return true;
   }
 
@@ -1054,8 +1217,8 @@ class PodcastPlayerEngine {
 
     MediaSessionBridge.updateMetadata({
       title: ep.title || "حلقة بودكاست",
-      artist: ep.podcastTitle || ep.author || "منصة ص",
-      album: "بودكاست منصة ص",
+      artist: ep.podcastTitle || ep.author || "SAAD",
+      album: "بودكاست SAAD",
       artworkUrl: ep.artwork || "",
       durationSec: dur,
       positionSec: this.currentTime || 0,
@@ -1066,10 +1229,13 @@ class PodcastPlayerEngine {
     if ("mediaSession" in navigator) {
       try {
         navigator.mediaSession.setActionHandler("nexttrack", () => {
-          if (Store.podcastQueue.length > 0) this.playNextInQueue();
+          if (this.canGoNext()) this.playNext();
           else this.skipBy(fwdSec);
         });
-        navigator.mediaSession.setActionHandler("previoustrack", () => this.skipBy(-backSec));
+        navigator.mediaSession.setActionHandler("previoustrack", () => {
+          if (this.canGoPrevious()) this.playPrevious();
+          else this.skipBy(-backSec);
+        });
       } catch (_) {}
     }
   }
@@ -1103,8 +1269,10 @@ class PodcastPlayerEngine {
   }
 
   /* ==========================================================================
-   * 9. الفقاعة الدائرية المغناطيسية الأنيقة + منطقة الإغلاق المغناطيسية السفلية
-   *    (بدون زر × ملتصق — اسحب الفقاعة لأسفل الشاشة لإغلاقها بأناقة)
+   * 9. المشغّل العائم (كبسولة القرص الدوّار CD — طلب أحمد 2026-12-20)
+   *    قرص دائري يدور كـCD أثناء التشغيل فقط (يتوقف عند الإيقاف المؤقت وreduced-motion)
+   *    زر تشغيل/إيقاف بجانبه يعمل فعلياً + زر إيقاف كامل يخفي الكبسولة العائمة
+   *    الضغط على القرص/العنوان يعيد فوراً لصفحة التشغيل الكاملة (#episode/:id)
    * ======================================================================== */
 
   loadBubblePosition() {
@@ -1126,206 +1294,158 @@ class PodcastPlayerEngine {
     } catch (_) {}
   }
 
-  computeBubbleSnappedCoords() {
-    const pad = 12;
-    const size = 64;
-    const minTop = 78;
-    const maxTop = Math.max(minTop, window.innerHeight - 154);
-    const clampedTop = Math.max(minTop, Math.min(maxTop, this.bubbleTop));
-    const left = this.bubbleSide === "right" ? window.innerWidth - size - pad : pad;
-    return { left, top: clampedTop };
+  shouldShowFloatingCapsule() {
+    if (!this.currentEpisode) return false;
+    if (this.activeRoutePage === "episode" && this.activeRouteId === String(this.currentEpisode.id)) {
+      return false;
+    }
+    return true;
+  }
+
+  updateBubbleVisibility() {
+    const root = document.getElementById("podcast-bubble-root");
+    if (!root) return;
+    const show = this.shouldShowFloatingCapsule();
+    root.classList.toggle("hidden", !show);
   }
 
   mountBubble() {
     const root = document.getElementById("podcast-bubble-root");
     if (!root || !this.currentEpisode) return;
 
-    root.classList.remove("hidden");
     const ep = this.currentEpisode;
-    const { left, top } = this.computeBubbleSnappedCoords();
-    const radius = 32;
+    const radius = 24;
     const circ = 2 * Math.PI * radius;
+    const safeTitle = this.ctx?.escapeHtml ? this.ctx.escapeHtml(ep.title || "حلقة بودكاست") : String(ep.title || "حلقة بودكاست");
+    const safeArt = ep.artwork
+      ? (this.ctx?.escapeHtml ? this.ctx.escapeHtml(ep.artwork) : ep.artwork)
+      : "";
 
     root.innerHTML = `
-      <div id="pod-dismiss-zone" class="pod-dismiss-zone" aria-hidden="true">
-        <div class="pod-dismiss-circle">
-          <i data-lucide="trash-2"></i>
-        </div>
-        <span class="pod-dismiss-label">اسحب هنا للإغلاق</span>
-      </div>
+      <div id="pod-floating-capsule" class="pod-floating-capsule" role="region" aria-label="مشغل البودكاست العائم">
+        <button
+          type="button"
+          id="pod-float-disc"
+          class="pod-float-disc-btn"
+          aria-label="العودة إلى صفحة تشغيل الحلقة"
+        >
+          <span class="pod-float-disc-wrap">
+            <svg class="pod-float-ring-svg" viewBox="0 0 54 54" aria-hidden="true">
+              <circle class="bg" cx="27" cy="27" r="${radius}"></circle>
+              <circle
+                id="pod-bubble-ring-fill"
+                class="fill"
+                cx="27"
+                cy="27"
+                r="${radius}"
+                stroke-dasharray="${circ.toFixed(1)}"
+                stroke-dashoffset="${circ.toFixed(1)}"
+              ></circle>
+            </svg>
+            <span class="pod-cd-surface pod-float-disc">
+              <span id="pod-bubble-art" class="pod-cd-rotator">
+                ${
+                  safeArt
+                    ? `<img src="${safeArt}" alt="" decoding="async" />`
+                    : `<i data-lucide="disc-3"></i>`
+                }
+              </span>
+              <span class="pod-cd-hole" aria-hidden="true"></span>
+            </span>
+          </span>
+          <span class="pod-float-meta">
+            <span id="pod-float-title" class="pod-float-title dir-auto">${safeTitle}</span>
+            <span id="pod-float-sub" class="pod-float-sub">${formatAudioTime(this.currentTime)}</span>
+          </span>
+        </button>
 
-      <div
-        id="pod-magnetic-bubble"
-        class="pod-magnetic-bubble"
-        style="left:${left}px;top:${top}px;"
-        role="button"
-        tabindex="0"
-        aria-label="فتح مشغّل البودكاست"
-      >
-        <svg class="pod-bubble-ring-svg" viewBox="0 0 72 72" aria-hidden="true">
-          <circle class="pod-bubble-ring-bg" cx="36" cy="36" r="${radius}"></circle>
-          <circle
-            id="pod-bubble-ring-fill"
-            class="pod-bubble-ring-fill"
-            cx="36"
-            cy="36"
-            r="${radius}"
-            stroke-dasharray="${circ.toFixed(1)}"
-            stroke-dashoffset="${circ.toFixed(1)}"
-          ></circle>
-        </svg>
+        <button
+          type="button"
+          id="pod-float-toggle"
+          class="pod-float-action-btn"
+          aria-label="${this.isPlaying ? "إيقاف مؤقت" : "تشغيل"}"
+          title="${this.isPlaying ? "إيقاف مؤقت" : "تشغيل"}"
+        >
+          <i data-lucide="${this.isBuffering ? "loader-2" : this.isPlaying ? "pause" : "play"}" class="${this.isBuffering ? "pod-spin-icon" : ""}"></i>
+        </button>
 
-        <div id="pod-bubble-art" class="pod-bubble-art">
-          ${
-            ep.artwork
-              ? `<img src="${this.ctx?.escapeHtml(ep.artwork) || ep.artwork}" alt="" />`
-              : `<i data-lucide="headphones"></i>`
-          }
-          <div id="pod-bubble-wave-veil" class="pod-bubble-wave-veil hidden">
-            ${renderWaveBarsHtml({ size: "sm" })}
-          </div>
-        </div>
-
-        <span id="pod-bubble-state-dot" class="pod-bubble-state-dot">
-          <i data-lucide="${this.isBuffering ? "loader-2" : this.isPlaying ? "pause" : "play"}"></i>
-        </span>
+        <button
+          type="button"
+          id="pod-float-stop"
+          class="pod-float-stop-btn"
+          aria-label="إيقاف البودكاست وإخفاء المشغّل العائم"
+          title="إيقاف وإخفاء"
+        >
+          <i data-lucide="square"></i>
+        </button>
       </div>
     `;
 
-    this.bubbleEl = root.querySelector("#pod-magnetic-bubble");
-    this.dismissZoneEl = root.querySelector("#pod-dismiss-zone");
-    this.ctx?.refreshIcons(root);
-    this.bindBubbleDragAndTap();
-    this.updateBubbleUI();
-  }
+    this.bubbleEl = root.querySelector("#pod-floating-capsule");
+    this.dismissZoneEl = null;
+    this.ctx?.refreshIcons?.(root);
 
-  bindBubbleDragAndTap() {
-    const el = this.bubbleEl;
-    const zone = this.dismissZoneEl;
-    if (!el) return;
-
-    let dragging = false;
-    let moved = false;
-    let isArmedDismiss = false;
-    let startX = 0;
-    let startY = 0;
-    let startLeft = 0;
-    let startTop = 0;
-
-    const getDismissCenter = () => ({
-      x: window.innerWidth / 2,
-      y: window.innerHeight - 66
-    });
-
-    el.addEventListener("pointerdown", (e) => {
-      dragging = true;
-      moved = false;
-      isArmedDismiss = false;
-      startX = e.clientX;
-      startY = e.clientY;
-      const rect = el.getBoundingClientRect();
-      startLeft = rect.left;
-      startTop = rect.top;
-      el.classList.add("is-dragging");
-      el.setPointerCapture?.(e.pointerId);
-    });
-
-    el.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      if (Math.hypot(dx, dy) > 8) {
-        moved = true;
-        zone?.classList.add("visible");
-      }
-      if (!moved) return;
-
-      let nextLeft = Math.max(6, Math.min(window.innerWidth - 70, startLeft + dx));
-      let nextTop = Math.max(64, Math.min(window.innerHeight - 72, startTop + dy));
-
-      // فحص القرب من منطقة الإغلاق المغناطيسية السفلية
-      const centerX = nextLeft + 32;
-      const centerY = nextTop + 32;
-      const target = getDismissCenter();
-      const dist = Math.hypot(centerX - target.x, centerY - target.y);
-
-      const nowArmed = dist < 82;
-      if (nowArmed) {
-        // جذب مغناطيسي ناعم لمركز الدائرة السفلية
-        nextLeft = target.x - 32;
-        nextTop = target.y - 32;
-        if (!isArmedDismiss) {
-          haptic("medium");
-        }
-      }
-      isArmedDismiss = nowArmed;
-      zone?.classList.toggle("is-armed", isArmedDismiss);
-      el.classList.toggle("over-dismiss", isArmedDismiss);
-
-      el.style.left = `${nextLeft}px`;
-      el.style.top = `${nextTop}px`;
-    });
-
-    const finishDrag = () => {
-      if (!dragging) return;
-      dragging = false;
-      el.classList.remove("is-dragging", "over-dismiss");
-      zone?.classList.remove("visible", "is-armed");
-
-      if (!moved) {
-        haptic("light");
-        this.openPlayerSheet();
-        return;
-      }
-
-      if (isArmedDismiss) {
-        haptic("success");
-        this.stopAndDismiss();
-        this.ctx?.showToast("تم إيقاف البودكاست وحفظ موضع توقفك.", "default", 2200);
-        return;
-      }
-
-      const rect = el.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      this.bubbleSide = centerX >= window.innerWidth / 2 ? "right" : "left";
-      this.bubbleTop = rect.top;
-      this.saveBubblePosition();
-
-      const snapped = this.computeBubbleSnappedCoords();
-      el.style.left = `${snapped.left}px`;
-      el.style.top = `${snapped.top}px`;
+    root.querySelector("#pod-float-disc")?.addEventListener("click", () => {
       haptic("light");
-    };
+      this.openFullPlayerPage(this.currentEpisode);
+    });
+    root.querySelector("#pod-float-toggle")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.togglePlayPause();
+    });
+    root.querySelector("#pod-float-stop")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      haptic("light");
+      this.stopAndDismiss();
+      this.ctx?.showToast?.("تم إيقاف البودكاست وحفظ موضع توقفك.", "default", 2200);
+    });
 
-    el.addEventListener("pointerup", finishDrag);
-    el.addEventListener("pointercancel", finishDrag);
+    this.updateBubbleVisibility();
+    this.updateBubbleUI();
   }
 
   updateBubbleUI() {
     if (!this.bubbleEl || !this.currentEpisode) return;
     const st = this.getState();
+    this.updateBubbleVisibility();
 
     this.bubbleEl.classList.toggle("is-playing", st.isPlaying && !st.isBuffering);
 
     const ring = this.bubbleEl.querySelector("#pod-bubble-ring-fill");
     if (ring) {
-      const circ = 2 * Math.PI * 32;
+      const circ = 2 * Math.PI * 24;
       ring.style.strokeDashoffset = (circ * (1 - st.percent / 100)).toFixed(1);
     }
 
-    const art = this.bubbleEl.querySelector("#pod-bubble-art");
-    art?.classList.toggle("spinning", st.isPlaying && !st.isBuffering);
+    const disc = this.bubbleEl.querySelector("#pod-bubble-art");
+    disc?.classList.toggle("is-spinning", st.isPlaying && !st.isBuffering);
 
-    const waveVeil = this.bubbleEl.querySelector("#pod-bubble-wave-veil");
-    waveVeil?.classList.toggle("hidden", !st.isPlaying || st.isBuffering);
+    const titleEl = this.bubbleEl.querySelector("#pod-float-title");
+    if (titleEl && titleEl.textContent !== (this.currentEpisode.title || "حلقة بودكاست")) {
+      titleEl.textContent = this.currentEpisode.title || "حلقة بودكاست";
+    }
 
-    const dot = this.bubbleEl.querySelector("#pod-bubble-state-dot");
-    if (dot) {
+    const subEl = this.bubbleEl.querySelector("#pod-float-sub");
+    if (subEl) {
+      const timeTxt = st.isBuffering
+        ? "جاري التحميل..."
+        : st.lastError
+        ? "تعذر البث — اضغط لإعادة المحاولة"
+        : st.duration > 0
+        ? `${formatAudioTime(st.currentTime)} / ${formatAudioTime(st.duration)}`
+        : formatAudioTime(st.currentTime);
+      if (subEl.textContent !== timeTxt) subEl.textContent = timeTxt;
+    }
+
+    const toggleBtn = this.bubbleEl.querySelector("#pod-float-toggle");
+    if (toggleBtn) {
       const iconName = st.isBuffering ? "loader-2" : st.isPlaying ? "pause" : "play";
-      if (dot.getAttribute("data-icon-state") !== iconName) {
-        dot.setAttribute("data-icon-state", iconName);
-        dot.innerHTML = `<i data-lucide="${iconName}" class="${st.isBuffering ? "pod-spin-icon" : ""}"></i>`;
-        this.ctx?.refreshIcons(dot);
+      if (toggleBtn.getAttribute("data-icon-state") !== iconName) {
+        toggleBtn.setAttribute("data-icon-state", iconName);
+        toggleBtn.setAttribute("aria-label", st.isPlaying ? "إيقاف مؤقت" : "تشغيل");
+        toggleBtn.setAttribute("title", st.isPlaying ? "إيقاف مؤقت" : "تشغيل");
+        toggleBtn.innerHTML = `<i data-lucide="${iconName}" class="${st.isBuffering ? "pod-spin-icon" : ""}"></i>`;
+        this.ctx?.refreshIcons?.(toggleBtn);
       }
     }
   }
@@ -1338,6 +1458,12 @@ class PodcastPlayerEngine {
     }
     this.bubbleEl = null;
     this.dismissZoneEl = null;
+  }
+
+  openFullPlayerPage(episode = this.currentEpisode) {
+    if (!episode?.id || !this.ctx?.navigate) return;
+    this.ctx.closeSheet?.();
+    this.ctx.navigate(`episode/${encodeURIComponent(episode.id)}`);
   }
 
   /* ==========================================================================
@@ -1353,7 +1479,9 @@ class PodcastPlayerEngine {
     const barCount = 34;
     let phase = 0;
 
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const draw = () => {
+      this.waveRafId = null;
       if (!canvasEl.isConnected) {
         this.stopLiveWaveLoop();
         return;
@@ -1376,7 +1504,7 @@ class PodcastPlayerEngine {
         hasRealData = this.freqData.some((v) => v > 3);
       }
 
-      phase += this.isPlaying ? 0.1 : 0.02;
+      if (this.isPlaying || this.isBuffering) phase += 0.1;
       const gap = 3;
       const barW = Math.max(2.5, (w - gap * (barCount - 1)) / barCount);
       const midY = h / 2;
@@ -1396,7 +1524,7 @@ class PodcastPlayerEngine {
         const x = i * (barW + gap);
         const y = midY - barH / 2;
 
-        ctx2d.fillStyle = this.isPlaying || this.isBuffering ? "#C62828" : "rgba(155, 28, 28, 0.32)";
+        ctx2d.fillStyle = this.isPlaying || this.isBuffering ? "#C8374F" : "rgba(200, 55, 79, 0.34)";
         ctx2d.beginPath();
         if (typeof ctx2d.roundRect === "function") {
           ctx2d.roundRect(x, y, barW, barH, 3);
@@ -1407,7 +1535,9 @@ class PodcastPlayerEngine {
       }
 
       ctx2d.restore();
-      this.waveRafId = requestAnimationFrame(draw);
+      if (!reducedMotion && !document.hidden && (this.isPlaying || this.isBuffering)) {
+        this.waveRafId = requestAnimationFrame(draw);
+      }
     };
 
     this.waveRafId = requestAnimationFrame(draw);
@@ -1426,29 +1556,8 @@ class PodcastPlayerEngine {
 
   openPlayerSheet() {
     if (!this.ctx || !this.currentEpisode) return;
-    const ep = this.currentEpisode;
-    const st = this.getState();
-
-    this.activeSheetUnsub?.();
-    this.stopLiveWaveLoop();
-
-    const bodyHtml = this.driveModeActive
-      ? this.buildDriveModeHtml(ep, st)
-      : this.buildStandardPlayerHtml(ep, st);
-
-    const slot = this.ctx.openSheet({
-      title: this.driveModeActive ? "وضع التركيز والمشي" : "مشغّل البودكاست",
-      icon: this.driveModeActive ? "footprints" : "headphones",
-      onClose: () => {
-        this.activeSheetUnsub?.();
-        this.activeSheetUnsub = null;
-        this.stopLiveWaveLoop();
-      },
-      bodyHtml
-    });
-
-    if (!slot) return;
-    this.bindPlayerSheetEvents(slot, ep, st);
+    // قرار أحمد 2026-12-20: فتح صفحة تشغيل كاملة بمساحة واسعة بدلاً من منبثق من تحت
+    this.openFullPlayerPage(this.currentEpisode);
   }
 
   buildDriveModeHtml(ep, st) {
@@ -1848,7 +1957,7 @@ class PodcastPlayerEngine {
         this.openAudioPrefsSubSheet();
       });
     });
-    slot.querySelector("#btn-prefs-back-player")?.addEventListener("click", () => this.openPlayerSheet());
+    slot.querySelector("#btn-prefs-back-player")?.addEventListener("click", () => this.ctx.closeSheet?.());
   }
 
   openSleepTimerSubSheet() {
@@ -1885,14 +1994,14 @@ class PodcastPlayerEngine {
       btn.addEventListener("click", () => {
         const val = btn.getAttribute("data-sleep-val");
         this.setSleepTimer(val === "end_of_episode" ? val : Number(val));
-        this.openPlayerSheet();
+        this.ctx.closeSheet?.();
       });
     });
 
     slot?.querySelector("#btn-sleep-cancel-now")?.addEventListener("click", () => {
       this.cancelSleepTimer(true);
       this.ctx.showToast("تم إلغاء مؤقت النوم.", "default");
-      this.openPlayerSheet();
+      this.ctx.closeSheet?.();
     });
   }
 
@@ -1921,7 +2030,7 @@ class PodcastPlayerEngine {
     slot?.querySelector("#btn-confirm-audio-moment")?.addEventListener("click", async () => {
       const note = slot.querySelector("#input-audio-moment-note").value.trim();
       await this.saveCurrentAudioMoment(note);
-      this.openPlayerSheet();
+      this.ctx.closeSheet?.();
     });
   }
 }

@@ -17,6 +17,7 @@ import {
   isKidsModeActive,
   canReadBookFull,
   isPaperOnlyBook,
+  safeHttpUrl,
   getBookCoverUrl,
   getBookBackCoverUrl,
   getAuthorAvatarUrl,
@@ -174,7 +175,7 @@ function buildPersonalizedRows(books) {
   if (recommended.length > 0) {
     rows.push({
       id: "for_you",
-      title: hasPersonalSignals ? "مختارات على ذوقك" : "مختارات منصة ص",
+      title: hasPersonalSignals ? "مختارات على ذوقك" : "مختارات SAAD",
       icon: "sparkles",
       books: recommended
     });
@@ -308,7 +309,7 @@ function openQuickPeekSheet(book, ctx) {
         <div class="quick-peek-cover">
           ${
             cover
-              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" />`
+              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" loading="lazy" decoding="async" />`
               : `<div class="quick-peek-fallback">${ctx.escapeHtml(book.title)}</div>`
           }
         </div>
@@ -356,7 +357,7 @@ function openQuickPeekSheet(book, ctx) {
           <span>${paperOnly ? "غير متاح للقراءة في التطبيق" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
         </button>
         <div style="display:flex;gap:10px;">
-          <button type="button" class="btn btn-ghost" style="flex:1;" id="qp-full-page">
+          <button type="button" class="btn btn-ghost sfq-btn sfq-btn--ghost" data-sfq-pilot="btn-ghost-qp-full-page" style="flex:1;" id="qp-full-page">
             <i data-lucide="maximize-2"></i>
             <span>صفحة الكتاب</span>
           </button>
@@ -431,10 +432,10 @@ function openSmartBookPickerSheet(books, ctx) {
       <div class="field-group">
         <span class="field-label">الوقت والمدة</span>
         <div class="chips-scroll" style="padding:0;">
-          <button type="button" class="filter-chip active" data-pick-len="any">أي طول</button>
-          <button type="button" class="filter-chip" data-pick-len="short">جلسة سريعة</button>
-          <button type="button" class="filter-chip" data-pick-len="medium">قراءة مسائية</button>
-          <button type="button" class="filter-chip" data-pick-len="long">رحلة مطوّلة</button>
+          <button type="button" class="filter-chip active sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="any">أي طول</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="short">جلسة سريعة</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="medium">قراءة مسائية</button>
+          <button type="button" class="filter-chip sfq-chip" data-sfq-pilot="chip-pick-len" data-pick-len="long">رحلة مطوّلة</button>
         </div>
       </div>
 
@@ -499,11 +500,11 @@ function openSmartBookPickerSheet(books, ctx) {
 
     const cover = getBookCoverUrl(currentPick);
     resultBox.innerHTML = `
-      <div class="picker-result-card">
+      <div class="picker-result-card sfq-card" data-sfq-pilot="card-picker-result">
         <div class="picker-result-cover">
           ${
             cover
-              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(currentPick.title)}" />`
+              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(currentPick.title)}" loading="lazy" decoding="async" />`
               : `<div class="quick-peek-fallback">${ctx.escapeHtml(currentPick.title)}</div>`
           }
         </div>
@@ -752,7 +753,7 @@ function renderResumeHeroHtml(books, ctx) {
         <div class="resume-cover-wrap">
           ${
             cover
-              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" />`
+              ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" loading="lazy" decoding="async" />`
               : `<div class="quick-peek-fallback">${ctx.escapeHtml(book.title)}</div>`
           }
         </div>
@@ -783,7 +784,7 @@ function renderResumeHeroHtml(books, ctx) {
           <div class="resume-cover-wrap" style="height:68px;width:68px;">
             ${
               podProg.artwork
-                ? `<img src="${ctx.escapeHtml(podProg.artwork)}" alt="${ctx.escapeHtml(podProg.episodeTitle)}" />`
+                ? `<img src="${ctx.escapeHtml(podProg.artwork)}" alt="${ctx.escapeHtml(podProg.episodeTitle)}" loading="lazy" decoding="async" />`
                 : `<div class="quick-peek-fallback"><i data-lucide="headphones"></i></div>`
             }
           </div>
@@ -863,10 +864,10 @@ function renderAuthorsPulseHtml(ctx) {
       snippets.length > 0
         ? `
       <section>
-        <div class="section-head">
-          <div class="section-title-group">
-            <i data-lucide="quote" class="section-title-icon"></i>
-            <h2 class="section-title">نبض الكتّاب</h2>
+        <div class="section-head sfq-section-head" data-sfq-pilot="section-head-task9">
+          <div class="section-title-group sfq-section-head__group">
+            <i data-lucide="quote" class="section-title-icon sfq-section-head__icon"></i>
+            <h2 class="section-title sfq-section-head__title">نبض الكتّاب</h2>
           </div>
         </div>
         <div class="snippets-rail">
@@ -882,7 +883,7 @@ function renderAuthorsPulseHtml(ctx) {
                 <article class="snippet-card glass-card" data-open-author="${ctx.escapeHtml(targetId)}" style="cursor:pointer;">
                   <div class="snippet-head">
                     <div class="snippet-avatar">
-                      ${av ? `<img src="${ctx.escapeHtml(av)}" alt="" />` : `<span>${ctx.escapeHtml(name.charAt(0))}</span>`}
+                      ${av ? `<img src="${ctx.escapeHtml(av)}" alt="" loading="lazy" decoding="async" />` : `<span>${ctx.escapeHtml(name.charAt(0))}</span>`}
                     </div>
                     <div style="min-width:0;flex:1;">
                       <strong style="font-size:0.88rem;display:inline-flex;align-items:center;gap:4px;">
@@ -940,7 +941,7 @@ export async function renderDiscover(container, ctx, params) {
         <div class="greeting-top">
           <h1 class="greeting-title">${ctx.escapeHtml(ctx.formatGreeting())}</h1>
         <div class="greeting-actions">
-          <button type="button" class="icon-btn" id="btn-smart-picker" aria-label="اختر لي كتاباً" title="اختر لي كتاباً">
+          <button type="button" class="icon-btn sfq-icon-btn" data-sfq-pilot="icon-btn-smart-picker" id="btn-smart-picker" aria-label="اختر لي كتاباً" title="اختر لي كتاباً">
             <i data-lucide="dices"></i>
           </button>
           ${
@@ -1055,10 +1056,10 @@ export async function renderDiscover(container, ctx, params) {
           ${
             filteredBooks.length === 0
               ? `
-            <div class="empty-state-card glass-surface">
-              <div class="empty-state-icon"><i data-lucide="filter-x"></i></div>
-              <h3 class="empty-state-title">لا توجد كتب تطابق هذا الاختيار</h3>
-              <p class="empty-state-desc">جرّب إزالة أحد الفلاتر أو استكشف بقية تصنيفات الدار.</p>
+            <div class="empty-state-card glass-surface sfq-empty-state" data-sfq-pilot="empty-state-task5">
+              <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="filter-x"></i></div>
+              <h3 class="empty-state-title sfq-empty-state__title">لا توجد كتب تطابق هذا الاختيار</h3>
+              <p class="empty-state-desc sfq-empty-state__desc">جرّب إزالة أحد الفلاتر أو استكشف بقية تصنيفات الدار.</p>
               <button type="button" class="btn btn-soft" id="btn-reset-filters">
                 <i data-lucide="rotate-ccw"></i>
                 <span>إعادة ضبط الفلاتر</span>
@@ -1368,7 +1369,8 @@ function formatArabicDate(ms) {
 
 export async function renderBookDetail(container, ctx, bookId) {
   const visibleBooks = getVisibleBooks();
-  const book = Store.books.find((b) => b.id === bookId);
+  const rawBook = Store.books.find((b) => b.id === bookId);
+  const book = rawBook && !isPaperOnlyBook(rawBook) ? rawBook : null;
 
   if (!book) {
     ctx.setContextualDock([
@@ -1420,7 +1422,7 @@ export async function renderBookDetail(container, ctx, bookId) {
     const shareUrl = `${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`;
     const res = await ShareBridge.shareLink({
       title: book.title,
-      text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية ومنصة ص:`,
+      text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:`,
       url: shareUrl
     });
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب للمشاركة.", "success");
@@ -1470,14 +1472,14 @@ export async function renderBookDetail(container, ctx, bookId) {
           <div class="book-3d-face book-3d-front">
             ${
               cover
-                ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" />`
+                ? `<img src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" loading="lazy" decoding="async" />`
                 : `<div class="quick-peek-fallback" style="height:100%;">${ctx.escapeHtml(book.title)}</div>`
             }
           </div>
           <div class="book-3d-face book-3d-back" style="${backCover ? "padding:0;" : ""}">
             ${
               backCover
-                ? `<img src="${ctx.escapeHtml(backCover)}" alt="الغلاف الخلفي" style="width:100%;height:100%;object-fit:cover;" />`
+                ? `<img src="${ctx.escapeHtml(backCover)}" alt="الغلاف الخلفي" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;" />`
                 : `
               <div style="font-weight:800;font-size:0.86rem;">${ctx.escapeHtml(book.title)}</div>
               <p style="overflow:hidden;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;">
@@ -2187,13 +2189,15 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
     { id: "share", icon: "share-2", label: "مشاركة", onClick: shareAuthor }
   ]);
 
-  const socials = Object.entries(author.socialLinks || {}).filter(([, v]) => Boolean(v));
+  const socials = Object.entries(author.socialLinks || {})
+    .map(([net, url]) => [net, safeHttpUrl(url)])
+    .filter(([, safe]) => Boolean(safe));
 
   container.innerHTML = `
     <div class="page-stack">
       <section class="author-hero-card">
         <div class="author-banner">
-          ${banner ? `<img src="${ctx.escapeHtml(banner)}" alt="${ctx.escapeHtml(author.name)}" />` : ""}
+          ${banner ? `<img src="${ctx.escapeHtml(banner)}" alt="${ctx.escapeHtml(author.name)}" decoding="async" />` : ""}
         </div>
 
         <div class="author-hero-body">
@@ -2201,7 +2205,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
             <div class="author-avatar-overlap">
               ${
                 avatar
-                  ? `<img src="${ctx.escapeHtml(avatar)}" alt="${ctx.escapeHtml(author.name)}" />`
+                  ? `<img src="${ctx.escapeHtml(avatar)}" alt="${ctx.escapeHtml(author.name)}" decoding="async" />`
                   : `<span>${ctx.escapeHtml(author.name.charAt(0))}</span>`
               }
             </div>

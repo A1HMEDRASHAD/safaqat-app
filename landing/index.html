@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-sfq-surface="landing" data-sfq-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>تطبيق صاد | دار صفقات كتابية للنشر والتوزيع</title>
-  <meta name="description" content="تطبيق صاد للقراءة الرقمية المحمية والبودكاست والمكتبة السحابية من دار صفقات كتابية للنشر والتوزيع — حمّل APK أو افتح التطبيق الآن وتصفح الإصدارات الحية." />
-  <meta name="theme-color" content="#C62828" />
+  <title>SAAD | دار صفقات كتابية للنشر والتوزيع</title>
+  <meta name="description" content="تطبيق SAAD للقراءة الرقمية المحمية والبودكاست والمكتبة السحابية من دار صفقات كتابية للنشر والتوزيع — حمّل APK أو افتح التطبيق الآن وتصفح الإصدارات الحية." />
+  <meta name="theme-color" content="#140E10" />
+  <script>
+    (function(){try{var t=localStorage.getItem("saad_landing_theme_v1");if(t==="light"||t==="dark"){document.documentElement.dataset.sfqTheme=t;if(t==="light"){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#C4324B");}}}catch(e){}})();
+  </script>
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="msvalidate.01" content="CC73EDFA437E234B5022A4203BAFDF79" />
   <meta name="yandex-verification" content="f58f9b42fcfb821e" />
@@ -13,20 +16,20 @@
 
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="دار صفقات كتابية للنشر والتوزيع" />
-  <meta property="og:title" content="تطبيق صاد — مكتبتك الرقمية المحمية في الفضاء الحر" />
+  <meta property="og:title" content="تطبيق SAAD — مكتبتك الرقمية المحمية في الفضاء الحر" />
   <meta property="og:description" content="اقرأ إصدارات دار صفقات كتابية الرقمية المحمية، واسمع البودكاست، وتابع مكتبتك في مكان واحد." />
   <meta property="og:url" content="https://app.safaqatkitabiya.com/" />
   <meta property="og:image" content="https://api.safaqatkitabiya.com/public/brand/1796801421084_43e699f1_139091.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="512" />
   <meta property="og:image:height" content="512" />
-  <meta property="og:image:alt" content="شعار تطبيق صاد — دار صفقات كتابية للنشر والتوزيع" />
+  <meta property="og:image:alt" content="شعار تطبيق SAAD — دار صفقات كتابية للنشر والتوزيع" />
   <meta property="og:locale" content="ar_AR" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="تطبيق صاد — مكتبتك الرقمية المحمية في الفضاء الحر" />
+  <meta name="twitter:title" content="تطبيق SAAD — مكتبتك الرقمية المحمية في الفضاء الحر" />
   <meta name="twitter:description" content="اقرأ إصدارات دار صفقات كتابية الرقمية المحمية، واسمع البودكاست، وتابع مكتبتك في مكان واحد." />
   <meta name="twitter:image" content="https://api.safaqatkitabiya.com/public/brand/1796801421084_43e699f1_139091.png" />
-  <meta name="twitter:image:alt" content="شعار تطبيق صاد — دار صفقات كتابية للنشر والتوزيع" />
+  <meta name="twitter:image:alt" content="شعار تطبيق SAAD — دار صفقات كتابية للنشر والتوزيع" />
 
   <link rel="manifest" href="./manifest.json" />
   <link id="landing-favicon" rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
@@ -38,11 +41,13 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@500;700;800;900&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=20261217ytsearch" />
-  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="./dimensions.css?v=1" />
+  <link rel="stylesheet" href="./styles.css?v=20261220p8" />
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <link rel="stylesheet" href="./dimensions.css?v=20261220p8" />
+  <link rel="stylesheet" href="./sfq-tokens.css?v=20261220p8" />
+  <link rel="stylesheet" href="./landing-redesign.css?v=20261220p8" />
 </head>
 <body>
   <a class="skip-link" href="#main-content">تجاوز إلى المحتوى الرئيسي</a>
@@ -65,13 +70,13 @@
        ====================================================================== -->
   <header class="site-header" id="site-header">
     <div class="header-island glass-curved">
-      <a href="#top" class="brand-cluster" aria-label="دار صفقات كتابية — تطبيق صاد">
+      <a href="#top" class="brand-cluster" aria-label="دار صفقات كتابية — تطبيق SAAD">
         <span class="brand-mark-wrap">
           <img id="brand-logo-img" src="./assets/icon.svg" class="brand-logo-img" alt="دار صفقات كتابية" />
           <span id="brand-logo-badge" class="brand-logo-badge hidden">ص</span>
         </span>
         <span class="brand-text-stack">
-          <strong id="brand-app-title">تطبيق صاد</strong>
+          <strong id="brand-app-title">تطبيق SAAD</strong>
           <small id="brand-site-subtitle">دار صفقات كتابية للنشر والتوزيع</small>
         </span>
       </a>
@@ -98,6 +103,10 @@
 
       <!-- أزرار الترويسة (تتبدل بنيتها بين سطح المكتب والجوال) -->
       <div class="header-actions">
+        <button type="button" id="btn-landing-theme" class="glass-icon-btn" aria-label="تبديل المظهر الفاتح والداكن" title="تبديل المظهر">
+          <i data-lucide="sun"></i>
+        </button>
+
         <button type="button" id="btn-tilt-toggle" class="glass-icon-btn hidden" aria-label="تفعيل استجابة إمالة الجهاز" title="استجابة إمالة الجهاز">
           <i data-lucide="compass"></i>
         </button>
@@ -109,7 +118,7 @@
 
         <button type="button" class="btn btn-glass btn-sm desktop-only-cta" data-action="open-app">
           <i data-lucide="smartphone"></i>
-          <span>فتح تطبيق صاد</span>
+          <span>فتح تطبيق SAAD</span>
         </button>
 
         <button type="button" class="btn btn-crimson btn-sm desktop-only-cta" data-action="download-apk">
@@ -138,7 +147,7 @@
 
           <h1 id="hero-heading" class="hero-title">
             مكتبتك المحمية تطفو بين يديك
-            <span class="title-accent">في تطبيق صاد</span>
+            <span class="title-accent">في تطبيق SAAD</span>
           </h1>
 
           <p id="hero-subtitle" class="hero-subtitle">
@@ -151,10 +160,10 @@
             <div id="mobile-book-fan" class="mobile-book-fan" aria-label="أغلفة من إصدارات الدار"></div>
             <div class="mobile-app-emblem glass-curved" data-zg-body data-zg-depth="12" data-zg-drift="7">
               <div class="emblem-core" id="mobile-app-emblem-core">
-                <img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" />
+                <img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" />
               </div>
               <div class="emblem-caption">
-                <strong id="mobile-emblem-name">تطبيق صاد</strong>
+                <strong id="mobile-emblem-name">تطبيق SAAD</strong>
                 <small>Android • APK رسمي</small>
               </div>
             </div>
@@ -178,7 +187,7 @@
                 <i data-lucide="smartphone"></i>
               </span>
               <span class="btn-label-stack">
-                <strong>فتح تطبيق صاد</strong>
+                <strong>فتح تطبيق SAAD</strong>
                 <small>الدخول السريع للمكتبة المثبّتة</small>
               </span>
               <i data-lucide="external-link" class="btn-trail-icon"></i>
@@ -212,7 +221,7 @@
         </div>
 
         <!-- مسرح المدار ثلاثي الأبعاد الواسع (خاص بسطح المكتب والأجهزة اللوحية العريضة) -->
-        <div class="desktop-orbital-stage" aria-label="عرض ثلاثي الأبعاد لتطبيق صاد وإصدارات الدار">
+        <div class="desktop-orbital-stage" aria-label="عرض ثلاثي الأبعاد لتطبيق SAAD وإصدارات الدار">
           <div class="orbital-ring ring-outer" aria-hidden="true"></div>
           <div class="orbital-ring ring-inner" aria-hidden="true"></div>
           <div class="orbital-core-glow" aria-hidden="true"></div>
@@ -220,13 +229,13 @@
           <!-- المكعب ثلاثي الأبعاد القابل للسحب والدوران بالقصور الذاتي -->
           <div class="cube-anchor" data-zg-body data-zg-depth="16" data-zg-drift="10">
             <div class="app-cube-stage">
-              <div class="app-cube" id="hero-app-cube" data-app-cube tabindex="0" role="img" aria-label="مجسم أيقونة تطبيق صاد ثلاثي الأبعاد — اسحب للتدوير">
-                <div class="cube-face face-front"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
-                <div class="cube-face face-back"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
-                <div class="cube-face face-right"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
-                <div class="cube-face face-left"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
-                <div class="cube-face face-top"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
-                <div class="cube-face face-bottom"><img src="./assets/icon.svg" alt="أيقونة تطبيق صاد" /></div>
+              <div class="app-cube" id="hero-app-cube" data-app-cube tabindex="0" role="img" aria-label="مجسم أيقونة تطبيق SAAD ثلاثي الأبعاد — اسحب للتدوير">
+                <div class="cube-face face-front"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
+                <div class="cube-face face-back"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
+                <div class="cube-face face-right"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
+                <div class="cube-face face-left"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
+                <div class="cube-face face-top"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
+                <div class="cube-face face-bottom"><img src="./assets/icon.svg" alt="أيقونة تطبيق SAAD" /></div>
               </div>
             </div>
             <div class="cube-hint glass-curved">
@@ -275,14 +284,14 @@
               <i data-lucide="sparkles"></i>
               <span>هندسة قراءة عربية متكاملة</span>
             </span>
-            <h2 id="features-heading" class="section-title-lg">لماذا صُمّم تطبيق صاد من الجذور؟</h2>
+            <h2 id="features-heading" class="section-title-lg">لماذا صُمّم تطبيق SAAD من الجذور؟</h2>
           </div>
           <p id="promo-subtitle-copy" class="section-lead">
             نظام واحد يجمع متجرك الورقي ومكتبتك الرقمية المحمية، بدون تشتيت وبأداء خفيف على جهازك.
           </p>
         </div>
 
-        <div class="features-matrix" id="features-carousel" role="region" aria-label="مزايا تطبيق صاد">
+        <div class="features-matrix" id="features-carousel" role="region" aria-label="مزايا تطبيق SAAD">
           <article class="feature-card feature-hero-card glass-curved" data-zg-body data-zg-depth="10" data-zg-drift="6" data-zg-tilt="5">
             <div class="card-spotlight" aria-hidden="true"></div>
             <div class="feature-icon-orb crimson">
@@ -331,7 +340,7 @@
             <span class="feature-tag">انسيابية وخفة</span>
             <h3>تخزين ذكي وفتح سريع عبر الروابط العميقة</h3>
             <p>
-              انتقل مباشرة من أي كتاب في متجر صفقات كتابية إلى صفحته داخل تطبيق صاد بضغطة واحدة عبر الربط العميق الموثّق.
+              انتقل مباشرة من أي كتاب في متجر صفقات كتابية إلى صفحته داخل تطبيق SAAD بضغطة واحدة عبر الربط العميق الموثّق.
             </p>
           </article>
 
@@ -399,12 +408,12 @@
 
           <div class="catalog-filters" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;">
             <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><i data-lucide="filter"></i>
-              <select id="catalog-availability" aria-label="نوع النسخة" style="border-radius:999px;padding:8px 12px;">
-                <option value="all">كل النسخ</option><option value="digital">إلكتروني في صاد</option>
+              <select id="catalog-availability" aria-label="نوع النسخة" style="padding:8px 14px;">
+                <option value="all">كل النسخ</option><option value="digital">إلكتروني في SAAD</option>
                 <option value="paper">ورقي للشراء</option><option value="free">مجاني</option>
               </select></label>
             <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><i data-lucide="arrow-up-down"></i>
-              <select id="catalog-sort" aria-label="ترتيب الكتب" style="border-radius:999px;padding:8px 12px;">
+              <select id="catalog-sort" aria-label="ترتيب الكتب" style="padding:8px 14px;">
                 <option value="featured">المختارة أولاً</option><option value="newest">الأحدث</option>
                 <option value="title">العنوان أ-ي</option><option value="price-asc">السعر: الأقل</option><option value="price-desc">السعر: الأعلى</option>
               </select></label>
@@ -457,7 +466,7 @@
                 <i data-lucide="crown"></i>
                 <span>عضوية القراءة الرقمية</span>
               </span>
-              <h2 id="packages-heading" class="section-title-lg light">باقات اشتراك تطبيق صاد</h2>
+              <h2 id="packages-heading" class="section-title-lg light">باقات اشتراك تطبيق SAAD</h2>
               <p class="packages-lead">
                 اشتراك واحد من متجر دار صفقات كتابية يفتح لك الكتب الرقمية المحمية داخل التطبيق مباشرة على أجهزتك.
               </p>
@@ -492,7 +501,7 @@
           <div class="step-pod glass-curved" data-zg-body data-zg-depth="8" data-zg-drift="5">
             <span class="step-num tabular-nums">01</span>
             <div class="step-icon"><i data-lucide="download"></i></div>
-            <h3>ثبّت تطبيق صاد</h3>
+            <h3>ثبّت تطبيق SAAD</h3>
             <p>حمّل النسخة الرسمية بصيغة APK أو عبر المتاجر المعتمدة فور توفرها وافتح التطبيق على جهازك.</p>
           </div>
 
@@ -514,7 +523,7 @@
         <!-- دعوة ختامية بارزة -->
         <div class="final-cta-card glass-curved">
           <div class="final-cta-copy">
-            <h2>جاهز للانتقال إلى تطبيق صاد؟</h2>
+            <h2>جاهز للانتقال إلى تطبيق SAAD؟</h2>
             <p>حمّل النسخة الأحدث مباشرة أو افتح التطبيق المثبّت على جهازك الآن.</p>
           </div>
           <div class="final-cta-buttons">
@@ -524,7 +533,7 @@
             </button>
             <button type="button" class="btn btn-glass-strong btn-lg" data-action="open-app">
               <i data-lucide="smartphone"></i>
-              <span>فتح تطبيق صاد</span>
+              <span>فتح تطبيق SAAD</span>
             </button>
           </div>
         </div>
@@ -568,7 +577,7 @@
     </button>
     <button type="button" class="btn btn-dark-glass dock-cta-btn" data-action="open-app">
       <i data-lucide="smartphone"></i>
-      <span>فتح تطبيق صاد</span>
+      <span>فتح تطبيق SAAD</span>
     </button>
   </nav>
 

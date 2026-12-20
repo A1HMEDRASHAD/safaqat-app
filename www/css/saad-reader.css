@@ -11,8 +11,8 @@
   --reader-panel: rgba(255, 253, 249, 0.96);
   --reader-border: rgba(38, 30, 25, 0.09);
   --reader-surface: rgba(38, 30, 25, 0.05);
-  --reader-accent: #C62828;
-  --reader-accent-soft: rgba(198, 40, 40, 0.12);
+  --reader-accent: #C4324B;
+  --reader-accent-soft: rgba(196, 50, 75, 0.12);
 
   --reader-font: "IBM Plex Sans Arabic", "Tajawal", sans-serif;
   --reader-font-size: 19px;
@@ -607,7 +607,7 @@
 }
 
 .reader-pdf-text-layer ::selection {
-  background: rgba(198, 40, 40, 0.34);
+  background: rgba(196, 50, 75, 0.34);
 }
 
 .reader-page-placeholder {

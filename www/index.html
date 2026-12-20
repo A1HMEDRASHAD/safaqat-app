@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-sfq-surface="saad" data-sfq-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#9B1C1C" />
+  <meta name="theme-color" content="#140E10" />
+  <script>
+    (function(){try{var t=localStorage.getItem("saad_theme_v1");if(t==="light"||t==="dark"){document.documentElement.dataset.sfqTheme=t;if(t==="light"){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#C4324B");}}}catch(e){}})();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>SAAD</title>
@@ -16,10 +19,21 @@
   <link rel="stylesheet" href="./css/saad-app.css" />
   <link rel="stylesheet" href="./css/saad-discovery.css" />
   <link rel="stylesheet" href="./css/saad-reader.css" />
-  <link rel="stylesheet" href="./css/saad-podcast.css" />
+  <link rel="stylesheet" href="./css/saad-podcast.css?v=20261220p8" />
   <link rel="stylesheet" href="./css/saad-workspace.css" />
   <link rel="stylesheet" href="./css/saad-glass-v2.css" />
   <link rel="stylesheet" href="./css/editorial-sanctuary.css?v=3" />
+  <link rel="stylesheet" href="./css/sfq-divider.css?v=2" />
+  <link rel="stylesheet" href="./css/sfq-empty-state.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-section-head.css?v=2" />
+  <link rel="stylesheet" href="./css/sfq-skeleton.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-chip.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-btn.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-icon-btn.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-field.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-card.css?v=1" />
+  <link rel="stylesheet" href="./css/sfq-tokens.css?v=1" />
+  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261220p8" />
 </head>
 <body class="saad-body">
 
@@ -44,7 +58,7 @@
       <div class="gate-icon-wrap lock-pulse">
         <i data-lucide="fingerprint"></i>
       </div>
-      <h1 class="gate-title">منصة ص محمية</h1>
+      <h1 class="gate-title">تطبيق SAAD محمي</h1>
       <p id="biometric-lock-msg" class="gate-desc">تحقق ببصمة جهازك لفتح مكتبتك بخصوصية تامة.</p>
       <button type="button" id="btn-biometric-unlock" class="btn btn-primary btn-lg">
         <i data-lucide="scan-face"></i>
@@ -79,6 +93,10 @@
         </a>
 
         <div class="header-actions">
+          <button type="button" id="btn-saad-theme" class="header-circle-btn" aria-label="التبديل إلى الوضع الفاتح الورقي" aria-pressed="true" title="تبديل المظهر">
+            <i data-lucide="sun"></i>
+          </button>
+
           <button type="button" id="btn-open-smart-search" class="header-circle-btn" aria-label="بحث ذكي">
             <i data-lucide="search"></i>
           </button>
@@ -113,7 +131,7 @@
       <div class="footer-card glass-surface">
         <div class="footer-links">
           <button type="button" class="footer-link-btn" data-open-page="about">عن الدار</button>
-          <span class="footer-dot" aria-hidden="true"></span>
+          <span class="footer-dot sfq-divider sfq-divider--pilot-slot" data-sfq-pilot="divider-task2" aria-hidden="true"></span>
           <button type="button" class="footer-link-btn" data-open-page="privacy">الخصوصية</button>
           <span class="footer-dot" aria-hidden="true"></span>
           <button type="button" class="footer-link-btn" data-open-page="terms">شروط الاستخدام</button>
@@ -133,9 +151,11 @@
   <!-- الفقاعة الدائرية المغناطيسية العائمة للبودكاست -->
   <div id="podcast-bubble-root" class="podcast-bubble-root hidden" aria-label="مشغل البودكاست المصغر"></div>
 
-  <!-- نافذة البحث الذكي الشامل -->
-  <div id="search-overlay" class="search-overlay hidden" role="dialog" aria-modal="true" aria-label="البحث الذكي">
-    <div class="search-panel glass-surface">
+  <!-- صفحة البحث الكاملة المستقلة (تُركَّب داخل منطقة العرض عند مسار search) -->
+  <section id="search-page" class="search-page hidden" aria-label="صفحة البحث">
+    <div class="search-page-head"><div><h1>البحث</h1><p>ابحث في الكتب والمؤلفين والبودكاست ومكتبتك المحلية والمحفوظة من مكان واحد.</p></div>
+    <button id="btn-search-share" class="filter-chip" type="button"><i data-lucide="link-2"></i><span>نسخ رابط البحث</span></button></div>
+    <div class="search-panel glass-surface search-page-card">
       <div class="search-bar-row">
         <i data-lucide="search" class="search-leading-icon"></i>
         <input
@@ -149,13 +169,24 @@
         <button type="button" id="btn-clear-search" class="search-icon-btn hidden" aria-label="مسح النص">
           <i data-lucide="eraser"></i>
         </button>
-        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="إغلاق البحث">
-          <i data-lucide="x"></i>
+        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="رجوع">
+          <i data-lucide="arrow-right"></i>
         </button>
+      </div>
+      <div class="search-tools" aria-label="أدوات البحث">
+        <div class="search-filter-row" role="group" aria-label="تصفية النتائج">
+          <button type="button" class="filter-chip search-filter-chip is-active" data-search-filter="all">الكل</button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="book">الكتب</button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="author">المؤلفون</button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="podcast">البودكاست</button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="local">مكتبتي</button>
+        </div>
+        <label class="search-sort">الترتيب <select id="search-sort" aria-label="ترتيب النتائج"><option value="relevance">الأكثر صلة</option><option value="title">أبجدياً</option></select></label>
+        <span id="search-result-count" class="search-result-count" role="status" aria-live="polite"></span>
       </div>
       <div id="smart-global-results" class="search-results"></div>
     </div>
-  </div>
+  </section>
 
   <!-- حاوية الشرائح الزجاجية والصفحات المنبثقة النظيفة -->
   <div id="sheet-root" class="sheet-root hidden" role="dialog" aria-modal="true"></div>

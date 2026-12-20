@@ -1,0 +1,181 @@
+/* ============================================================================
+ * Safaqat Kitabiya — Phase 7 Design Tokens Foundation (v1.2.0)
+ * Single Source of Truth: safaqat-app/design/tokens.json
+ * Mirrored independently per surface (no new build tools required).
+ * Explicit @layer order prevents :where() specificity loss against legacy CSS.
+ * Additive only in Phase 1 — activated screen-by-screen in Phases 2C/3C/4C.
+ * ========================================================================== */
+
+@layer sfq.reset, sfq.tokens, sfq.base, sfq.components, sfq.surfaces, sfq.utilities;
+
+@layer sfq.tokens {
+  :root {
+    /* Brand: Lighter Garnet (Warm Editorial Paper Library — WCAG AA >= 5.0:1) */
+    --sfq-garnet-400: #D94F67;
+    --sfq-garnet-500: #C4324B;
+    --sfq-garnet-600: #A3243A;
+    --sfq-brand: var(--sfq-garnet-500);
+    --sfq-brand-strong: var(--sfq-garnet-600);
+    --sfq-brand-soft: var(--sfq-garnet-400);
+    --sfq-brand-ink: #FFF8F4;
+
+    /* Status & Accents */
+    --sfq-gold: #B45309;
+    --sfq-success: #15803D;
+    --sfq-warning: #B45309;
+    --sfq-danger: #B3261E;
+    --sfq-info: #1D4ED8;
+
+    /* Light Paper Surfaces (Default for Store & Kontrol; optional in SAAD) */
+    --sfq-bg: #FBF7F2;
+    --sfq-bg-alt: #F4ECE4;
+    --sfq-surface: #FFFFFF;
+    --sfq-surface-raised: #FFFDFB;
+    --sfq-ink: #211417;
+    --sfq-text-secondary: #5E4A4F;
+    --sfq-text-muted: #7A6268;
+    --sfq-border: rgba(33, 20, 23, 0.12);
+    --sfq-divider-color: rgba(33, 20, 23, 0.14);
+    --sfq-focus-ring: 0 0 0 3px rgba(196, 50, 75, 0.28);
+
+    /* Floating Glass Only (NEVER apply blur to scrolling card lists) */
+    --sfq-glass-floating-bg: rgba(251, 247, 242, 0.82);
+    --sfq-glass-floating-border: rgba(33, 20, 23, 0.10);
+    --sfq-glass-floating-blur: 16px;
+
+    /* Typography */
+    --sfq-font-ui: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    --sfq-font-heading: "Tajawal", "IBM Plex Sans Arabic", sans-serif;
+    --sfq-font-literary: "Amiri", Georgia, serif;
+    --sfq-text-xs: 0.75rem;
+    --sfq-text-sm: 0.82rem;
+    --sfq-text-base: 0.9rem;
+    --sfq-text-md: 1rem;
+    --sfq-text-lg: 1.125rem;
+    --sfq-text-xl: 1.25rem;
+    --sfq-text-2xl: 1.5rem;
+    --sfq-text-3xl: 1.9rem;
+
+    /* Spacing Scale (px) */
+    --sfq-space-1: 4px;
+    --sfq-space-2: 8px;
+    --sfq-space-3: 12px;
+    --sfq-space-4: 16px;
+    --sfq-space-5: 20px;
+    --sfq-space-6: 24px;
+    --sfq-space-8: 32px;
+    --sfq-space-10: 40px;
+    --sfq-space-14: 56px;
+
+    /* Pronounced Rounded Corner Radii (Phase 7) */
+    --sfq-radius-media: 12px;
+    --sfq-radius-control: 16px;
+    --sfq-radius-card: 22px;
+    --sfq-radius-sheet: 28px;
+    --sfq-radius-floating: 26px;
+    --sfq-radius-pill: 9999px;
+
+    /* Legacy Stage 2/3 Radius Aliases (kept for backwards compatibility) */
+    --sfq-radius-legacy-control: 10px;
+    --sfq-radius-legacy-card: 14px;
+    --sfq-radius-legacy-group: 20px;
+    --sfq-radius-legacy-floating: 24px;
+
+    /* Interaction & Accessibility */
+    --sfq-touch-min: 44px;
+    --sfq-icon-sm: 16px;
+    --sfq-icon-md: 20px;
+    --sfq-icon-lg: 24px;
+    --sfq-icon-stroke: 1.8;
+
+    /* Motion (transform / opacity only) */
+    --sfq-motion-touch: 120ms;
+    --sfq-motion-element: 200ms;
+    --sfq-motion-page: 300ms;
+    --sfq-motion-slow: 450ms;
+    --sfq-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Reader Sanctuary Constants */
+    --sfq-reader-max-width: 38rem;
+    --sfq-reader-font-min: 16px;
+    --sfq-reader-font-max: 24px;
+    --sfq-reader-line-height: 1.9;
+    --sfq-sepia-bg: #F3E9D2;
+    --sfq-sepia-text: #3A2A1A;
+  }
+
+  /* Warm Dark Theme — Default for SAAD (and Landing) with explicit light option */
+  :root[data-sfq-theme="dark"],
+  :root[data-sfq-surface="saad"]:not([data-sfq-theme="light"]),
+  :root[data-sfq-surface="landing"]:not([data-sfq-theme="light"]) {
+    color-scheme: dark;
+    --sfq-bg: #140E10;
+    --sfq-bg-alt: #1A1215;
+    --sfq-surface: #1F1619;
+    --sfq-surface-raised: #2B1E24;
+    --sfq-ink: #F5ECE6;
+    --sfq-text-secondary: #C9B3B8;
+    --sfq-text-muted: #9C848A;
+    --sfq-border: rgba(245, 236, 230, 0.12);
+    --sfq-divider-color: rgba(245, 236, 230, 0.14);
+    --sfq-brand: #EC6B7E;
+    --sfq-brand-strong: #C8374F;
+    --sfq-brand-soft: #F599A7;
+    --sfq-brand-ink: #FFF8F4;
+    --sfq-gold: #E8A33D;
+    --sfq-focus-ring: 0 0 0 3px rgba(236, 107, 126, 0.36);
+    --sfq-glass-floating-bg: rgba(31, 22, 25, 0.84);
+    --sfq-glass-floating-border: rgba(245, 236, 230, 0.12);
+  }
+
+  :root[data-sfq-theme="light"] {
+    color-scheme: light;
+  }
+
+  /* Reader Surface Themes (isolated from glass, cards, or decorative motion) */
+  [data-sfq-reader-theme="paper"] {
+    --sfq-reader-bg: #FBF7F2;
+    --sfq-reader-ink: #211417;
+  }
+  [data-sfq-reader-theme="white"] {
+    --sfq-reader-bg: #FFFFFF;
+    --sfq-reader-ink: #1C1917;
+  }
+  [data-sfq-reader-theme="dark"] {
+    --sfq-reader-bg: #140E10;
+    --sfq-reader-ink: #F5ECE6;
+  }
+  [data-sfq-reader-theme="sepia"] {
+    --sfq-reader-bg: #F3E9D2;
+    --sfq-reader-ink: #3A2A1A;
+  }
+}
+
+@layer sfq.utilities {
+  /* Tabular isolated Latin numerals inside RTL interfaces */
+  .sfq-num {
+    font-variant-numeric: tabular-nums;
+    unicode-bidi: isolate;
+    direction: ltr;
+    display: inline-block;
+  }
+
+  .sfq-touch-target {
+    min-inline-size: var(--sfq-touch-min);
+    min-block-size: var(--sfq-touch-min);
+  }
+
+  .sfq-focus-ring:focus-visible {
+    outline: none;
+    box-shadow: var(--sfq-focus-ring);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --sfq-motion-touch: 1ms;
+      --sfq-motion-element: 1ms;
+      --sfq-motion-page: 1ms;
+      --sfq-motion-slow: 1ms;
+    }
+  }
+}

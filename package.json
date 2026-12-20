@@ -2,7 +2,7 @@
   "name": "saad-safaqat-app",
   "version": "1.0.0",
   "private": true,
-  "description": "صاد | صفقات كتابية — تطبيق القراءة والبودكاست الرسمي لدار صفقات كتابية",
+  "description": "SAAD | صفقات كتابية — تطبيق القراءة والبودكاست الرسمي لدار صفقات كتابية",
   "scripts": {
     "build:native-web": "node scripts/build-native-bundle.mjs",
     "android:configure": "node scripts/configure-android.mjs",

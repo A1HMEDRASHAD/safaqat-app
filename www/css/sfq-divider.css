@@ -1,0 +1,74 @@
+/* SAAD Stage 3 Task 1 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0 */
+:root {
+  --sfq-color-garnet-500: #C4324B;
+  --sfq-color-ink: #211417;
+  /* safe fallback for WebViews without color-mix (rgba equivalents of tokens) */
+  --sfq-divider-color: rgba(33, 20, 23, .14);
+  --sfq-divider-strong-color: rgba(33, 20, 23, .28);
+  --sfq-divider-accent-color: rgba(196, 50, 75, .45);
+  --sfq-divider-label-color: #7A6268;
+  --sfq-space-2: 8px; --sfq-space-3: 12px; --sfq-space-4: 16px; --sfq-space-6: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sfq-color-ink: #F3E9E4;
+    --sfq-color-garnet-dark: #EC6B7E;
+    --sfq-divider-color: rgba(243, 233, 228, .16);
+    --sfq-divider-strong-color: rgba(243, 233, 228, .32);
+    --sfq-divider-accent-color: rgba(236, 107, 126, .55);
+    --sfq-divider-label-color: #C4AEB4;
+  }
+}
+.sfq-divider {
+  border: 0; block-size: 1px; inline-size: 100%;
+  background: var(--sfq-divider-color);
+  margin-block: var(--sfq-space-4); margin-inline: 0;
+  flex: none;
+}
+.sfq-divider--muted { opacity: .55; }
+.sfq-divider--strong { block-size: 2px; background: var(--sfq-divider-strong-color); }
+.sfq-divider--accent { background: var(--sfq-divider-accent-color); }
+.sfq-divider--spacing-sm { margin-block: var(--sfq-space-2); }
+.sfq-divider--spacing-lg { margin-block: var(--sfq-space-6); }
+.sfq-divider--vertical {
+  inline-size: 1px; block-size: auto; align-self: stretch;
+  margin-block: 0; margin-inline: var(--sfq-space-3);
+}
+.sfq-divider--labeled {
+  display: flex; align-items: center; gap: var(--sfq-space-3);
+  block-size: auto; background: none;
+  color: var(--sfq-divider-label-color);
+  font: 500 .82rem/1.6 "IBM Plex Sans Arabic", sans-serif;
+}
+.sfq-divider--labeled::before,
+.sfq-divider--labeled::after {
+  content: ""; flex: 1 1 auto; block-size: 1px;
+  background: var(--sfq-divider-color);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-divider { transition: none; animation: none; }
+}
+
+/* color-mix enhancement only where supported; fallback above stays otherwise */
+@supports (color: color-mix(in srgb, red 50%, transparent)) {
+  :root {
+    --sfq-divider-color: color-mix(in srgb, var(--sfq-color-ink) 14%, transparent);
+    --sfq-divider-strong-color: color-mix(in srgb, var(--sfq-color-ink) 28%, transparent);
+    --sfq-divider-accent-color: color-mix(in srgb, var(--sfq-color-garnet-500) 45%, transparent);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --sfq-divider-color: color-mix(in srgb, var(--sfq-color-ink) 16%, transparent);
+      --sfq-divider-strong-color: color-mix(in srgb, var(--sfq-color-ink) 32%, transparent);
+      --sfq-divider-accent-color: color-mix(in srgb, var(--sfq-color-garnet-dark) 55%, transparent);
+    }
+  }
+}
+/* Stage3 Task2 pilot slot: exactly one controlled slot (footer separator dot).
+   Scoped override preserves the legacy slot's exact geometry/color/hooks. */
+.sfq-divider--pilot-slot {
+  inline-size: 4px; block-size: 4px;
+  margin-block: 0; margin-inline: 0;
+  border-radius: 50%;
+  background: var(--border-strong, var(--sfq-divider-strong-color));
+}

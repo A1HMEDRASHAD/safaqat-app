@@ -1,0 +1,50 @@
+/* SAAD Stage 3 pilot — sfq-icon-btn, controlled slot: #btn-smart-picker only.
+   Visible glass circle stays 42x42 (legacy .icon-btn geometry); the button
+   itself is a 44x44 touch target (tokens touchMinPx). Legacy classes, icon,
+   aria-label/title and click hook preserved exactly. */
+.sfq-icon-btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  transition: transform 0.24s var(--ease-spring), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.sfq-icon-btn::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+  pointer-events: none;
+}
+.sfq-icon-btn:active {
+  transform: scale(0.91);
+}
+.sfq-icon-btn:focus-visible {
+  outline: 2px solid var(--crimson-primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-icon-btn {
+    transition: none;
+  }
+  .sfq-icon-btn:active {
+    transform: none;
+  }
+}

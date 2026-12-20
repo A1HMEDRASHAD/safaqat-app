@@ -1,13 +1,13 @@
 {
-  "name": "SAAD — تطبيق صاد",
+  "name": "SAAD — صفقات كتابية",
   "short_name": "SAAD",
-  "description": "تطبيق صاد لقراءة كتب دار صفقات كتابية",
+  "description": "تطبيق SAAD لقراءة كتب دار صفقات كتابية",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#FAF7F5",
-  "theme_color": "#C62828",
+  "background_color": "#140E10",
+  "theme_color": "#C4324B",
   "dir": "rtl",
   "lang": "ar",
   "icons": [

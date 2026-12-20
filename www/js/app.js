@@ -19,6 +19,9 @@ import {
   isKidsModeActive,
   canReadBookFull,
   isPaperOnlyBook,
+  safeHttpUrl,
+  getActiveProfile,
+  saveFamilyProfile,
   getBookCoverUrl,
   getAuthorAvatarUrl,
   getBrandLogoUrl,
@@ -37,7 +40,8 @@ import {
   BackButton,
   ScreenControl,
   NotificationsBridge,
-  DeepLinksBridge
+  DeepLinksBridge,
+  getNativeBridge
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js";
 import { ReaderEngine } from "./reader-engine.js";
@@ -66,6 +70,7 @@ const els = {
   bannerLogoLink: document.getElementById("banner-logo-link"),
   bannerLogoImg: document.getElementById("banner-logo-img"),
   bannerLogoFallback: document.getElementById("banner-logo-fallback"),
+  btnTheme: document.getElementById("btn-saad-theme"),
   btnOpenSearch: document.getElementById("btn-open-smart-search"),
   btnAccountHub: document.getElementById("btn-account-hub"),
   headerAvatar: document.getElementById("header-user-avatar"),
@@ -79,7 +84,7 @@ const els = {
   dock: document.getElementById("morphing-dock"),
   readerRoot: document.getElementById("reader-root"),
   podcastBubbleRoot: document.getElementById("podcast-bubble-root"),
-  searchOverlay: document.getElementById("search-overlay"),
+  searchPage: document.getElementById("search-page"),
   searchInput: document.getElementById("smart-global-search"),
   btnClearSearch: document.getElementById("btn-clear-search"),
   btnCloseSearch: document.getElementById("btn-close-smart-search"),
@@ -300,9 +305,9 @@ export function formatGreeting() {
   const name = getUserDisplayName();
 
   if (!isSignedIn) {
-    if (hour >= 5 && hour < 12) return "صباح الخير وحيّاك الله في منصة ص";
-    if (hour >= 18 || hour < 5) return "مساء الخير وحيّاك الله في منصة ص";
-    return "حيّاك الله في منصة ص";
+    if (hour >= 5 && hour < 12) return "صباح الخير وحيّاك الله في SAAD";
+    if (hour >= 18 || hour < 5) return "مساء الخير وحيّاك الله في SAAD";
+    return "حيّاك الله في SAAD";
   }
 
   const firstName = name.split(/\s+/)[0] || name;
@@ -443,6 +448,8 @@ export function renderMorphingDock(items = [], { activeId = "", hidden = false }
       });
     }
   });
+  // إعادة ربط زر المساعد في نفس الإطار لمنع قفزة عرض الشريط السفلي بعد كل رسم
+  if (typeof window.__saSyncDockNow === "function") window.__saSyncDockNow();
 }
 
 export function restoreMainDock(activeTab = currentRouteKey) {
@@ -503,7 +510,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
         <span style="flex:1;height:1px;background:var(--border-hairline);"></span>
       </div>
 
-      <div class="chips-scroll" style="justify-content:center;padding:0;">
+      <div class="chips-scroll is-centered-safe" style="padding:0;">
         <button type="button" class="filter-chip active" data-auth-mode="login">تسجيل الدخول</button>
         <button type="button" class="filter-chip" data-auth-mode="register">حساب جديد</button>
       </div>
@@ -575,7 +582,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
     try {
       if (mode === "register") {
         await registerWithEmail(name, email, pass);
-        showToast("تم إنشاء حسابك بنجاح، أهلاً بك في منصة ص.", "success");
+        showToast("تم إنشاء حسابك بنجاح، أهلاً بك في SAAD.", "success");
       } else {
         await loginWithEmail(email, pass);
         showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
@@ -614,7 +621,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
 
 export async function openOfficialPage(pageId) {
   const fallbackTitles = {
-    about: "عن دار صفقات كتابية ومنصة ص",
+    about: "عن دار صفقات كتابية وتطبيق SAAD",
     privacy: "سياسة الخصوصية",
     terms: "شروط الاستخدام وحقوق الملكية",
     shipping: "سياسة التوزيع والخدمات"
@@ -624,10 +631,10 @@ export async function openOfficialPage(pageId) {
     title: fallbackTitles[pageId] || "صفحة رسمية",
     icon: "file-text",
     bodyHtml: `
-      <div class="skeleton" style="height:18px;width:70%;"></div>
-      <div class="skeleton" style="height:14px;width:100%;"></div>
-      <div class="skeleton" style="height:14px;width:92%;"></div>
-      <div class="skeleton" style="height:14px;width:85%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:18px;width:70%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:100%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:92%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:85%;"></div>
     `
   });
 
@@ -664,6 +671,57 @@ function isLocalReaderRequest(opts) {
   return id.startsWith("local_");
 }
 
+function getCurrentThemeColor() {
+  return document.documentElement.dataset.sfqTheme === "light" ? "#C4324B" : "#140E10";
+}
+
+function syncSaadThemeButton(theme) {
+  const btn = els.btnTheme || document.getElementById("btn-saad-theme");
+  if (!btn) return;
+  const isDark = theme !== "light";
+  btn.setAttribute("aria-pressed", String(isDark));
+  btn.setAttribute("aria-label", isDark ? "التبديل إلى الوضع الفاتح الورقي" : "التبديل إلى الوضع الداكن الدافئ");
+  btn.title = isDark ? "الوضع الفاتح الورقي" : "الوضع الداكن الدافئ";
+  btn.innerHTML = `<i data-lucide="${isDark ? "sun" : "moon"}"></i>`;
+  refreshIcons(btn);
+}
+
+function toggleSaadTheme() {
+  const cur = document.documentElement.dataset.sfqTheme === "light" ? "light" : "dark";
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.sfqSurface = "saad";
+  document.documentElement.dataset.sfqTheme = next;
+  try { localStorage.setItem("saad_theme_v1", next); } catch (_) {}
+  const color = next === "dark" ? "#140E10" : "#C4324B";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
+  syncSaadThemeButton(next);
+  document.querySelectorAll("[data-app-theme]").forEach((el) => {
+    const active = el.getAttribute("data-app-theme") === next;
+    el.classList.toggle("active", active);
+    el.setAttribute("aria-checked", String(active));
+  });
+  updatePreferences({ appTheme: next }).catch(() => {});
+  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next } }));
+  haptic("light");
+}
+
+function initAppTheme() {
+  let theme = "dark";
+  try {
+    const saved = localStorage.getItem("saad_theme_v1");
+    if (saved === "light" || saved === "dark") theme = saved;
+    else if (Store.prefs?.appTheme === "light") theme = "light";
+  } catch (_) {}
+  document.documentElement.dataset.sfqSurface = "saad";
+  document.documentElement.dataset.sfqTheme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const color = theme === "dark" ? "#140E10" : "#C4324B";
+  if (meta) meta.setAttribute("content", color);
+  syncSaadThemeButton(theme);
+  return color;
+}
+
 function initReaderSecurityGuard() {
   if (!els.readerRoot || readerSecurityObserver) return;
 
@@ -679,7 +737,7 @@ function initReaderSecurityGuard() {
       requestAnimationFrame(() => {
         if (els.readerRoot.classList.contains("hidden") && !ReaderEngine.isOpen()) {
           ScreenControl.setScreenshotProtection(false).catch(() => {});
-          ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
+          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: false }).catch(() => {});
         }
       });
     }
@@ -808,14 +866,17 @@ function applyAppChrome() {
   }
 
   const bar = Store.settings?.announcementBar;
+  const rawBarUrl = bar?.enabled && bar?.linkUrl ? safeHttpUrl(bar.linkUrl) : "";
   if (!announcementDismissed && bar?.enabled && bar?.text) {
     els.announcementText.textContent = bar.text;
-    els.announcementLink.href = bar.linkUrl || "#discover";
-    if (bar.linkUrl?.startsWith("http")) {
+    const internalHash = typeof bar.linkUrl === "string" && bar.linkUrl.startsWith("#") ? bar.linkUrl : "";
+    els.announcementLink.href = rawBarUrl || internalHash || "#discover";
+    if (rawBarUrl) {
       els.announcementLink.target = "_blank";
-      els.announcementLink.rel = "noopener";
+      els.announcementLink.rel = "noopener noreferrer";
     } else {
       els.announcementLink.removeAttribute("target");
+      els.announcementLink.removeAttribute("rel");
     }
     els.announcementBar.classList.remove("hidden");
   } else {
@@ -824,8 +885,9 @@ function applyAppChrome() {
 
   const dev = Store.branding?.developerCredit || {};
   if (dev.enabled && dev.name && els.devCreditWrap) {
-    const tag = dev.url ? "a" : "div";
-    const attrs = dev.url ? `href="${escapeHtml(dev.url)}" target="_blank" rel="noopener"` : "";
+    const safeDevUrl = safeHttpUrl(dev.url);
+    const tag = safeDevUrl ? "a" : "div";
+    const attrs = safeDevUrl ? `href="${escapeHtml(safeDevUrl)}" target="_blank" rel="noopener noreferrer"` : "";
     els.devCreditWrap.innerHTML = `
       <${tag} ${attrs} class="dev-credit-pill">
         <i data-lucide="code-2"></i>
@@ -859,13 +921,14 @@ function updateConnectivityUI() {
  * 8. البحث الذكي الشامل (يتجاوز الهمزات والتشكيل والتاء المربوطة)
  * ========================================================================== */
 
-async function openSmartSearch() {
-  haptic("light");
-  els.searchOverlay.classList.remove("hidden");
-  document.body.classList.add("no-scroll");
-  els.searchInput.value = "";
-  els.btnClearSearch.classList.add("hidden");
-  els.searchInput.focus();
+let searchFilter = "all";
+function openSmartSearch() { haptic("light"); navigate("search"); }
+async function renderSearchPage(params) {
+  currentRouteKey = "search"; restoreMainDock("discover");
+  els.appView.replaceChildren(els.searchPage);
+  els.searchPage.classList.remove("hidden");
+  els.searchInput.value = params.get("q") || "";
+  els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
 
   const [locals, offlineBooks, offlineEpisodes] = await Promise.all([
     LocalVault.listLocalBooks().catch(() => []),
@@ -876,21 +939,9 @@ async function openSmartSearch() {
   offlineSearchIndexCache = [...offlineBooks, ...offlineEpisodes];
   searchPoolCache = null;
   renderSmartSearchResults();
-
-  BackButton.push("smart_search", () => {
-    closeSmartSearch();
-    return true;
-  });
+  requestAnimationFrame(() => els.searchInput.focus({ preventScroll: true }));
 }
-
-function closeSmartSearch() {
-  if (els.searchOverlay.classList.contains("hidden")) return;
-  els.searchOverlay.classList.add("hidden");
-  if (!ReaderEngine.isOpen()) {
-    document.body.classList.remove("no-scroll");
-  }
-  BackButton.remove("smart_search");
-}
+function closeSmartSearch() { goBack("discover"); }
 
 function buildSearchPool() {
   if (searchPoolCache) return searchPoolCache;
@@ -983,6 +1034,7 @@ function buildSearchPool() {
 
   const visibleIds = new Set(getVisibleBooks().map((b) => b.id));
   for (const ob of offlineSearchIndexCache.filter((x) => x.bookId)) {
+    if (isPaperOnlyBook(ob)) continue;
     if (visibleIds.has(ob.bookId)) continue; // موجود في الكتالوج أصلاً
     push({
       type: "book",
@@ -1013,19 +1065,34 @@ function buildSearchPool() {
   return pool;
 }
 
-/* بحث التطبيق الشامل متاح للمساعد: كتب ومؤلفون وبودكاست وحلقات ومحلي وأوفلاين */
+/* بحث التطبيق الشامل ومساعدات التكامل الآمنة المتاحة للمساعد */
 window.SaadAppSearch = function (query, limit) {
   try { return rankSearchItems(buildSearchPool(), String(query || ""), { limit: limit || 5 }); }
   catch (_) { return []; }
 };
 window.SaadNavigate = function (route) { navigate(route); };
+window.SaadGetAuthToken = async function () {
+  try { return auth.currentUser ? await auth.currentUser.getIdToken(false) : ""; }
+  catch (_) { return ""; }
+};
+window.SaadSetProfilePersona = async function (persona) {
+  try {
+    const clean = persona === "rawi" ? "rawi" : "mai";
+    const active = getActiveProfile();
+    if (!active || !active.id) return false;
+    await saveFamilyProfile({ id: active.id, name: active.name, assistantPersona: clean });
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
 
 function renderSmartSearchResults() {
   const rawQuery = els.searchInput.value.trim();
   els.btnClearSearch.classList.toggle("hidden", rawQuery.length === 0);
 
   const normQ = normalizeSearchText(rawQuery);
-  if (normQ.length < 2) {
+  if (normQ.length < 2) { const c = document.getElementById("search-result-count"); if (c) c.textContent = "";
     const popularTags = Store.tagsIndex.slice(0, 10);
     const recents = Store.recentSearches || [];
     els.searchResults.innerHTML = `
@@ -1093,15 +1160,22 @@ function renderSmartSearchResults() {
   }
 
   const pool = buildSearchPool();
-  const matched = rankSearchItems(pool, rawQuery, { limit: 30 });
+  let matched = rankSearchItems(pool, rawQuery, { limit: 60 });
+  if (searchFilter === "book" || searchFilter === "author") matched = matched.filter(({item}) => item.type === searchFilter);
+  else if (searchFilter === "podcast") matched = matched.filter(({item}) => item.type === "podcast" || item.type === "episode");
+  else if (searchFilter === "local") matched = matched.filter(({item}) => item.type === "local");
+  if (document.getElementById("search-sort")?.value === "title") matched = [...matched].sort((a,b) => String(a.item.title).localeCompare(String(b.item.title), "ar"));
+  matched = matched.slice(0, 30);
+  const countEl = document.getElementById("search-result-count");
+  if (countEl) countEl.textContent = `${matched.length} نتيجة`;
   const suggestions = buildSmartSuggestions(pool, rawQuery, { limit: 7 });
 
   if (matched.length === 0 && suggestions.length === 0) {
     els.searchResults.innerHTML = `
-      <div class="empty-state-card">
-        <div class="empty-state-icon"><i data-lucide="search-x"></i></div>
-        <h3 class="empty-state-title">لم نجد نتائج مطابقة</h3>
-        <p class="empty-state-desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
+      <div class="empty-state-card sfq-empty-state" data-sfq-pilot="empty-state-task7">
+        <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
+        <h3 class="empty-state-title sfq-empty-state__title">لم نجد نتائج مطابقة</h3>
+        <p class="empty-state-desc sfq-empty-state__desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
       </div>
     `;
     refreshIcons(els.searchResults);
@@ -1264,12 +1338,15 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   currentRouteFull = full;
   const ctx = getAppContext();
   Engines.podcast?.player?.bindContext?.(ctx);
+  Engines.podcast?.player?.syncRouteVisibility?.(page, id);
 
   const container = els.appView;
   document.body.classList.toggle("sa-assistant-route", page === "assistant");
   els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works" || page === "assistant");
 
-  if (page === "discover" || page === "home") {
+  if (page === "search") {
+    await renderSearchPage(params);
+  } else if (page === "discover" || page === "home") {
     currentRouteKey = "discover";
     restoreMainDock("discover");
     await Engines.discovery.renderDiscover(container, ctx, params);
@@ -1344,34 +1421,78 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
  * 11. بوابة قفل البصمة الحقيقية للنظام ووضع الصيانة
  * ========================================================================== */
 
+let lastBackgroundAtMs = 0;
+const BIOMETRIC_RELOCK_AFTER_MS = 60 * 1000;
+
+function lockAppUi() {
+  appUnlocked = false;
+  els.appShell?.setAttribute("inert", "");
+  els.appShell?.classList.add("hidden");
+  els.bioScreen?.classList.remove("hidden");
+  refreshIcons(els.bioScreen);
+}
+
+function unlockAppUi() {
+  appUnlocked = true;
+  els.bioScreen?.classList.add("hidden");
+  els.appShell?.removeAttribute("inert");
+  els.appShell?.classList.remove("hidden");
+}
+
 async function enforceBiometricLockIfNeeded() {
   if (appUnlocked) return true;
   if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) {
-    appUnlocked = true;
-    els.bioScreen?.classList.add("hidden");
+    unlockAppUi();
     return true;
   }
 
-  els.bioScreen?.classList.remove("hidden");
-  refreshIcons(els.bioScreen);
+  lockAppUi();
 
-  const attemptUnlock = async () => {
-    try {
-      els.btnBioUnlock.disabled = true;
-      await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
-      appUnlocked = true;
-      els.bioScreen.classList.add("hidden");
-      showToast("تم فتح المنصة بنجاح.", "success", 1800);
-    } catch (_) {
-      els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
-    } finally {
-      els.btnBioUnlock.disabled = false;
+  return new Promise((resolve) => {
+    const attemptUnlock = async () => {
+      try {
+        els.btnBioUnlock.disabled = true;
+        await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
+        unlockAppUi();
+        showToast("تم فتح SAAD بنجاح.", "success", 1800);
+        resolve(true);
+      } catch (_) {
+        els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
+      } finally {
+        els.btnBioUnlock.disabled = false;
+      }
+    };
+
+    els.btnBioUnlock.onclick = attemptUnlock;
+    attemptUnlock();
+  });
+}
+
+function initBiometricRelockListeners() {
+  const onBackground = () => {
+    if (Store.prefs.appBiometricLock && Biometrics.hasCredential("app")) {
+      lastBackgroundAtMs = Date.now();
     }
   };
-
-  els.btnBioUnlock.onclick = attemptUnlock;
-  attemptUnlock();
-  return false;
+  const onForeground = () => {
+    if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) return;
+    if (lastBackgroundAtMs && Date.now() - lastBackgroundAtMs >= BIOMETRIC_RELOCK_AFTER_MS) {
+      lastBackgroundAtMs = 0;
+      lockAppUi();
+      enforceBiometricLockIfNeeded().then(() => {
+        if (!checkMaintenanceMode()) renderCurrentRoute({ restoreScroll: true });
+      });
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) onBackground();
+    else onForeground();
+  });
+  const nb = getNativeBridge();
+  nb?.App?.addListener?.("appStateChange", ({ isActive }) => {
+    if (isActive) onForeground();
+    else onBackground();
+  })?.catch?.(() => {});
 }
 
 function checkMaintenanceMode() {
@@ -1400,6 +1521,11 @@ function bindGlobalEvents() {
     navigate("discover");
   });
 
+  els.btnTheme?.addEventListener("click", toggleSaadTheme);
+  window.addEventListener("saad:theme-changed", (e) => {
+    const t = e?.detail?.theme || (document.documentElement.dataset.sfqTheme === "light" ? "light" : "dark");
+    syncSaadThemeButton(t);
+  });
   els.btnOpenSearch?.addEventListener("click", openSmartSearch);
   els.btnCloseSearch?.addEventListener("click", closeSmartSearch);
   els.btnClearSearch?.addEventListener("click", () => {
@@ -1409,7 +1535,14 @@ function bindGlobalEvents() {
   });
   els.searchInput?.addEventListener("input", () => {
     clearTimeout(searchRenderTimer);
-    searchRenderTimer = setTimeout(renderSmartSearchResults, 110);
+    searchRenderTimer = setTimeout(() => {
+      if (parseRoute().page === "search") {
+        const q = els.searchInput.value.trim();
+        history.replaceState(null, "", `#search${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+        currentRouteFull = q ? `search?q=${encodeURIComponent(q)}` : "search";
+      }
+      renderSmartSearchResults();
+    }, 110);
   });
   els.searchInput?.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -1428,8 +1561,15 @@ function bindGlobalEvents() {
       renderSmartSearchResults();
     }
   });
-  els.searchOverlay?.addEventListener("click", (e) => {
-    if (e.target === els.searchOverlay) closeSmartSearch();
+  document.querySelectorAll("[data-search-filter]").forEach((btn) => btn.addEventListener("click", () => {
+    searchFilter = btn.getAttribute("data-search-filter");
+    document.querySelectorAll("[data-search-filter]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    renderSmartSearchResults();
+  }));
+  document.getElementById("search-sort")?.addEventListener("change", renderSmartSearchResults);
+  document.getElementById("btn-search-share")?.addEventListener("click", async () => {
+    const url = `${location.origin}${location.pathname}#search${els.searchInput.value.trim() ? `?q=${encodeURIComponent(els.searchInput.value.trim())}` : ""}`;
+    try { await navigator.clipboard.writeText(url); showToast("نُسخ رابط البحث.", "success"); } catch { showToast(url, "default"); }
   });
 
   els.btnAccountHub?.addEventListener("click", () => {
@@ -1464,6 +1604,9 @@ function bindGlobalEvents() {
     revalidateAllOfflineEntitlements().catch(() => {});
   });
   window.addEventListener("offline", updateConnectivityUI);
+  window.addEventListener("saad:incoming-file-error", (e) => {
+    showToast(e?.detail || "تعذر استيراد الملف الخارجي.", "warning", 4000);
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -1493,7 +1636,7 @@ function bindGlobalEvents() {
     // مزامنة لحظية من جهاز آخر: حدّث الواجهة بهدوء دون مقاطعة القارئ
     if (String(reason).startsWith("realtime_") || reason === "entitlement_changed") {
       searchPoolCache = null;
-      if (!els.searchOverlay.classList.contains("hidden")) renderSmartSearchResults();
+      if (parseRoute().page === "search") renderSmartSearchResults();
       if (ReaderEngine.isOpen()) return;
       clearTimeout(realtimeRenderTimer);
       realtimeRenderTimer = setTimeout(() => {
@@ -1503,7 +1646,7 @@ function bindGlobalEvents() {
         }
       }, 350);
     }
-    if (reason === "recent_searches_changed" && !els.searchOverlay.classList.contains("hidden")) {
+    if (reason === "recent_searches_changed" && parseRoute().page === "search") {
       renderSmartSearchResults();
     }
   });
@@ -1511,22 +1654,26 @@ function bindGlobalEvents() {
 
 async function bootstrap() {
   hydrateFromCache();
+  const statusColor = initAppTheme();
   bindGlobalEvents();
+  initBiometricRelockListeners();
   initReaderSecurityGuard();
   applyAppChrome();
   refreshIcons(document.body);
 
   // الوضع الافتراضي خارج القارئ السحابي: التصوير متاح للتسويق والكتب المحلية
   ScreenControl.setScreenshotProtection(false).catch(() => {});
-  ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
+  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: false }).catch(() => {});
 
   Engines.podcast?.player?.bindContext?.(getAppContext());
 
-  await enforceBiometricLockIfNeeded();
-  await renderCurrentRoute({ restoreScroll: false });
-
-  // إخفاء شاشة الإقلاع القرمزية فوراً بعد جاهزية الإطار الأول
+  const lockPromise = enforceBiometricLockIfNeeded();
+  // إخفاء شاشة الإقلاع بعد جاهزية الإطار الأول (القفل أو التطبيق) حتى لا تحجب شاشة البصمة
   ScreenControl.hideSplash().catch(() => {});
+  const unlocked = await lockPromise;
+  if (!unlocked) return;
+
+  await renderCurrentRoute({ restoreScroll: false });
 
   // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
   DeepLinksBridge.init({
@@ -1544,21 +1691,11 @@ async function bootstrap() {
   // ترحيل أي تنزيلات قديمة بنص صريح إلى AES-GCM في الخلفية
   LocalVault.migrateVaultEncryption().catch(() => {});
 
-  loadInitialCoreData()
-    .then(() => {
-      applyAppChrome();
-      if (!checkMaintenanceMode()) {
-        renderCurrentRoute({ restoreScroll: true });
-      }
-    })
-    .catch(() => {});
+  // loadInitialCoreData و syncUserSession يُطلقان أحداث المتجر التي تعيد الرسم تلقائياً مرة واحدة فقط
+  loadInitialCoreData().catch(() => {});
 
   onAuthStateChanged(auth, async (firebaseUser) => {
     await syncUserSession(firebaseUser);
-    applyAppChrome();
-    if (!checkMaintenanceMode()) {
-      renderCurrentRoute({ restoreScroll: true });
-    }
   });
 }
 

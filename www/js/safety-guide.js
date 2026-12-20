@@ -35,37 +35,37 @@
     wrap.setAttribute('aria-label', 'إرشاد أمان التطبيق');
     wrap.style.cssText =
       'position:fixed;inset-inline:14px;bottom:calc(96px + env(safe-area-inset-bottom,0px));' +
-      'z-index:2147483000;max-width:520px;margin-inline:auto;' +
-      'background:rgba(255,251,248,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);' +
-      'border:1px solid rgba(155,28,28,.18);border-radius:26px;' +
-      'box-shadow:0 18px 44px rgba(60,10,10,.20);padding:18px 18px 14px;' +
-      'font-family:inherit;color:#3a2320;direction:rtl;text-align:right;' +
-      'opacity:0;transform:translateY(14px);transition:opacity .45s ease,transform .45s ease;';
+      'z-index:350;max-width:520px;margin-inline:auto;' +
+      'background:var(--sfq-surface-raised,#1F1619);' +
+      'border:1px solid var(--sfq-border,rgba(245,236,230,.14));border-radius:var(--sfq-radius-sheet,16px);' +
+      'box-shadow:0 18px 44px rgba(0,0,0,.32);padding:18px 18px 14px;' +
+      'font-family:inherit;color:var(--sfq-ink,#F5ECE6);text-align:start;' +
+      'opacity:0;transform:translateY(14px);transition:opacity .3s ease,transform .3s ease;';
     wrap.innerHTML =
       '<div style="display:flex;gap:12px;align-items:flex-start">' +
-        '<div style="flex:0 0 auto;width:48px;height:48px;border-radius:16px;display:flex;' +
-          'align-items:center;justify-content:center;background:rgba(155,28,28,.10);color:#9B1C1C">' +
+        '<div style="flex:0 0 auto;width:44px;height:44px;border-radius:10px;display:flex;' +
+          'align-items:center;justify-content:center;background:rgba(158,27,50,.18);color:var(--sfq-brand,#E0586F)">' +
           SHIELD_SVG + '</div>' +
         '<div style="min-width:0">' +
-          '<div style="font-weight:800;font-size:16px;line-height:1.5">أهلاً بك في SAAD، واطمئن</div>' +
-          '<p style="margin:6px 0 0;font-size:13.5px;line-height:1.9;color:#5b423c">' +
-            'هذا هو التطبيق الرسمي لدار صفقات كتابية للقراءة باشتراك VIP، ولا شراء داخله. ' +
+          '<div style="font-weight:700;font-size:15.5px;line-height:1.5">أهلاً بك في SAAD، واطمئن</div>' +
+          '<p style="margin:6px 0 0;font-size:13.5px;line-height:1.85;color:var(--sfq-text-secondary,#C9B3B8)">' +
+            'هذا هو التطبيق الرسمي لدار صفقات كتابية للقراءة والاستماع باشتراك، ولا شراء داخله. ' +
             'ولراحة بالك ننصحك بفحصه مرة واحدة: اضغط الزر وسنفتح لك شاشة ' +
             'Google Play Protect الرسمية في جهازك، ثم اضغط «فحص». ' +
             'بعض الأنظمة تنبّه عند تثبيت تطبيق جديد، والفحص يطمئنك ويطمئن جهازك.' +
           '</p>' +
         '</div>' +
       '</div>' +
-      '<div style="display:flex;gap:10px;margin-top:14px">' +
-        '<button type="button" data-safety="scan" style="flex:1;border:0;cursor:pointer;' +
-          'border-radius:999px;padding:12px 16px;font-family:inherit;font-weight:800;font-size:14px;' +
-          'background:#9B1C1C;color:#fff">افحص الآن بـ Play Protect</button>' +
-        '<button type="button" data-safety="done" style="flex:0 0 auto;cursor:pointer;' +
-          'border-radius:999px;padding:12px 16px;font-family:inherit;font-weight:700;font-size:14px;' +
-          'background:transparent;border:1px solid rgba(155,28,28,.35);color:#9B1C1C">فهمت</button>' +
-        '<button type="button" data-safety="later" style="flex:0 0 auto;cursor:pointer;' +
-          'border-radius:999px;padding:12px 16px;font-family:inherit;font-weight:700;font-size:14px;' +
-          'background:transparent;border:1px solid rgba(155,28,28,.35);color:#9B1C1C">ذكّرني لاحقاً</button>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">' +
+        '<button type="button" data-safety="scan" style="flex:1;min-height:44px;border:0;cursor:pointer;' +
+          'border-radius:8px;padding:10px 14px;font-family:inherit;font-weight:700;font-size:13.5px;' +
+          'background:var(--sfq-brand-strong,#9E1B32);color:#FFF8F4">افحص الآن بـ Play Protect</button>' +
+        '<button type="button" data-safety="done" style="flex:0 0 auto;min-height:44px;cursor:pointer;' +
+          'border-radius:8px;padding:10px 14px;font-family:inherit;font-weight:600;font-size:13.5px;' +
+          'background:transparent;border:1px solid var(--sfq-border,rgba(245,236,230,.22));color:var(--sfq-ink,#F5ECE6)">فهمت</button>' +
+        '<button type="button" data-safety="later" style="flex:0 0 auto;min-height:44px;cursor:pointer;' +
+          'border-radius:8px;padding:10px 14px;font-family:inherit;font-weight:600;font-size:13.5px;' +
+          'background:transparent;border:1px solid var(--sfq-border,rgba(245,236,230,.22));color:var(--sfq-text-secondary,#C9B3B8)">ذكّرني لاحقاً</button>' +
       '</div>';
     return wrap;
   }
@@ -85,10 +85,11 @@
     t.setAttribute('role', 'status');
     t.style.cssText =
       'position:fixed;inset-inline:14px;bottom:calc(96px + env(safe-area-inset-bottom,0px));' +
-      'z-index:2147483000;max-width:520px;margin-inline:auto;border-radius:22px;' +
-      'background:rgba(58,35,32,.94);color:#fff;padding:14px 18px;font-family:inherit;' +
-      'font-size:13.5px;line-height:1.9;direction:rtl;text-align:right;' +
-      'box-shadow:0 14px 36px rgba(60,10,10,.28)';
+      'z-index:350;max-width:520px;margin-inline:auto;border-radius:16px;' +
+      'background:var(--sfq-surface-raised,#2B1E24);color:var(--sfq-ink,#F5ECE6);' +
+      'border:1px solid var(--sfq-border,rgba(245,236,230,.14));padding:14px 18px;font-family:inherit;' +
+      'font-size:13.5px;line-height:1.85;text-align:start;' +
+      'box-shadow:0 14px 36px rgba(0,0,0,.32)';
     t.textContent = 'افتح متجر Play ثم صورتك ثم «Play Protect» ثم «فحص»، ' +
       'أو افحص من تطبيق الأمان في هاتفك.';
     document.body.appendChild(t);
@@ -101,9 +102,14 @@
     setTimeout(function () { card.remove(); }, 460);
   }
 
+  function isLockScreenActive() {
+    var lock = document.getElementById('biometric-lock-screen');
+    return Boolean(lock && !lock.classList.contains('hidden'));
+  }
+
   function show(force) {
     if (document.getElementById('saad-safety-guide')) return;
-    if (!force && !shouldShow()) return;
+    if (!force && (!shouldShow() || isLockScreenActive())) return;
     var card = buildCard();
     document.body.appendChild(card);
     requestAnimationFrame(function () {
@@ -140,8 +146,16 @@
 
   function schedule() {
     if (!shouldShow()) return;
-    /* تأخير هادئ حتى يستقر التطبيق ويبدأ المستخدم، دون مقاطعة فورية */
-    setTimeout(function () { show(false); }, 3500);
+    /* تأخير هادئ حتى يستقر التطبيق ويُفتح القفل إن كان مفعّلاً */
+    setTimeout(function () {
+      if (isLockScreenActive()) {
+        var retry = setInterval(function () {
+          if (!isLockScreenActive()) { clearInterval(retry); show(false); }
+        }, 1200);
+        return;
+      }
+      show(false);
+    }, 3500);
   }
   if (document.readyState === 'complete') schedule();
   else window.addEventListener('load', schedule, { once: true });

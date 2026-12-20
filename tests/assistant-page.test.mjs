@@ -8,7 +8,7 @@ assert(a.includes('if (MODE === "app") { if (host) host.style.display = "none"; 
 assert(app.includes('page === "assistant"') && app.includes("sa-assistant-page"));
 // صورة دائرية صغيرة بإطار زجاجي ضبابي متوهج والاسم تحتها
 assert(a.includes(".sa-page-avatar{width:52px;height:52px;flex:0 0 auto;border-radius:50%"));
-assert(a.includes("backdrop-filter:blur(14px)") && a.includes("0 0 22px rgba(198,40,40,.28)"));
+assert(a.includes("backdrop-filter:blur(14px)") && a.includes("0 0 22px rgba(158,27,50,.28)"));
 assert(a.includes('class="sa-page-name"'));
 // هيكل ثابت بلا اهتزاز: ارتفاع ثابت، تمرير داخلي، لا حركة في الصفحة
 assert(a.includes("height:var(--sa-chat-height,100dvh)") && a.includes("scrollbar-gutter:stable"));

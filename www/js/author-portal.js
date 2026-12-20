@@ -284,7 +284,6 @@ function openSnippetComposerSheet({ author, authorBooks, existingSnippet = null,
         const docPayload = {
           authorId: author.id,
           authorName: author.name,
-          authorEmail: (author.linkedEmail || Store.user?.email || "").toLowerCase().trim(),
           userId: Store.user?.uid || "",
           bookId: bookObj?.id || "",
           bookTitle: bookObj?.title || "",
@@ -685,7 +684,7 @@ function renderPortalWorksTab(slot, author, authorBooks, ctx) {
       if (!b) return;
       const res = await ShareBridge.shareLink({
         title: b.title,
-        text: `اقرأ «${b.title}» للكاتب ${author.name} عبر دار صفقات كتابية ومنصة ص:`,
+        text: `اقرأ «${b.title}» للكاتب ${author.name} عبر دار صفقات كتابية وتطبيق SAAD:`,
         url: `${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(b.id)}`
       });
       if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب.", "success");

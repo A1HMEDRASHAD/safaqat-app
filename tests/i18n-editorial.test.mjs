@@ -12,7 +12,7 @@ test("three interface languages, settings-only switcher", () => {
   assert.ok(html.includes("i18n.js"));
 });
 test("editorial sanctuary identity", () => {
-  assert.ok(css.includes("#9E1B32"));
+  assert.ok(css.includes("#C4324B"));
   assert.ok(css.includes("--card-solid"));
   assert.ok(css.includes("backdrop-filter:none"));
   assert.ok(html.includes("editorial-sanctuary.css"));

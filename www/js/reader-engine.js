@@ -263,27 +263,71 @@ function resolveZipPath(baseFilePath, relativePath) {
   return baseParts.join("/");
 }
 
+const SAFE_HIGHLIGHT_COLORS = new Set(["amber", "rose", "mint", "sky", "violet", "yellow", "green", "blue", "pink", "crimson", "garnet"]);
+
 function sanitizeChapterHtml(docBody, opfItemPath, zipImageMap) {
   const clone = docBody.cloneNode(true);
-  clone.querySelectorAll("script, style, link, iframe, object, embed").forEach((n) => n.remove());
+  clone
+    .querySelectorAll(
+      "script, style, link, iframe, object, embed, svg, foreignObject, math, form, input, button, textarea, select, meta, base, audio, video, source, template, noscript"
+    )
+    .forEach((n) => n.remove());
 
   clone.querySelectorAll("*").forEach((el) => {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      const val = String(attr.value || "").trim();
+      if (name.startsWith("on") || name === "srcdoc" || name === "formaction" || name === "xlink:actuate") {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === "color" || name === "bgcolor" || name === "face" || name === "background") {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === "style") {
+        if (/url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding/i.test(val)) {
+          el.removeAttribute("style");
+          continue;
+        }
+      }
+      if (name === "href" || name === "xlink:href" || name === "src") {
+        if (/^\s*(javascript|vbscript|file):/i.test(val)) {
+          el.removeAttribute(attr.name);
+        } else if (name === "href" && el.tagName === "A" && !/^(#|https?:|mailto:)/i.test(val)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    if (el.tagName === "A") {
+      el.setAttribute("rel", "noopener noreferrer nofollow");
+      el.setAttribute("target", "_blank");
+    }
     if (el.style) {
       el.style.letterSpacing = "";
       el.style.fontFamily = "";
       el.style.color = "";
       el.style.backgroundColor = "";
+      el.style.position = "";
+      el.style.zIndex = "";
     }
-    el.removeAttribute("color");
-    el.removeAttribute("bgcolor");
-    el.removeAttribute("face");
   });
 
   clone.querySelectorAll("img, image").forEach((img) => {
     const rawSrc = img.getAttribute("src") || img.getAttribute("xlink:href") || img.getAttribute("href") || "";
-    if (!rawSrc || /^https?:|^data:|^blob:/i.test(rawSrc)) return;
+    if (!rawSrc || /^https?:|^data:|^javascript:/i.test(rawSrc)) {
+      img.remove();
+      return;
+    }
+    if (/^blob:/i.test(rawSrc)) {
+      const allowedBlobs = new Set(zipImageMap.values());
+      if (!allowedBlobs.has(rawSrc)) img.remove();
+      return;
+    }
     const resolved = resolveZipPath(opfItemPath, rawSrc);
-    const blobUrl = zipImageMap.get(resolved) || zipImageMap.get(decodeURIComponent(resolved));
+    let decoded = resolved;
+    try { decoded = decodeURIComponent(resolved); } catch (_) {}
+    const blobUrl = zipImageMap.get(resolved) || zipImageMap.get(decoded);
     if (blobUrl) {
       img.setAttribute("src", blobUrl);
     } else {
@@ -981,7 +1025,9 @@ function applyHighlightsToHtml(html, pageNum) {
     const snippet = m.text.trim();
     if (snippet.length < 3) continue;
     const escaped = snippet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const cls = `saad-hl-${m.color || "amber"}`;
+    const rawColor = String(m.color || "amber").toLowerCase().trim();
+    const safeColor = SAFE_HIGHLIGHT_COLORS.has(rawColor) ? rawColor : "amber";
+    const cls = `saad-hl-${safeColor}`;
     try {
       out = out.replace(new RegExp(escaped, "i"), (match) => `<mark class="${cls}">${match}</mark>`);
     } catch (_) {}
@@ -2257,7 +2303,7 @@ async function openQuoteStudioDrawer(quoteText) {
         <img id="quote-card-preview-img" class="quote-canvas-preview" alt="معاينة بطاقة الاقتباس" />
       </div>
 
-      <div class="chips-scroll" style="padding:0;justify-content:center;">
+      <div class="chips-scroll is-centered-safe" style="padding:0;">
         ${QUOTE_CARD_THEMES.map(
           (t) => `<button type="button" class="filter-chip chip-compact ${t.id === themeId ? "active" : ""}" data-qtheme="${t.id}">${t.label}</button>`
         ).join("")}

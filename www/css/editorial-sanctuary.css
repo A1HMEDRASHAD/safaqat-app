@@ -1,18 +1,18 @@
-/* Safaqat dimension rules (Gemini review): text sizes the card, never vice versa.
-   Cards 6-10px radius; only prominent floating surfaces 12-16px.
+/* Safaqat dimension rules: text sizes the card, never vice versa.
+   Phase 7 rounded corners: media 12px, control 16px, card 22px, prominent 26px, chips/dock full pill.
    No fixed height on text cards, no substring card selectors. */
 :root{
-  --brand-500:#9E1B32;--brand-600:#7E1428;--brand-400:#C13A52;
-  --brand-soft:rgba(158,27,50,.10);--brand-glow:rgba(158,27,50,.28);
-  --brand-surface:rgba(158,27,50,.055);--brand-border:rgba(158,27,50,.22);
-  --brand-halo:rgba(158,27,50,.24);--brand-halo-strong:rgba(158,27,50,.38);
-  --crimson-badge:#9E1B32;--danger:#9E1B32;
+  --brand-500:#C4324B;--brand-600:#A3243A;--brand-400:#D94F67;
+  --brand-soft:rgba(196,50,75,.10);--brand-glow:rgba(196,50,75,.24);
+  --brand-surface:rgba(196,50,75,.055);--brand-border:rgba(196,50,75,.22);
+  --brand-halo:rgba(196,50,75,.20);--brand-halo-strong:rgba(196,50,75,.30);
+  --crimson-badge:#C4324B;--danger:#B3261E;
   --bg-paper:#FBF7F2;--bg-paper-alt:#F4ECE4;--bg-elevated:#FFFFFF;
   --ink-900:#211417;--ink-800:#332227;--text-primary:#24181B;
-  --text-secondary:#5E4A4F;--text-muted:#8C767C;
-  --r-card:10px;--r-card-sm:8px;--r-media:6px;--r-control:8px;
-  --r-prominent:16px;--r-chip:999px;
-  --r-outer:16px;--r-mid:10px;--r-inner:8px;
+  --text-secondary:#5E4A4F;--text-muted:#7A6268;
+  --r-card:22px;--r-card-sm:16px;--r-media:12px;--r-control:16px;
+  --r-prominent:26px;--r-chip:9999px;
+  --r-outer:26px;--r-mid:22px;--r-inner:16px;
   --card-solid:#FFFFFF;--card-border:rgba(52,24,32,.09);
   --glass-bg:rgba(255,252,249,.78);--glass-bg-strong:rgba(255,252,249,.94);
   --glass-dock:rgba(255,252,249,.90);--glass-border:rgba(52,24,32,.10);
@@ -67,7 +67,7 @@ input,select,textarea{width:100%}
   border:1px solid var(--glass-border);border-radius:var(--r-prominent);
   min-width:0;max-width:calc(100vw - 16px);height:auto;overflow-wrap:break-word;
 }
-.store-dock .dock-icon-btn,.morphing-dock button{border-radius:12px;min-width:0}
+.store-dock .dock-icon-btn,.morphing-dock button{border-radius:9999px;min-width:0}
 .store-dock .dock-icon-btn.active,.store-dock .dock-icon-btn[aria-current="page"],
 .store-dock .dock-icon-btn[aria-selected="true"],.store-dock .dock-icon-btn:active{
   background:linear-gradient(135deg,var(--brand-500),var(--brand-600));
