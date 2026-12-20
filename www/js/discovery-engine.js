@@ -1219,7 +1219,7 @@ function attach3DBookInteraction(stageEl) {
 function openShelvesAssignSheet(book, ctx) {
   const renderList = (slot) => {
     slot.innerHTML = `
-      <form id="form-new-shelf" style="display:flex;gap:8px;">
+      <form id="form-new-shelf" class="input-action-row">
         <input type="text" id="input-new-shelf" class="field-input" placeholder="أنشئ رفاً جديداً (مثلاً: قراءات الشتاء)" required />
         <button type="submit" class="btn btn-primary">
           <i data-lucide="plus"></i>

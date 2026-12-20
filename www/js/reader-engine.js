@@ -2027,7 +2027,7 @@ function openSearchDrawer() {
     title: "البحث الذكي داخل الكتاب",
     icon: "search",
     bodyHtml: `
-      <div style="display:flex;gap:8px;">
+      <div class="input-action-row">
         <input type="search" id="reader-search-input" class="field-input" placeholder="ابحث عن كلمة أو عبارة (يتجاوز التشكيل والهمزات)..." dir="auto" />
         <button type="button" class="btn btn-primary" id="btn-reader-run-search">بحث</button>
       </div>

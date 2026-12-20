@@ -1688,3 +1688,66 @@ button.is-loading {
 @keyframes sfq-btn-spin {
   to { transform: rotate(360deg); }
 }
+
+/* توزيع مساحات عادل لصفوف الحقل مع الزر: الزر بعرض محتواه الكامل بنص أفقي والحقل يأخذ الباقي */
+.input-action-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.input-action-row.is-wrap {
+  flex-wrap: wrap;
+}
+.input-action-row > .field-input,
+.input-action-row > .field-select,
+.input-action-row > input,
+.input-action-row > select,
+.input-action-row > .input-action-grow {
+  flex: 1 1 0%;
+  width: auto;
+  min-width: 0;
+}
+.input-action-row.is-wrap > .field-input,
+.input-action-row.is-wrap > .field-select,
+.input-action-row.is-wrap > input,
+.input-action-row.is-wrap > select,
+.input-action-row.is-wrap > .input-action-grow {
+  flex: 1 1 170px;
+  min-width: min(170px, 100%);
+}
+.input-action-row > .btn,
+.input-action-row > button {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: max-content;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.input-action-row > .btn span,
+.input-action-row > button span {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.value-action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.value-action-row > .value-action-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.value-action-row > .btn,
+.value-action-row > button {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+.value-action-row > .btn span,
+.value-action-row > button span {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}

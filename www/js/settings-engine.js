@@ -1529,9 +1529,9 @@ async function loadSubscriptionDevices(container, ctx) {
     ${devices.length === 0
       ? `<p style="font-size:0.82rem;color:var(--text-secondary);">لا أجهزة مسجلة بعد.</p>`
       : devices.map((d) => `
-        <div style="display:flex;align-items:center;gap:10px;">
-          <i data-lucide="smartphone" style="width:18px;height:18px;"></i>
-          <div style="flex:1;min-width:0;">
+        <div class="value-action-row">
+          <i data-lucide="smartphone" style="width:18px;height:18px;flex-shrink:0;"></i>
+          <div class="value-action-body">
             <div style="font-size:0.9rem;">${ctx.escapeHtml(d.name || d.platform || "جهاز")}${d.current ? " • هذا الجهاز" : ""}</div>
             <small style="color:var(--text-secondary);">سُجّل ${ctx.escapeHtml(formatExpiryArabic(d.registeredAt) || "—")} • آخر نشاط ${ctx.escapeHtml(formatExpiryArabic(d.lastSeenAt) || "—")}</small>
           </div>
