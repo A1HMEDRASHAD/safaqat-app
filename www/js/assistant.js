@@ -17,6 +17,42 @@
   var STORE = "https://safaqatkitabiya.com";
   var MODE = CFG.mode || (document.getElementById("app-view") ? "app" : "landing");
   var QUOTE_MS = 120000, FLAG_MS = 120000;
+  /* ---------- اللغة: ردود المساعد بلغة المستخدم ---------- */
+  function uiLang() {
+    try { if (window.SaadI18n && window.SaadI18n.lang) return window.SaadI18n.lang(); } catch (e) {}
+    try { var l = localStorage.getItem("saad-lang"); if (l === "en" || l === "tr" || l === "ar") return l; } catch (e) {}
+    return "ar";
+  }
+  function L(ar, en, tr) { var l = uiLang(); return l === "en" ? en : (l === "tr" ? tr : ar); }
+  function T(s) { try { return window.SaadI18n ? window.SaadI18n.t(s) : s; } catch (e) { return s; } }
+  function localReplyL(text) {
+    var r = localReply(text);
+    if (!r || uiLang() === "ar") return r;
+    var out = {}; for (var k in r) out[k] = r[k];
+    if (out.text) out.text = T(out.text);
+    if (out.actions) out.actions = out.actions.map(function (a) {
+      var b = {}; for (var j in a) b[j] = a[j];
+      if (b.label) b.label = T(b.label);
+      if (b.confirm) b.confirm = T(b.confirm);
+      if (b.doneText) b.doneText = T(b.doneText);
+      return b;
+    });
+    return out;
+  }
+  var QUICK_PROMPTS_I18N = {
+    "رشّح لي كتاباً مميزاً": ["Recommend a standout book", "Bana seçkin bir kitap öner"],
+    "خذني إلى البودكاست": ["Take me to podcasts", "Beni podcast'lere götür"],
+    "خذني إلى مكتبتي": ["Take me to my library", "Beni kitaplığıma götür"],
+    "خذني إلى الإعدادات": ["Take me to settings", "Beni ayarlara götür"],
+    "ما هي باقات الاشتراك؟": ["What are the subscription packages?", "Abonelik paketleri neler?"],
+    "أرني المكتبة": ["Show me the library", "Kitaplığı göster"],
+    "أين طلباتي وفواتيري؟": ["Where are my orders and invoices?", "Siparişlerim ve faturalarım nerede?"]
+  };
+  function quickPrompt(item) {
+    var p = item && item.prompt, tr = QUICK_PROMPTS_I18N[p];
+    return tr ? L(p, tr[0], tr[1]) : p;
+  }
+
   function safeHttpUrl(rawUrl) {
     try {
       var u = new URL(String(rawUrl || "").trim(), window.location.href);
@@ -189,7 +225,21 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
 
 
 
-  function meta() { return PERSONAS[state.persona] || PERSONAS.mai; }
+  function meta() {
+    var m = PERSONAS[state.persona] || PERSONAS.mai, l = uiLang();
+    if (l === "ar") return m;
+    var rawi = state.persona === "rawi";
+    var states = {};
+    Object.keys(m.states || {}).forEach(function (k) {
+      states[k] = { label: T(m.states[k].label), icon: m.states[k].icon };
+    });
+    return {
+      id: m.id, name: rawi ? "Rawi" : "Mai", role: T(m.role), bio: T(m.bio), states: states,
+      shortGreeting: rawi
+        ? L(m.shortGreeting, "Welcome to Safaqat Kitabiya! I'm Rawi — what are you looking for today? I'll point you to the shelf that fits your taste.", "Safaqat Kitabiya'ya hoş geldiniz! Ben Rawi — bugün ne arıyorsunuz? Zevkinize uygun rafa yönlendireyim.")
+        : L(m.shortGreeting, "Welcome to Safaqat Kitabiya! I'm Mai — shall I recommend a lovely book today or follow up on your order?", "Safaqat Kitabiya'ya hoş geldiniz! Ben Mai — bugün güzel bir kitap önereyim mi, siparişinizi mi takip edelim?")
+    };
+  }
   function avatarHtml(size, st) {
     var u = ++svgUidSeed;
     var svg = state.persona === "rawi" ? buildRawiSvg(u) : buildMaiSvg(u);
@@ -512,12 +562,140 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     }).catch(function () { state.books = []; return state.books; });
     return state.catalogLoading;
   }
+/* ---------- المقولات الذكية: سحابية + كاش أوفلاين + ذوق على الجهاز فقط ----------
+     التذوق (مفضلة/قراءات/بحث أخير/إعجاب بالمقولات) يُحسب محلياً ولا يُرسل أبداً.
+     لا تكرار حتى تنتهي الدورة، وفترات تدوير عشوائية. */
+  var QUOTES_CACHE_KEY = "saad_quotes_cache_v1";
+  var QUOTES_SEEN_KEY = "saad_quotes_seen_v1";
+  var QUOTES_LIKED_KEY = "saad_quotes_liked_v1";
+  var QUOTES_REFRESH_MS = 15 * 60 * 1000;
+  var quoteQueue = [], quoteSeen = {}, quoteLiked = {}, quoteRefreshTimer = null, quoteLastId = "";
+  function quoteId(q) {
+    if (q && q.id) return String(q.id);
+    var s = String((q && q.text) || "") + "|" + String((q && q.author) || ""), h = 0;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return "q" + (h >>> 0).toString(36);
+  }
+  function cleanQuote(q) {
+    if (!q || !q.text) return null;
+    var str = function (v, n) { return typeof v === "string" ? v.slice(0, n || 600) : ""; };
+    var tags = Array.isArray(q.tags) ? q.tags.filter(function (t) { return typeof t === "string"; }).slice(0, 12)
+      : (typeof q.tags === "string" ? q.tags.split(",").map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 12) : []);
+    return { id: quoteId(q), text: str(q.text), author: str(q.author, 160),
+      textEn: str(q.textEn), textTr: str(q.textTr),
+      authorEn: str(q.authorEn, 160), authorTr: str(q.authorTr, 160),
+      tags: tags, category: str(q.category, 120), mood: str(q.mood, 80) };
+  }
+  function quoteText(q) {
+    var l = uiLang();
+    if (l === "en" && q.textEn) return { text: q.textEn, author: q.authorEn || q.author, lang: "en", translated: true };
+    if (l === "tr" && q.textTr) return { text: q.textTr, author: q.authorTr || q.author, lang: "tr", translated: true };
+    return { text: q.text, author: q.author, lang: "ar", translated: l === "ar" };
+  }
+  function loadQuotePrefs() {
+    try { quoteSeen = JSON.parse(localStorage.getItem(QUOTES_SEEN_KEY) || "{}") || {}; } catch (e) { quoteSeen = {}; }
+    try { quoteLiked = JSON.parse(localStorage.getItem(QUOTES_LIKED_KEY) || "{}") || {}; } catch (e) { quoteLiked = {}; }
+  }
+  function saveQuotePrefs() {
+    try {
+      var ids = Object.keys(quoteSeen).slice(-400), seen = {};
+      ids.forEach(function (id) { seen[id] = 1; });
+      localStorage.setItem(QUOTES_SEEN_KEY, JSON.stringify(seen));
+      localStorage.setItem(QUOTES_LIKED_KEY, JSON.stringify(quoteLiked));
+    } catch (e) {}
+  }
+  function tasteTerms() {
+    /* إشارات ذوق على الجهاز فقط: مفضلة + كتب بدأها + بحث أخير (من سياق الملف) */
+    var terms = {}, ctx = {};
+    try { if (typeof window.SaadAssistantContext === "function") ctx = window.SaadAssistantContext() || {}; } catch (e) {}
+    var byId = {};
+    (state.books || []).forEach(function (b) { if (b && b.id) byId[b.id] = b; });
+    var addBook = function (id, w) {
+      var b = byId[id]; if (!b) return;
+      [b.category, b.branch, b.authorName].forEach(function (v) { if (v) terms[norm(v)] = (terms[norm(v)] || 0) + w; });
+      (Array.isArray(b.tags) ? b.tags : []).forEach(function (t) { if (t) terms[norm(t)] = (terms[norm(t)] || 0) + w; });
+    };
+    (ctx.favoriteIds || []).forEach(function (id) { addBook(id, 3); });
+    Object.keys(ctx.readingProgress || {}).forEach(function (id) { addBook(id, 1.5); });
+    (ctx.recentSearches || []).slice(0, 5).forEach(function (s) {
+      norm(s).split(" ").forEach(function (w) { if (w.length > 2) terms[w] = (terms[w] || 0) + 1; });
+    });
+    return { terms: terms, isKids: !!ctx.isKids };
+  }
+  function quoteScore(q, taste) {
+    var score = 1, hay = norm([q.category, q.mood, (q.tags || []).join(" "), q.author].join(" "));
+    Object.keys(taste.terms).forEach(function (t) { if (t && hay.indexOf(t) > -1) score += taste.terms[t]; });
+    if (quoteLiked[q.id]) score += 6;
+    if (uiLang() === "en" && q.textEn) score += 2;
+    if (uiLang() === "tr" && q.textTr) score += 2;
+    return score;
+  }
+  function rankedQuotes() {
+    var taste = tasteTerms(), pool = state.quotes.slice();
+    if (taste.isKids) {
+      var kids = pool.filter(function (q) { return /اطفال|أطفال|kids|children|çocuk/i.test([q.category].concat(q.tags || []).join(" ")); });
+      if (kids.length) pool = kids;
+    }
+    return pool.map(function (q) { return { q: q, score: quoteScore(q, taste) }; })
+      .sort(function (a, b) { return b.score - a.score; });
+  }
+  function buildQuoteQueue() {
+    /* خلط موزون بلا إحلال: الأعلى ذوقاً يميل للتقدم، ولا تكرار حتى نهاية الدورة */
+    var ranked = rankedQuotes();
+    var unseen = ranked.filter(function (x) { return !quoteSeen[x.q.id]; });
+    if (!unseen.length && ranked.length) { quoteSeen = {}; unseen = ranked; }
+    quoteQueue = unseen.map(function (x) {
+      return { q: x.q, key: Math.pow(Math.random() || 0.0001, 1 / (1 + x.score)) };
+    }).sort(function (a, b) { return b.key - a.key; }).map(function (x) { return x.q; });
+    if (quoteQueue.length > 1 && quoteQueue[0].id === quoteLastId) quoteQueue.push(quoteQueue.shift());
+    return quoteQueue;
+  }
+  function currentQuote() {
+    if (!state.quotes.length) return null;
+    if (!quoteQueue.length) buildQuoteQueue();
+    return quoteQueue[0] || state.quotes[0];
+  }
+  function advanceQuote() {
+    var cur = quoteQueue.shift();
+    if (cur) { quoteSeen[cur.id] = 1; quoteLastId = cur.id; saveQuotePrefs(); }
+    if (!quoteQueue.length) buildQuoteQueue();
+    state.quoteIdx = 0;
+    return currentQuote();
+  }
+  function setQuotes(list, fromCache) {
+    var cleaned = (list || []).map(cleanQuote).filter(Boolean).slice(0, 300);
+    if (!cleaned.length) return false;
+    var sig = cleaned.map(function (q) { return q.id; }).join(",");
+    var changed = sig !== state.quotes.map(function (q) { return q.id; }).join(",");
+    state.quotes = cleaned;
+    if (!fromCache) {
+      try { localStorage.setItem(QUOTES_CACHE_KEY, JSON.stringify({ at: Date.now(), quotes: cleaned })); } catch (e) {}
+    }
+    if (changed || !quoteQueue.length) buildQuoteQueue();
+    applyQuotePlacement(); paintQuote(true);
+    return true;
+  }
   function loadQuotes() {
-    return fetchJson(API + "/catalog/quotes.json", { cache: "no-store" }).then(function (r) {
+    loadQuotePrefs();
+    /* الكاش أولاً: تظهر المقولات أوفلاين فوراً ثم تُحدّث من السحابة */
+    try {
+      var cached = JSON.parse(localStorage.getItem(QUOTES_CACHE_KEY) || "null");
+      if (cached && Array.isArray(cached.quotes) && cached.quotes.length) setQuotes(cached.quotes, true);
+    } catch (e) {}
+    refreshQuotes();
+    if (quoteRefreshTimer) clearInterval(quoteRefreshTimer);
+    quoteRefreshTimer = setInterval(function () { if (!document.hidden) refreshQuotes(); }, QUOTES_REFRESH_MS);
+    if (!loadQuotes._bound) {
+      loadQuotes._bound = true;
+      window.addEventListener("online", refreshQuotes);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshQuotes(); });
+    }
+  }
+  function refreshQuotes() {
+    return fetchJson(API + "/catalog/quotes.json?lang=" + encodeURIComponent(uiLang()), { cache: "no-store" }).then(function (r) {
       var qs = ((r.json && r.json.quotes) || []).filter(function (q) { return q && q.text; });
-      if (qs.length) { state.quotes = qs; state.quoteIdx = Math.floor(Math.random() * qs.length); }
-      applyQuotePlacement(); paintQuote(true);
-    }).catch(function () {});
+      if (qs.length) setQuotes(qs, false); /* دفعة جديدة تحل محل الكاش وتدخل الدورة */
+    }).catch(function () { /* أوفلاين: يبقى الكاش المعروض */ });
   }
 
   /* ---------- المقولة مكان الوصف + عنوان الدار ---------- */
@@ -568,25 +746,35 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function paintQuote(instant) {
     var q = quoteNode();
     if (!q || !state.quotes.length || !state.flags.quotes) return;
-    var item = state.quotes[state.quoteIdx % state.quotes.length];
-    var sig = String(item.text || "") + "|" + String(item.author || "");
+    var item = currentQuote(); if (!item) return;
+    var loc = quoteText(item);
+    var sig = item.id + "|" + uiLang() + "|" + loc.text + "|" + (loc.author || "");
     if (q.dataset.quoteSig === sig) return;
+    q.setAttribute("data-i18n-skip", "");
+    var fallback = !loc.translated
+      ? '<span class="sa-quote-lang-note" style="opacity:.55;font-size:.72em"> (' + L("", "Arabic", "Arapça") + ")</span>" : "";
     var html = '<span class="sa-quote-line"><span class="sa-quote-mark" aria-hidden="true">❝</span>' +
-      '<span class="sa-quote-text">' + esc(item.text) + '</span>' +
-      '<span class="sa-quote-mark" aria-hidden="true">❞</span></span>' +
-      (item.author ? '<span class="sa-quote-author">' + esc(item.author) + "</span>" : "");
+      '<span class="sa-quote-text" lang="' + loc.lang + '" dir="' + (loc.lang === "ar" ? "rtl" : "ltr") + '">' + esc(loc.text) + "</span>" +
+      '<span class="sa-quote-mark" aria-hidden="true">❞</span>' + fallback + "</span>" +
+      (loc.author ? '<span class="sa-quote-author" lang="' + loc.lang + '">' + esc(loc.author) + "</span>" : "");
     q.dataset.quoteSig = sig;
     if (instant) { q.innerHTML = html; return; }
     q.classList.add("is-fading");
     setTimeout(function () { if (q.dataset.quoteSig === sig) { q.innerHTML = html; } q.classList.remove("is-fading"); }, 340);
   }
   function startQuoteRotation() {
-    if (state.quoteTimer) clearInterval(state.quoteTimer);
-    state.quoteTimer = setInterval(function () {
-      if (!state.flags.quotes || state.quotePaused || document.hidden || state.quotes.length < 2) return;
-      state.quoteIdx = (state.quoteIdx + 1) % state.quotes.length;
-      paintQuote(false);
-    }, QUOTE_MS);
+    if (state.quoteTimer) clearTimeout(state.quoteTimer);
+    var tick = function () {
+      /* فترة عشوائية بين 90 و240 ثانية كل مرة */
+      var wait = 90000 + Math.floor(Math.random() * 150000);
+      state.quoteTimer = setTimeout(function () {
+        if (state.flags.quotes && !state.quotePaused && !document.hidden && state.quotes.length > 1) {
+          advanceQuote(); paintQuote(false);
+        }
+        tick();
+      }, wait);
+    };
+    tick();
   }
 
   /* ---------- المحادثة ---------- */
@@ -732,7 +920,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
   function bindChat(root, preserve) {
     root.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
-      btn.addEventListener("click", function () { handleUser(QUICK[Number(btn.getAttribute("data-sa-quick"))].prompt); });
+      btn.addEventListener("click", function () { handleUser(quickPrompt(QUICK[Number(btn.getAttribute("data-sa-quick"))])); });
     });
     root.querySelectorAll("[data-sa-action]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -850,7 +1038,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     var closeBtn = host.querySelector("#sa-btn-close-panel");
     if (closeBtn) closeBtn.addEventListener("click", function () { state.open = false; paint(); syncDock(); schedulePose(); });
     host.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
-      btn.addEventListener("click", function () { handleUser(QUICK[Number(btn.getAttribute("data-sa-quick"))].prompt); });
+      btn.addEventListener("click", function () { handleUser(quickPrompt(QUICK[Number(btn.getAttribute("data-sa-quick"))])); });
     });
     host.querySelectorAll("[data-sa-action]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -889,7 +1077,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function ensureGreeting() {
     if (state.messages.length) return;
     var brain = window.SaadProfileBrain;
-    if (MODE === "app" && brain) {
+    if (MODE === "app" && brain && uiLang() === "ar") {
       var mem = brain.loadMemory();
       if (mem.length) { state.messages = mem; return; }
       pushMsg("assistant", brain.greeting(state.persona));
@@ -1049,8 +1237,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         actions: navActions("library").concat(MODE === "app" ? navActions("discover") : []) };
     }
     if (has("مقوله", "اقتباس", "حكمه")) {
-      var item = state.quotes[state.quoteIdx % Math.max(1, state.quotes.length)];
-      return { text: item ? ("❝ " + item.text + " ❞" + (item.author ? " — " + item.author : "")) : "المقولات الموثقة تظهر أعلى الصفحة وتتبدل كل دقيقتين." };
+      var ranked = rankedQuotes(); var item = ranked.length ? ranked[0].q : null; var loc = item ? quoteText(item) : null;
+      return { text: item ? ("❝ " + loc.text + " ❞" + (loc.author ? " — " + loc.author : "") + (!loc.translated ? " (" + L("", "Arabic", "Arapça") + ")" : "")) : L("المقولات الموثقة تظهر أعلى الصفحة وتتبدل كل دقيقتين.", "Verified quotes appear at the top of the page and rotate periodically.", "Doğrulanmış alıntılar sayfanın üstünde görünür ve belirli aralıklarla değişir.") };
     }
     if (has("سلام", "مرحبا", "اهلا", "هلا") && q.length < 30) {
       return { text: meta().shortGreeting, actions: navActions("library").concat(navActions("subscriptions")) };
@@ -1102,7 +1290,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         pushMsg("assistant", reply.text, { books: reply.books, actions: reply.actions });
         paint();
       };
-      var preLocal = localReply(text);
+      var preLocal = localReplyL(text);
       if (preLocal && preLocal.direct) { finish(preLocal); return; }
       if (state.aiAvailable === false && Date.now() - (state.aiAbsentAt || 0) < 5 * 60 * 1000) { finish(preLocal); return; }
       var history = state.messages.slice(-8).map(function (m) { return { role: m.role, content: m.text }; });
@@ -1114,7 +1302,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (idToken) reqHeaders.Authorization = "Bearer " + idToken;
         return fetchJson(API + "/ai/chat", {
           method: "POST", headers: reqHeaders,
-          body: JSON.stringify({ message: text, context: "الشخصية: " + state.persona + "، الوضع: " + MODE + (window.SaadProfileBrain ? "؛ " + window.SaadProfileBrain.contextForAi() : ""), messages: history, mode: MODE, surface: MODE, persona: state.persona })
+          body: JSON.stringify({ message: text, language: uiLang(), context: "الشخصية: " + state.persona + "، الوضع: " + MODE + "، لغة الرد: " + uiLang() + (window.SaadProfileBrain ? "؛ " + window.SaadProfileBrain.contextForAi() : ""), messages: history, mode: MODE, surface: MODE, persona: state.persona })
         }, 30000);
       }).then(function (r) {
         var replyText = r.json && (r.json.reply || r.json.text || r.json.message);
@@ -1126,9 +1314,9 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
           finish({ text: String(replyText), books: wantsBooks ? local.books : null, actions: wantsBooks ? local.actions : null });
         } else {
           markAiAbsent(r.status);
-          finish(localReply(text));
+          finish(localReplyL(text));
         }
-      }).catch(function () { markAiAbsent(0); finish(localReply(text)); });
+      }).catch(function () { markAiAbsent(0); finish(localReplyL(text)); });
     });
   }
 
@@ -1500,7 +1688,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       window.visualViewport.addEventListener("resize", syncChatHeight);
       window.visualViewport.addEventListener("scroll", syncChatHeight);
     }
-    window.SafaqatAssistant = { open: function () { toggleAssistant(); }, mode: MODE };
+    window.addEventListener("saad:langchange", function () { var q = quoteNode(); if (q) q.dataset.quoteSig = ""; buildQuoteQueue(); paintQuote(true); paint(); syncDock(); });
+    window.SafaqatAssistant = { open: function () { toggleAssistant(); }, mode: MODE, language: uiLang,
+      quotes: { current: currentQuote, ranked: function () { return rankedQuotes().map(function (x) { return { quote: x.q, score: x.score }; }); },
+        next: function () { advanceQuote(); paintQuote(true); return currentQuote(); },
+        likeCurrent: function () { var c = currentQuote(); if (c) { quoteLiked[c.id] = quoteLiked[c.id] ? 0 : 1; if (!quoteLiked[c.id]) delete quoteLiked[c.id]; saveQuotePrefs(); } return c; },
+        refresh: refreshQuotes } };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
