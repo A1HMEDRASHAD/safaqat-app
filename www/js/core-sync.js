@@ -1191,6 +1191,18 @@ function matchAuthorRoleForCurrentUser() {
   const matched = Store.authors.find((a) => a.linkedEmail && a.linkedEmail === email) || null;
   Store.roles.authorProfile = matched;
   Store.roles.isAuthor = Boolean(matched || Store.userDoc?.isAuthor === true);
+  // بعد ترحيل linkedEmail إلى authors_private لا يصل البريد التطبيق؛
+  // الجسر يطابق بريد التوكن ويعيد مؤلف الحساب نفسه فقط.
+  if (!matched && Store.user) {
+    BridgeClient.getMyAuthor().then((mine) => {
+      if (!mine || Store.user?.email?.toLowerCase().trim() !== email) return;
+      const profile = Store.authors.find((a) => a.id === mine.id) ||
+        normalizeAuthorRecord(mine.id, { ...mine, hasLinkedEmail: true });
+      Store.roles.authorProfile = profile;
+      Store.roles.isAuthor = true;
+      emitStore("author_role_matched");
+    }).catch(() => {});
+  }
 }
 
 async function resolveCloudRoles(email) {

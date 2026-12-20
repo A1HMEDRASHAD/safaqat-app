@@ -667,6 +667,18 @@ export const BridgeClient = {
     return data;
   },
 
+  /** مؤلف الحساب المرتبط ببريده من authors_private عند الجسر. */
+  async getMyAuthor() {
+    const token = await this.getIdToken(false);
+    if (!token) return null;
+    const res = await fetch(`${BRIDGE_BASE_URL}/authors/me`, {
+      headers: { Authorization: `Bearer ${token}` }, mode: "cors"
+    }).catch(() => null);
+    if (!res?.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    return data.author || null;
+  },
+
   async registerDevice() {
     return this.deviceRequest("/devices/register", {
       method: "POST",
