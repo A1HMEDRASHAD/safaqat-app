@@ -654,9 +654,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function chatBodyHtml(m) {
     return '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
       '<button type="button" class="sa-scroll-bottom" id="sa-scroll-bottom" aria-label="النزول إلى آخر رسالة"><i data-lucide="chevron-down"></i></button>' +
-      '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
-        return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '"' + (state.busy ? " disabled" : "") + '>' + esc(q.label) + "</button>";
-      }).join("") + "</div>" +
+
       '<form class="sa-input-form" id="sa-widget-form"><textarea id="sa-widget-input" class="sa-input-field" rows="1" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..." autocomplete="off" aria-label="اكتب رسالتك إلى ' + esc(m.name) + '">' + esc(state.draft || "") + "</textarea>" +
       (state.busy
         ? '<button type="button" class="sa-send-btn is-stop" id="sa-stop-btn" aria-label="إيقاف الرد"><i data-lucide="square"></i></button>'
@@ -831,10 +829,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
             "<div><h3>" + esc(m.name) + '</h3><span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></div></div>" +
             '<div class="sa-panel-head-actions"><button type="button" class="sa-icon-btn" id="sa-btn-expand-chat" aria-label="فتح المحادثة صفحة كاملة"><i data-lucide="expand"></i></button><button type="button" class="sa-icon-btn" id="sa-btn-close-panel" aria-label="إغلاق نافذة المساعدة"><i data-lucide="x"></i></button></div></div>' +
           "</div>" +
-          '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
-          '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
-            return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '"' + (state.busy ? " disabled" : "") + '>' + esc(q.label) + "</button>";
-          }).join("") + "</div>" +
+          '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" + +
           '<form class="sa-input-form" id="sa-widget-form"' + (state.busy ? ' aria-busy="true"' : "") + '><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..." autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
           '<button type="submit" class="sa-send-btn" ' + (state.busy ? 'disabled aria-busy="true"' : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
         "</section>" : "");
@@ -891,10 +886,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (MODE === "app" && brain) {
       var mem = brain.loadMemory();
       if (mem.length) { state.messages = mem; return; }
-      pushMsg("assistant", brain.greeting(state.persona), { actions: navActions("library").concat(navActions("subscriptions")) });
+      pushMsg("assistant", brain.greeting(state.persona));
       return;
     }
-    pushMsg("assistant", meta().shortGreeting, { actions: navActions("library").concat(navActions("subscriptions")) });
+    pushMsg("assistant", meta().shortGreeting);
   }
 
   /* ---------- عقل محلي فوق الكتالوج (بديل عند 501) ---------- */
@@ -1030,11 +1025,18 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         }
       }
     }
+    if (has("اشتري", "اشتر", "اطلب الكتاب", "شراء")) {
+      var buyFound = searchBooks(text, 1);
+      return { text: MODE === "app"
+        ? "داخل SAAD لا شراء للكتب، التطبيق للقراءة باشتراكك. أقدر أعرض الكتاب هنا، وإن وافقت أفتح لك شراءه في متجر الدار حيث تنفذ ببطاقة موافقة وعنوانك."
+        : "أعرضه لك هنا، وإن وافقت أفتح شراءه في المتجر ببطاقة موافقة وعنوانك.",
+        books: buyFound.length ? buyFound : null, direct: true };
+    }
     if (has("اشتراك", "باقه", "باقات", "vip", "عضويه")) {
       return { text: "باقات اشتراك تطبيق SAAD تفتح لك القراءة الرقمية المحمية في التطبيق، والاشتراك يتم من متجر الدار بحسابك الموثّق. أنقلك إليها؟", actions: navActions("subscriptions") };
     }
     if (has("طلب", "فاتوره", "فواتير", "سله", "شحن", "دفع")) {
-      return { text: "حسابك وإعداداتك داخل التطبيق، أنقلك إليها مباشرة؟", actions: navActions("orders") };
+      return { text: "فواتيرك وطلباتك محفوظة في حسابك بالمتجر، أفتحها لك مباشرة من هنا:", actions: navActions("orders"), direct: true };
     }
     if (has("مكتبتي", "مكتبة", "رفوف", "تصفح", "اكتشف")) {
       return { text: MODE === "app" ? "أنقلك إلى مكتبتك أو صفحة الاكتشاف داخل التطبيق؟" : "المكتبة الحية في هذه الصفحة تعرض إصدارات الدار الحالية. أنقلك إليها؟",
@@ -1069,8 +1071,9 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         }).slice(0, 3);
       if (picks.length) return { text: "أرشّح لك من إصدارات الدار الحالية:", books: picks };
     }
-    return { text: "أستطيع مساعدتك في اختيار كتاب من كتالوج الدار، أو نقلك للمكتبة والباقات وطلباتك. جرّب: «رشّح لي رواية» أو اكتب اسم كتاب أو مؤلف.",
-      actions: navActions("library").concat(navActions("subscriptions")) };
+    if (has("شكرا", "تسلم", "يعطيك العافيه")) return { text: "العفو، أنا معك. نكمل في إيش؟" };
+    if (has("كيف حالك", "عامل ايه", "اخبارك", "شلونك")) return { text: "بخير الحمد لله، مبسوط إني معك. أنت كيفك اليوم؟" };
+    return { text: "فهمتك. حدّد لي أكثر عن «" + String(text).slice(0, 60) + "» وأمشي معك خطوة بخطوة، أو اكتب اسم كتاب أعرضه لك هنا مباشرة." };
   }
 
   function markAiAbsent(status) {
@@ -1112,7 +1115,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (r.ok && replyText) {
           state.aiAvailable = true;
           var local = localReply(text);
-          finish({ text: String(replyText), books: local.books, actions: local.actions });
+          var wantsBooks = /(كتاب|روايه|رشح|اقترح|ابحث|دور|مؤلف|قراءه)/.test(norm(text));
+          finish({ text: String(replyText), books: wantsBooks ? local.books : null, actions: wantsBooks ? local.actions : null });
         } else {
           markAiAbsent(r.status);
           finish(localReply(text));
