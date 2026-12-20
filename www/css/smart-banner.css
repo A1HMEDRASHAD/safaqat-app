@@ -1,0 +1,18 @@
+/* بانر ذكي متكيف — Gemini Neon مرتفع، هوية Garnet الحالية الأخف #C4324B */
+.site-banner,.saad-header,.app-banner,.site-header{transition:opacity 180ms ease}
+.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner,.site-header .header-island{transition:min-block-size 180ms ease,padding 180ms ease,background-color 180ms ease}
+.banner-logo-link,.header-brand,.banner-logo-btn,.brand-cluster{transition:transform 180ms ease;transform-origin:right center}
+[data-banner-mode="compact"] .banner-inner,[data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .banner-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:52px!important;padding-block:4px!important}
+[data-banner-mode="compact"] .banner-logo-link,[data-banner-mode="compact"] .header-brand,[data-banner-mode="compact"] .banner-logo-btn,[data-banner-mode="compact-route"] .banner-logo-link,[data-banner-mode="compact-route"] .header-brand,[data-banner-mode="compact-route"] .banner-logo-btn{transform:scale(.8)}
+[data-banner-mode="focus"] #btn-store-theme,[data-banner-mode="focus"] #btn-open-smart-search,[data-banner-mode="focus"] #btn-saad-theme,[data-banner-mode="focus"] #btn-kontrol-theme,[data-banner-mode="focus"] #btn-open-search-overlay{display:none!important}
+[data-banner-mode="hidden"]{display:none!important}
+/* سلة صريحة دائماً في المتجر، لا داخل الملف الشخصي */
+#btn-banner-cart{position:relative;flex-shrink:0}
+#btn-banner-cart svg{inline-size:22px;block-size:22px}
+#header-cart-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;min-inline-size:18px;block-size:18px;padding-inline:4px;border-radius:999px;background:#A3243A;color:#FFF8F4;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+@media(max-width:380px){
+ .site-banner .banner-logo-link{max-width:calc(100vw - 236px)!important}
+ .saad-header .header-brand,.app-banner .banner-logo-btn{max-width:calc(100vw - 188px)!important}
+ .banner-actions,.header-actions{gap:4px!important}
+}
+@media(prefers-reduced-motion:reduce){.site-banner,.saad-header,.app-banner,.site-header,.banner-logo-link,.header-brand,.banner-logo-btn{transition:none!important}}
