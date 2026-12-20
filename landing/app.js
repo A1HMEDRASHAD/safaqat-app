@@ -75,6 +75,15 @@ const State = {
 };
 
 
+// شارة التوثيق الصارمة: علما الجسر معاً (موثّق من الكنترول + بريد مضاف).
+// أي علم ناقص = لا شارة أبداً، وكاش قديم بعلم واحد يسقط إلى غير موثّق.
+function isStrictBookAuthorVerified(book) {
+  return Boolean(book) && book.authorVerified === true && book.authorHasLinkedEmail === true;
+}
+function verifiedBadgeHtml(label = "") {
+  return `<span class="verified-crimson" title="مؤلف موثّق لدى الدار"><i data-lucide="badge-check"></i>${label ? `<span class="verified-crimson-label">${label}</span>` : ""}</span>`;
+}
+
 /* ============================================================================
  * 3. أدوات مساعدة آمنة (بدون أي إيموجي)
  * ========================================================================== */
@@ -317,7 +326,7 @@ function openBookQuickModal(book) {
           <div class="live-book-author">
             <i data-lucide="feather"></i>
             <span>${escapeHtml(book.authorName || "مؤلف الدار")}</span>
-            ${book.authorVerified ? `<span class="verified-label"><i data-lucide="badge-check" class="verified-dot"></i>مؤلف موثّق لدى الدار</span>` : `<span style="color:var(--text-secondary);font-size:0.8rem;">غير موثّق بعد</span>`}
+            ${isStrictBookAuthorVerified(book) ? verifiedBadgeHtml("مؤلف موثّق لدى الدار") : `<span style="color:var(--text-secondary);font-size:0.8rem;">غير موثّق بعد</span>`}
             ${book.authorUrl ? `<a href="${escapeHtml(book.authorUrl)}" target="_blank" rel="noopener" style="font-size:0.82rem;">صفحة المؤلف بالمتجر</a>` : ""}
           </div>
           ${canBuyPaper ? `
@@ -893,7 +902,7 @@ function renderLiveCatalog() {
     if (State.availabilityFilter === "digital" && book.availability === "paper_only") return false;
     if (State.availabilityFilter === "paper" && book.availability === "ebook_only") return false;
     if (State.availabilityFilter === "free" && !book.isFree) return false;
-    if (State.verifiedOnly && !book.authorVerified) return false;
+    if (State.verifiedOnly && !isStrictBookAuthorVerified(book)) return false;
     return true;
   }).map((book) => ({ book, score: tokens.length ? bookSearchScore(book, tokens) : 0 }))
     .filter((x) => !tokens.length || x.score > 0);
@@ -970,7 +979,7 @@ function renderLiveCatalog() {
               <div class="live-book-author">
                 <i data-lucide="feather"></i>
                 <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(book.authorName || "مؤلف الدار")}</span>
-                ${isVerified ? `<span class="verified-label" title="مؤلف موثّق لدى الدار"><i data-lucide="badge-check" class="verified-dot"></i>موثّق</span>` : ""}
+                ${isVerified ? verifiedBadgeHtml("موثّق") : ""}
               </div>
 
               <div class="live-book-foot">
@@ -1112,8 +1121,8 @@ async function loadLiveStoreData() {
     }
     if (!(d?.books?.length)) throw new Error("catalog-empty");
     try { localStorage.setItem("saad_catalog_cache_v1", JSON.stringify(d)); } catch (_) {}
-    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,authorVerified:b.authorVerified===true,authorUrl:safeHttps(b.authorUrl),category:b.category,branch:b.branch||"",description:b.description||"",tags:Array.isArray(b.tags)?b.tags:[],availability:b.availability||"",isFree:b.isFree===true,isFeatured:b.isFeatured===true,pages:Number(b.pages||0),publishYear:Number(b.publishYear||0),rating:Number(b.rating||0),paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.coverUrl || b.cover),url:safeHttps(b.url),paperStock:1,hasDigitalCopy:b.availability!=="paper_only",updatedAt:b.updatedAt||""}));
-    State.verifiedAuthorIds=new Set(State.books.filter(b=>b.authorVerified&&b.authorId).map(b=>b.authorId));
+    State.books = (d.books||[]).filter(b=>b.title).map(b=>({id:b.id,title:b.title,authorId:b.authorId,authorName:b.authorName,authorVerified:b.authorVerified===true&&b.authorHasLinkedEmail===true,authorHasLinkedEmail:b.authorHasLinkedEmail===true,authorUrl:safeHttps(b.authorUrl),category:b.category,branch:b.branch||"",description:b.description||"",tags:Array.isArray(b.tags)?b.tags:[],availability:b.availability||"",isFree:b.isFree===true,isFeatured:b.isFeatured===true,pages:Number(b.pages||0),publishYear:Number(b.publishYear||0),rating:Number(b.rating||0),paperPrice:b.paperPrice,oldPaperPrice:b.oldPaperPrice,coverUrl:safeHttps(b.coverUrl || b.cover),url:safeHttps(b.url),paperStock:1,hasDigitalCopy:b.availability!=="paper_only",updatedAt:b.updatedAt||""}));
+    State.verifiedAuthorIds=new Set(State.books.filter(b=>isStrictBookAuthorVerified(b)&&b.authorId).map(b=>b.authorId));
     const cats=[...new Set(State.books.map(b=>b.category).filter(Boolean))];
     State.categories=cats.map((name,i)=>({id:"cat"+i,name}));
     State.authorsCount=Number(d.authorsCount||0)||new Set(State.books.map(b=>b.authorName).filter(Boolean)).size;

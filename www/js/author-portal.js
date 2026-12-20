@@ -21,7 +21,9 @@ import {
   fetchBookReviewsAndComments,
   loadInitialCoreData,
   getUserDisplayName,
-  getUserAvatarUrl
+  getUserAvatarUrl,
+  isStrictlyVerifiedAuthor,
+  verifiedBadgeHtml
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 
@@ -93,7 +95,9 @@ function resolveActiveAuthorProfile() {
       bio: "",
       avatarUrl: getUserAvatarUrl(),
       followersCount: 0,
-      verified: true,
+      verified: false,
+      isVerified: false,
+      hasLinkedEmail: false,
       isVirtual: true
     };
   }
@@ -373,7 +377,8 @@ function openAuthorReplySheet({ item, author, ctx, onSaved }) {
           userId: Store.user.uid,
           userName: author.name,
           userAvatar: getAuthorAvatarUrl(author) || getUserAvatarUrl(),
-          isVerifiedAuthor: true,
+          isVerifiedAuthor: isStrictlyVerifiedAuthor(author),
+          verifiedAuthorId: isStrictlyVerifiedAuthor(author) ? author.id : "",
           replyToUser: item.userName,
           text: `@${item.userName}: ${replyText}`,
           likesCount: 0,
@@ -515,7 +520,7 @@ export async function renderAuthorPortal(container, ctx) {
             </span>
             <h1 style="font-size:1.22rem;display:flex;align-items:center;gap:6px;">
               <span class="dir-auto">${ctx.escapeHtml(author.name)}</span>
-              <span class="verified-badge"><i data-lucide="badge-check"></i></span>
+              ${isStrictlyVerifiedAuthor(author) ? verifiedBadgeHtml() : ""}
             </h1>
             <small style="color:var(--text-muted);font-size:0.8rem;">
               ${authorBooks.length} إصدار • ${formatNumberArabic(author.followersCount)} متابع • متوسط التقييم ${avgRating}
@@ -874,7 +879,7 @@ async function renderPortalInteractionsTab(slot, author, authorBooks, ctx, refre
                 ? `
               <div class="author-reply-box">
                 <span class="author-reply-label">
-                  <i data-lucide="badge-check"></i>
+                  ${isStrictlyVerifiedAuthor(author) ? verifiedBadgeHtml() : `<i data-lucide="corner-down-left"></i>`}
                   <span>ردّ ${ctx.escapeHtml(item.authorReplyBy || author.name)}</span>
                 </span>
                 <p class="dir-auto" style="font-size:0.86rem;line-height:1.7;">${ctx.escapeHtml(item.authorReply)}</p>

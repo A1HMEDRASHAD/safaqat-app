@@ -38,7 +38,11 @@ import {
   submitSupportTicket,
   refreshBookFromCloud,
   refreshEntitlementState,
-  buildOfflineEntitlement
+  buildOfflineEntitlement,
+  isStrictlyVerifiedAuthor,
+  isBookAuthorVerified,
+  isStrictVerifiedInteraction,
+  verifiedBadgeHtml
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 
@@ -331,7 +335,7 @@ function openQuickPeekSheet(book, ctx) {
           <h3 class="dir-auto" style="font-size:1.12rem;">${ctx.escapeHtml(book.title)}</h3>
           <button type="button" class="book-card-author" id="qp-open-author">
             <span>${ctx.escapeHtml(book.authorName)}</span>
-            <span class="verified-badge"><i data-lucide="badge-check"></i></span>
+            ${isBookAuthorVerified(book) ? verifiedBadgeHtml() : ""}
           </button>
           <div class="quick-peek-stats">
             ${
@@ -615,7 +619,7 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
           data-open-author="${ctx.escapeHtml(resolveAuthorRouteId(book.authorId, book.authorName))}"
         >
           <span>${ctx.escapeHtml(book.authorName)}</span>
-          <span class="verified-badge" aria-hidden="true"><i data-lucide="badge-check"></i></span>
+          ${isBookAuthorVerified(book) ? verifiedBadgeHtml() : ""}
         </button>
         ${
           mode === "list" && book.description
@@ -846,7 +850,7 @@ function renderAuthorsPulseHtml(ctx) {
                   <div class="author-chip-info">
                     <strong>
                       <span>${ctx.escapeHtml(a.name)}</span>
-                      <span class="verified-badge"><i data-lucide="badge-check"></i></span>
+                      ${isStrictlyVerifiedAuthor(a) ? verifiedBadgeHtml() : ""}
                     </strong>
                     <small>${count} إصدار • ${a.followersCount} متابع</small>
                   </div>
@@ -888,7 +892,7 @@ function renderAuthorsPulseHtml(ctx) {
                     <div style="min-width:0;flex:1;">
                       <strong style="font-size:0.88rem;display:inline-flex;align-items:center;gap:4px;">
                         <span>${ctx.escapeHtml(name)}</span>
-                        <span class="verified-badge"><i data-lucide="badge-check"></i></span>
+                        ${isStrictlyVerifiedAuthor(author) ? verifiedBadgeHtml() : ""}
                       </strong>
                       ${s.bookTitle ? `<small style="display:block;font-size:0.75rem;color:var(--text-muted);">${ctx.escapeHtml(s.bookTitle)}</small>` : ""}
                     </div>
@@ -1512,7 +1516,7 @@ export async function renderBookDetail(container, ctx, bookId) {
           <button type="button" class="book-card-author" style="margin-top:6px;font-size:0.95rem;" id="btn-detail-author">
             <i data-lucide="feather" style="width:16px;height:16px;color:var(--crimson-primary);"></i>
             <span>${ctx.escapeHtml(book.authorName)}</span>
-            <span class="verified-badge"><i data-lucide="badge-check"></i></span>
+            ${isBookAuthorVerified(book) ? verifiedBadgeHtml() : ""}
           </button>
         </div>
 
@@ -1853,7 +1857,7 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
                   <div class="interaction-head">
                     <div style="display:flex;align-items:center;gap:6px;">
                       <strong>${ctx.escapeHtml(r.userName || "قارئ")}</strong>
-                      ${r.isVerifiedAuthor ? `<span class="verified-badge"><i data-lucide="badge-check"></i></span>` : ""}
+                      ${isStrictVerifiedInteraction(r) ? verifiedBadgeHtml() : ""}
                     </div>
                     <small style="color:var(--text-muted);">${ctx.escapeHtml(formatArabicDate(r.createdMs))}</small>
                   </div>
@@ -1916,7 +1920,7 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
                   <div class="interaction-head">
                     <div style="display:flex;align-items:center;gap:6px;">
                       <strong>${ctx.escapeHtml(c.userName || "قارئ")}</strong>
-                      ${c.isVerifiedAuthor ? `<span class="verified-badge"><i data-lucide="badge-check"></i></span>` : ""}
+                      ${isStrictVerifiedInteraction(c) ? verifiedBadgeHtml() : ""}
                     </div>
                     <small style="color:var(--text-muted);">${ctx.escapeHtml(formatArabicDate(c.createdMs))}</small>
                   </div>
@@ -2155,7 +2159,9 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
       avatarUrl: "",
       bannerUrl: "",
       followersCount: 0,
-      verified: true,
+      verified: false,
+      isVerified: false,
+      hasLinkedEmail: false,
       socialLinks: {},
       isVirtual: true
     };
@@ -2265,7 +2271,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
           <div style="margin-top:12px;">
             <h1 style="font-size:1.38rem;display:inline-flex;align-items:center;gap:7px;">
               <span>${ctx.escapeHtml(author.name)}</span>
-              ${author.verified !== false ? `<span class="verified-badge"><i data-lucide="badge-check"></i></span>` : ""}
+              ${isStrictlyVerifiedAuthor(author) ? verifiedBadgeHtml() : ""}
             </h1>
 
             <div class="author-stats-pills">
@@ -2279,6 +2285,17 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
               author.bio
                 ? `<p class="dir-auto" style="margin-top:12px;color:var(--text-secondary);font-size:0.92rem;line-height:1.85;white-space:pre-line;">${ctx.escapeHtml(author.bio)}</p>`
                 : ""
+            }
+
+            ${
+              isStrictlyVerifiedAuthor(author)
+                ? ""
+                : `<p style="margin-top:10px;">
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-author-verify-request">
+                      <i data-lucide="badge-check"></i>
+                      <span>هل أنت هذا الكاتب؟ وثّق حسابك</span>
+                    </button>
+                  </p>`
             }
 
             ${
@@ -2369,6 +2386,45 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
   bindCardDelegates(container, authorBooks, ctx);
 
   container.querySelector("#btn-author-follow")?.addEventListener("click", handleToggleFollow);
+
+  container.querySelector("#btn-author-verify-request")?.addEventListener("click", () => {
+    const message = [
+      "السلام عليكم دار صفقات كتابية،",
+      "أنا الكاتب/ة [الاسم]، وأرغب في توثيق حسابي ككاتب لدى الدار.",
+      "بريدي الإلكتروني: [البريد]",
+      "أرجو إرشادي إلى الخطوات التالية، وشكراً لكم."
+    ].join("\n");
+    const slot = ctx.openSheet({
+      title: "توثيق حساب الكاتب",
+      icon: "badge-check",
+      bodyHtml: `
+        <p style="line-height:1.9;color:var(--text-secondary);font-size:0.9rem;">
+          تواصل مع دار صفقات كتابية عبر قنوات التواصل الرسمية للدار، وأرسل لها
+          الرسالة التالية بعد تعبئة اسمك وبريدك الإلكتروني مكان [الاسم] و[البريد].
+          ستتحقق الدار من هويتك وأعمالك ثم ترد عليك بالخطوات التالية.
+        </p>
+        <div class="field-group" style="margin-top:14px;">
+          <label class="field-label" for="verify-request-message">رسالة جاهزة للإرسال</label>
+          <textarea id="verify-request-message" class="field-textarea" rows="5" readonly>${ctx.escapeHtml(message)}</textarea>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="btn-verify-request-copy" style="margin-top:12px;">
+          <i data-lucide="copy"></i>
+          <span>نسخ الرسالة</span>
+        </button>
+      `
+    });
+    slot?.querySelector("#btn-verify-request-copy")?.addEventListener("click", async () => {
+      const field = slot.querySelector("#verify-request-message");
+      try {
+        await navigator.clipboard.writeText(field?.value || message);
+        ctx.showToast("تم نسخ الرسالة، عبّئ اسمك وبريدك ثم أرسلها إلى الدار.", "success");
+      } catch (_) {
+        field?.focus();
+        field?.select();
+        ctx.showToast("حدّدنا الرسالة لك، انسخها يدوياً ثم أرسلها إلى الدار.", "default", 3000);
+      }
+    });
+  });
 
   container.querySelectorAll("[data-author-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {

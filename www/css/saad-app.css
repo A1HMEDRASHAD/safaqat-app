@@ -1175,17 +1175,21 @@ svg.lucide {
   white-space: nowrap;
 }
 
-.verified-badge {
+/* شارة التوثيق القرمزية — نفس شكل شارة الموقع verified-crimson حرفياً */
+.verified-crimson {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--crimson-primary);
+  color: var(--crimson-badge, #C4324B);
   flex-shrink: 0;
 }
 
-.verified-badge svg {
-  width: 15px;
-  height: 15px;
+.verified-crimson i,
+.verified-crimson svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--crimson-badge, #C4324B);
+  color: #fff;
 }
 
 .book-card-meta {

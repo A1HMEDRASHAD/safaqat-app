@@ -1385,9 +1385,6 @@ main,
   flex-shrink: 0;
 }
 
-.live-book-author .verified-dot {
-  color: var(--brand-600);
-}
 
 .live-book-foot {
   margin-top: auto;
@@ -2195,8 +2192,10 @@ img, svg, video { max-width: 100%; }
 }
 
 /* بحث عميق وتوثيق مؤلف */
-.verified-label{display:inline-flex;align-items:center;gap:3px;color:#0a7d42;font-size:.72rem;font-weight:700;white-space:nowrap}
-.verified-label svg{width:14px;height:14px}
+/* شارة التوثيق القرمزية — نفس شكل شارة الموقع verified-crimson حرفياً */
+.verified-crimson{display:inline-flex;align-items:center;justify-content:center;gap:3px;color:var(--crimson-badge,#C4324B);flex-shrink:0;white-space:nowrap}
+.verified-crimson i,.verified-crimson svg{width:16px;height:16px;fill:var(--crimson-badge,#C4324B);color:#fff;flex-shrink:0}
+.verified-crimson-label{font-size:.72rem;font-weight:700;color:var(--crimson-badge,#C4324B)}
 .catalog-filters select{background:rgba(255,255,255,.75);border:1px solid var(--glass-stroke,#e5d5d5);font:inherit;color:inherit}
 .catalog-filters svg{width:16px;height:16px}
 

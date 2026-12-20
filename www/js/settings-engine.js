@@ -6,6 +6,12 @@
 
 import {
   auth,
+  db,
+  collection,
+  doc,
+  getDocs,
+  serverTimestamp,
+  writeBatch,
   APP_VERSION,
   PUBLIC_SITE_URL,
   PRIVACY_POLICY_URL,
@@ -36,6 +42,11 @@ import {
   submitSupportTicket,
   loadInitialCoreData
 } from "./core-sync.js";
+import {
+  MAX_ADDRESSES, normalizeAddress, validateAddress, sortAddresses,
+  planDefaultChange, planDelete, canAddAddress,
+  addressFullLine, addressTitle, safeMapsUrl
+} from "./address-book.js";
 import {
   haptic,
   Biometrics,
@@ -874,6 +885,17 @@ export async function renderSettings(container, ctx) {
           : ""
       }
 
+      <!-- عناوين الشحن المحفوظة سحابياً في الحساب (نفس مجموعة المتجر) -->
+      <section class="glass-card" id="set-addresses-section" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="map-pin" class="section-title-icon"></i>
+            <h2 class="section-title">عناوين الشحن المحفوظة</h2>
+          </div>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);">جارٍ تحميل عناوينك المحفوظة…</p>
+      </section>
+
       <!-- شريط إنجازات القراءة والاستماع للملف النشط -->
       <section class="reading-streak-banner">
         <div class="streak-metric">
@@ -1229,6 +1251,7 @@ export async function renderSettings(container, ctx) {
 
   ctx.refreshIcons(container);
   loadSubscriptionDevices(container, ctx);
+  loadSavedAddresses(container, ctx);
 
   container.querySelector("#btn-set-back")?.addEventListener("click", () => ctx.goBack("discover"));
   container.querySelectorAll("[data-app-theme]").forEach((btn) => {
@@ -1571,6 +1594,311 @@ async function loadSubscriptionDevices(container, ctx) {
         ctx.showToast(err?.message || "تعذر إلغاء الجهاز.", "danger");
       }
     });
+  });
+}
+
+
+/* ============================================================================
+ * عناوين الشحن المحفوظة سحابياً: users/{uid}/addresses (خاصة بالحساب،
+ * نفس مجموعة المتجر — عنوان يُحفظ هنا يظهر هناك والعكس). SAAD بلا طلب
+ * شراء ورقي، فالإدارة كاملة هنا والاختيار عند الطلب في المتجر.
+ * الافتراضي واحد دائماً بدفعة ذرية، وحذفه يرقّي أقدم الباقي.
+ * ========================================================================== */
+
+let savedAddressesCache = [];
+let savedAddressesUid = null;
+
+function addressesCol() {
+  return collection(db, "users", auth.currentUser.uid, "addresses");
+}
+
+async function loadSavedAddressesData(force = false) {
+  if (!auth.currentUser?.uid) {
+    savedAddressesCache = [];
+    savedAddressesUid = null;
+    return [];
+  }
+  if (!force && savedAddressesUid === auth.currentUser.uid) return savedAddressesCache;
+  const snap = await getDocs(addressesCol());
+  savedAddressesCache = sortAddresses(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  savedAddressesUid = auth.currentUser.uid;
+  return savedAddressesCache;
+}
+
+async function saveSavedAddress(input, existingId = null) {
+  const list = await loadSavedAddressesData(true);
+  const data = normalizeAddress(input);
+  if (!existingId && !canAddAddress(list)) {
+    throw new Error(`وصلت الحد الأقصى (${MAX_ADDRESSES} عنواناً). احذف عنواناً قبل إضافة جديد.`);
+  }
+  if (!existingId && list.length === 0) data.isDefault = true;
+  const batch = writeBatch(db);
+  let id = existingId;
+  if (existingId) {
+    batch.update(doc(addressesCol(), existingId), { ...data, updatedAt: serverTimestamp() });
+    if (!data.isDefault && list.find((a) => a.id === existingId)?.isDefault === true) {
+      const rest = sortAddresses(list.filter((a) => a.id !== existingId));
+      if (rest[0]) batch.update(doc(addressesCol(), rest[0].id), { isDefault: true, updatedAt: serverTimestamp() });
+      else batch.update(doc(addressesCol(), existingId), { isDefault: true, updatedAt: serverTimestamp() });
+    }
+  } else {
+    const ref = doc(addressesCol());
+    id = ref.id;
+    batch.set(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  }
+  if (data.isDefault) {
+    for (const otherId of planDefaultChange(list, id)) {
+      batch.update(doc(addressesCol(), otherId), { isDefault: false, updatedAt: serverTimestamp() });
+    }
+  }
+  await batch.commit();
+  await loadSavedAddressesData(true);
+  return id;
+}
+
+async function setDefaultSavedAddress(id) {
+  const list = await loadSavedAddressesData(true);
+  const batch = writeBatch(db);
+  batch.update(doc(addressesCol(), id), { isDefault: true, updatedAt: serverTimestamp() });
+  for (const otherId of planDefaultChange(list, id)) {
+    batch.update(doc(addressesCol(), otherId), { isDefault: false, updatedAt: serverTimestamp() });
+  }
+  await batch.commit();
+  await loadSavedAddressesData(true);
+}
+
+async function deleteSavedAddress(id) {
+  const list = await loadSavedAddressesData(true);
+  const { promoteId } = planDelete(list, id);
+  const batch = writeBatch(db);
+  batch.delete(doc(addressesCol(), id));
+  if (promoteId) batch.update(doc(addressesCol(), promoteId), { isDefault: true, updatedAt: serverTimestamp() });
+  await batch.commit();
+  await loadSavedAddressesData(true);
+}
+
+async function loadSavedAddresses(container, ctx) {
+  const section = container.querySelector("#set-addresses-section");
+  if (!section) return;
+  const head = (extra = "") => `
+    <div class="section-head" style="margin-bottom:0;">
+      <div class="section-title-group">
+        <i data-lucide="map-pin" class="section-title-icon"></i>
+        <h2 class="section-title">عناوين الشحن المحفوظة</h2>
+      </div>
+      ${extra}
+    </div>`;
+  if (!auth.currentUser) {
+    section.innerHTML = `${head()}
+      <p style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
+        سجّل دخولك لحفظ عناوين شحنك في حسابك؛ تظهر لك هنا وفي متجر الدار عند الطلب.
+      </p>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-set-addr-login" style="width:fit-content;">
+        <i data-lucide="log-in"></i><span>تسجيل الدخول</span>
+      </button>`;
+    ctx.refreshIcons?.(section);
+    section.querySelector("#btn-set-addr-login")?.addEventListener("click", () =>
+      ctx.promptLogin("سجّل دخولك لحفظ عناوين شحنك في حسابك."));
+    return;
+  }
+  let list;
+  try {
+    list = await loadSavedAddressesData(true);
+  } catch (err) {
+    if (!section.isConnected) return;
+    section.innerHTML = `${head()}
+      <p style="font-size:0.85rem;color:var(--text-secondary);">تعذر تحميل عناوينك المحفوظة: ${ctx.escapeHtml(err?.message || "")}</p>
+      <button type="button" class="btn btn-soft btn-sm" id="btn-set-addr-retry" style="width:fit-content;">
+        <i data-lucide="refresh-cw"></i><span>إعادة المحاولة</span>
+      </button>`;
+    ctx.refreshIcons?.(section);
+    section.querySelector("#btn-set-addr-retry")?.addEventListener("click", (e) => {
+      e.currentTarget.disabled = true;
+      loadSavedAddresses(container, ctx);
+    });
+    return;
+  }
+  if (!section.isConnected) return;
+  const atMax = !canAddAddress(list);
+  section.innerHTML = `${head(`<span class="stat-pill neutral">${list.length} / ${MAX_ADDRESSES}</span>`)}
+    <p style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
+      محفوظة سحابياً في حسابك وحده، وتُختار بضغطة عند الطلب من المتجر. الافتراضي يُعبَّأ تلقائياً.
+    </p>
+    ${list.length === 0
+      ? `<p style="font-size:0.85rem;color:var(--text-secondary);">لا عناوين محفوظة بعد. أضف عنوان منزلك أو عملك مرة واحدة.</p>`
+      : list.map((a) => {
+          const maps = safeMapsUrl(a.mapsUrl);
+          return `
+        <article style="border:1px solid var(--border-hairline,rgba(0,0,0,0.12));border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:5px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <i data-lucide="map-pin" style="width:16px;height:16px;color:var(--sfq-brand,var(--crimson-deep));flex-shrink:0;"></i>
+            <strong>${ctx.escapeHtml(addressTitle(a))}</strong>
+            ${a.isDefault === true ? `<span class="stat-pill"><i data-lucide="star" style="width:13px;height:13px;"></i><span>الافتراضي</span></span>` : ""}
+          </div>
+          <div style="font-size:0.88rem;line-height:1.75;">
+            <div>${ctx.escapeHtml(a.recipientName || "—")} • <span dir="ltr">${ctx.escapeHtml(a.phone || "—")}</span></div>
+            <div>${ctx.escapeHtml(addressFullLine(a) || "—")}</div>
+            ${a.notes ? `<div style="color:var(--text-secondary);">${ctx.escapeHtml(a.notes)}</div>` : ""}
+            ${maps ? `<a href="${ctx.escapeHtml(maps)}" target="_blank" rel="noopener" style="font-weight:700;color:var(--sfq-brand,var(--crimson-deep));">فتح الموقع على الخريطة</a>` : ""}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;">
+            ${a.isDefault === true ? "" : `<button type="button" class="btn btn-soft btn-sm" data-addr-default="${ctx.escapeHtml(a.id)}"><i data-lucide="star"></i><span>تعيين افتراضي</span></button>`}
+            <button type="button" class="btn btn-soft btn-sm" data-addr-edit="${ctx.escapeHtml(a.id)}"><i data-lucide="pencil"></i><span>تعديل</span></button>
+            <button type="button" class="btn btn-soft btn-sm" data-addr-delete="${ctx.escapeHtml(a.id)}"><i data-lucide="trash-2"></i><span>حذف</span></button>
+          </div>
+        </article>`;
+        }).join("")}
+    <button type="button" class="btn btn-primary btn-sm" id="btn-set-addr-add" ${atMax ? "disabled" : ""} style="width:fit-content;">
+      <i data-lucide="plus"></i><span>إضافة عنوان</span>
+    </button>
+    ${atMax ? `<p style="font-size:0.82rem;color:var(--text-secondary);">وصلت الحد الأقصى؛ احذف عنواناً قبل إضافة جديد.</p>` : ""}`;
+  ctx.refreshIcons?.(section);
+
+  const busy = (btn, text) => {
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    const span = btn.querySelector("span");
+    if (span && text) span.textContent = text;
+  };
+  section.querySelector("#btn-set-addr-add")?.addEventListener("click", (e) => {
+    busy(e.currentTarget, "جارٍ الفتح...");
+    openSavedAddressSheet(container, ctx, null);
+  });
+  section.querySelectorAll("[data-addr-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const addr = savedAddressesCache.find((a) => a.id === btn.getAttribute("data-addr-edit"));
+      if (!addr) return ctx.showToast("تعذر العثور على هذا العنوان، حدّث الصفحة.", "warning");
+      busy(btn, "جارٍ الفتح...");
+      openSavedAddressSheet(container, ctx, addr);
+    });
+  });
+  section.querySelectorAll("[data-addr-default]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      busy(btn, "جارٍ التعيين...");
+      try {
+        await setDefaultSavedAddress(btn.getAttribute("data-addr-default"));
+        haptic("success");
+        ctx.showToast("أصبح هذا عنوانك الافتراضي للطلبات.", "success");
+        await loadSavedAddresses(container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر تعيين العنوان الافتراضي.", "danger");
+      }
+    });
+  });
+  section.querySelectorAll("[data-addr-delete]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-addr-delete");
+      const addr = savedAddressesCache.find((a) => a.id === id);
+      const ok = await ctx.confirmAction({
+        title: "حذف العنوان",
+        message: `هل أنت متأكد من حذف عنوان «${addressTitle(addr || {})}» نهائياً من حسابك؟${addr?.isDefault ? " وهو الافتراضي حالياً، وسيصبح أقدم عنوان باقٍ هو الافتراضي." : ""}`,
+        confirmLabel: "نعم، احذف",
+        cancelLabel: "تراجع",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!ok) return;
+      busy(btn, "جارٍ الحذف...");
+      try {
+        await deleteSavedAddress(id);
+        haptic("success");
+        ctx.showToast("حُذف العنوان من حسابك.", "success");
+        await loadSavedAddresses(container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر حذف العنوان.", "danger");
+      }
+    });
+  });
+}
+
+function openSavedAddressSheet(container, ctx, existing = null) {
+  const isEdit = Boolean(existing?.id);
+  const firstAddress = !isEdit && savedAddressesCache.length === 0;
+  const field = (id, label, value, attrs = "") => `
+    <div class="field-group">
+      <label class="field-label" for="${id}">${label}</label>
+      <input type="text" id="${id}" class="field-input" value="${ctx.escapeHtml(value || "")}" ${attrs} />
+    </div>`;
+  const slot = ctx.openSheet({
+    title: isEdit ? "تعديل العنوان المحفوظ" : "إضافة عنوان شحن",
+    icon: "map-pin",
+    bodyHtml: `
+      <form id="form-saved-address" style="display:flex;flex-direction:column;gap:12px;">
+        ${field("saddr-label", "اسم العنوان (المنزل، العمل...)", existing?.label, 'maxlength="40" placeholder="المنزل"')}
+        ${field("saddr-name", "اسم المستلم *", existing?.recipientName || Store.user?.displayName || "")}
+        <div class="field-group">
+          <label class="field-label" for="saddr-phone">رقم الجوال / واتساب *</label>
+          <input type="tel" id="saddr-phone" class="field-input" dir="ltr" placeholder="9665XXXXXXXX" value="${ctx.escapeHtml(existing?.phone || "")}" />
+        </div>
+        ${field("saddr-country", "البلد *", existing?.country, 'placeholder="مصر"')}
+        ${field("saddr-region", "المحافظة / المنطقة", existing?.region)}
+        ${field("saddr-city", "المدينة", existing?.city)}
+        <div class="field-group">
+          <label class="field-label" for="saddr-detail">العنوان التفصيلي (الحي، الشارع، أقرب معلم) *</label>
+          <textarea id="saddr-detail" class="field-textarea" style="min-height:80px;" placeholder="الحي، الشارع، رقم المبنى، وأقرب معلم...">${ctx.escapeHtml(existing?.detail || "")}</textarea>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="saddr-maps">رابط الموقع على الخريطة (اختياري)</label>
+          <input type="url" id="saddr-maps" class="field-input" dir="ltr" placeholder="https://maps.google.com/?q=..." value="${ctx.escapeHtml(existing?.mapsUrl || "")}" />
+        </div>
+        ${field("saddr-notes", "ملاحظات للمندوب (اختياري)", existing?.notes, 'maxlength="300"')}
+        <label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-size:0.9rem;">
+          <input type="checkbox" id="saddr-default" ${existing?.isDefault || firstAddress ? "checked" : ""} />
+          <span>اجعله عنواني الافتراضي عند الطلب${firstAddress ? " (أول عنوان يُحفظ افتراضياً تلقائياً)" : ""}</span>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-saddr-save">
+          <i data-lucide="check"></i>
+          <span>${isEdit ? "حفظ التعديل" : "حفظ العنوان"}</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-block" id="btn-saddr-cancel">
+          <span>إلغاء</span>
+        </button>
+      </form>`
+  });
+  if (!slot) return;
+  slot.querySelector("#btn-saddr-cancel")?.addEventListener("click", () => {
+    ctx.closeSheet();
+    loadSavedAddresses(container, ctx);
+  });
+  slot.querySelector("#form-saved-address")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = (id) => slot.querySelector(id)?.value || "";
+    const input = {
+      label: val("#saddr-label"),
+      recipientName: val("#saddr-name"),
+      phone: val("#saddr-phone"),
+      country: val("#saddr-country"),
+      region: val("#saddr-region"),
+      city: val("#saddr-city"),
+      zoneId: existing?.zoneId || "",
+      detail: val("#saddr-detail"),
+      mapsUrl: val("#saddr-maps"),
+      notes: val("#saddr-notes"),
+      isDefault: slot.querySelector("#saddr-default")?.checked === true
+    };
+    const errors = validateAddress(input);
+    if (errors.length) return ctx.showToast(errors[0], "warning");
+    const btn = slot.querySelector("#btn-saddr-save");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    const span = btn.querySelector("span");
+    if (span) span.textContent = "جارٍ الحفظ...";
+    try {
+      await saveSavedAddress(input, existing?.id || null);
+      haptic("success");
+      ctx.closeSheet();
+      ctx.showToast(isEdit ? "حُفظ تعديل العنوان في حسابك." : "حُفظ العنوان في حسابك.", "success");
+      await loadSavedAddresses(container, ctx);
+    } catch (err) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      if (span) span.textContent = isEdit ? "حفظ التعديل" : "حفظ العنوان";
+      ctx.showToast(err?.message || "تعذر حفظ العنوان حالياً.", "danger");
+    }
   });
 }
 

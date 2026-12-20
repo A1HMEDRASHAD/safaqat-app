@@ -28,6 +28,8 @@ import {
   getUserDisplayName,
   getUserAvatarUrl,
   getVisibleBooks,
+  isBookAuthorVerified,
+  verifiedBadgeHtml,
   LocalVault,
   recordRecentSearch,
   clearRecentSearches,
@@ -437,7 +439,7 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
           data-open-author="${escapeHtml(book.authorId || book.authorName)}"
         >
           <span>${escapeHtml(book.authorName)}</span>
-          <span class="verified-badge" aria-hidden="true"><i data-lucide="badge-check"></i></span>
+          ${isBookAuthorVerified(book) ? verifiedBadgeHtml() : ""}
         </button>
         ${
           showProgress && pct > 0
@@ -1085,6 +1087,49 @@ function resetSaadSearchFilters() {
   renderSmartSearchResults();
 }
 
+function bindHorizontalCapsuleDrag(container) {
+  if (!container) return;
+  container.querySelectorAll(".search-filter-row, .search-subtools, .search-chips-scroll, .ss-authors, .ss-books").forEach((strip) => {
+    if (strip.dataset.dragScrollBound === "1") return;
+    strip.dataset.dragScrollBound = "1";
+    let isDown = false;
+    let startX = 0;
+    let startScroll = 0;
+    let moved = false;
+    strip.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      isDown = true;
+      moved = false;
+      startX = e.clientX;
+      startScroll = strip.scrollLeft;
+    });
+    strip.addEventListener("pointermove", (e) => {
+      if (!isDown) return;
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 5) {
+        moved = true;
+        strip.classList.add("is-dragging");
+      }
+      if (moved) strip.scrollLeft = startScroll - dx;
+    });
+    const endDrag = () => {
+      if (!isDown) return;
+      isDown = false;
+      strip.classList.remove("is-dragging");
+    };
+    strip.addEventListener("pointerup", endDrag);
+    strip.addEventListener("pointercancel", endDrag);
+    strip.addEventListener("pointerleave", endDrag);
+    strip.addEventListener("click", (e) => {
+      if (moved) {
+        e.preventDefault();
+        e.stopPropagation();
+        moved = false;
+      }
+    }, true);
+  });
+}
+
 function openSmartSearch() { haptic("light"); navigate("search"); }
 async function renderSearchPage(params) {
   currentRouteKey = "search";
@@ -1104,6 +1149,8 @@ async function renderSearchPage(params) {
   els.searchInput.value = params.get("q") || "";
   els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
   syncSaadSearchControlsUI();
+  refreshIcons(els.searchPage);
+  bindHorizontalCapsuleDrag(els.searchPage);
 
   const [locals, offlineBooks, offlineEpisodes] = await Promise.all([
     LocalVault.listLocalBooks().catch(() => []),
@@ -1297,70 +1344,88 @@ function renderSmartSearchResults() {
     const kids = isKidsModeActive();
     els.searchResults.innerHTML = `
       <div class="search-empty-panel">
-        <p style="font-size:0.86rem;color:var(--text-secondary);margin:0;line-height:1.7;">
-          ابحث بالاسم أو الكاتب أو التصنيف — يتعرف البحث تلقائياً على اختلاف الهمزات والتشكيل والأخطاء الإملائية البسيطة.
-        </p>
-        <div class="search-quick-row">
-          <button type="button" class="filter-chip" data-saad-quick="discover">
-            <i data-lucide="compass"></i><span>اكتشف</span>
-          </button>
-          <button type="button" class="filter-chip" data-saad-quick="library">
-            <i data-lucide="library"></i><span>مكتبتي</span>
-          </button>
-          ${!kids ? `
-            <button type="button" class="filter-chip" data-saad-quick="podcast">
-              <i data-lucide="headphones"></i><span>البودكاست</span>
-            </button>
-          ` : ""}
+        <div class="search-discover-intro">
+          <h2 class="search-discover-title">ابحث في SAAD</h2>
+          <p class="search-hint-line">ابحث بالاسم أو الكاتب أو التصنيف — يتعرف البحث تلقائياً على الهمزات والتشكيل والأخطاء الإملائية البسيطة.</p>
         </div>
+
+        <section class="search-discover-section" aria-label="تصفح سريع">
+          <div class="search-section-head">
+            <strong class="search-section-title">تصفّح سريع</strong>
+          </div>
+          <div class="search-quick-row search-quick-grid">
+            <button type="button" class="search-quick-tile" data-saad-quick="discover">
+              <span class="search-quick-icon"><i data-lucide="compass"></i></span>
+              <span class="search-quick-copy"><strong>اكتشف</strong><small>كتب ومختارات لك</small></span>
+            </button>
+            <button type="button" class="search-quick-tile" data-saad-quick="library">
+              <span class="search-quick-icon"><i data-lucide="library"></i></span>
+              <span class="search-quick-copy"><strong>مكتبتي</strong><small>قراءاتك وملفاتك</small></span>
+            </button>
+            ${!kids ? `
+              <button type="button" class="search-quick-tile" data-saad-quick="podcast">
+                <span class="search-quick-icon"><i data-lucide="headphones"></i></span>
+                <span class="search-quick-copy"><strong>البودكاست</strong><small>حلقات واشتراكات</small></span>
+              </button>
+            ` : ""}
+          </div>
+        </section>
+
         ${
           recents.length
             ? `
-          <div class="search-section-head">
-            <div class="search-group-label" style="margin:0;">عمليات بحث أخيرة</div>
-            <button type="button" class="filter-chip search-mini-btn" id="btn-clear-recent-searches">مسح الكل</button>
-          </div>
-          <div class="search-chips-wrap">
-            ${recents
-              .map((r) => {
-                const rq = String(r?.query ?? r ?? "").trim();
-                return `
-              <span class="search-recent-chip">
-                <button type="button" class="search-recent-term" data-recent-search="${escapeHtml(rq)}">
-                  <i data-lucide="history" style="width:13px;height:13px;"></i>
-                  <span>${escapeHtml(rq)}</span>
-                </button>
-                <button type="button" class="search-recent-del" data-remove-recent="${escapeHtml(rq)}" aria-label="حذف ${escapeHtml(rq)} من السجل" title="حذف">
-                  <i data-lucide="x" style="width:13px;height:13px;"></i>
-                </button>
-              </span>`;
-              })
-              .join("")}
-          </div>
+          <section class="search-discover-section" aria-label="عمليات بحث أخيرة">
+            <div class="search-section-head">
+              <strong class="search-section-title">عمليات بحث أخيرة</strong>
+              <button type="button" class="filter-chip search-mini-btn search-clear-recents-btn" id="btn-clear-recent-searches">مسح الكل</button>
+            </div>
+            <div class="search-chips-wrap search-chips-scroll">
+              ${recents
+                .map((r) => {
+                  const rq = String(r?.query ?? r ?? "").trim();
+                  return `
+                <span class="search-recent-chip">
+                  <button type="button" class="search-recent-term" data-recent-search="${escapeHtml(rq)}">
+                    <i data-lucide="history" style="width:14px;height:14px;"></i>
+                    <span>${escapeHtml(rq)}</span>
+                  </button>
+                  <button type="button" class="search-recent-del" data-remove-recent="${escapeHtml(rq)}" aria-label="حذف ${escapeHtml(rq)} من السجل" title="حذف">
+                    <i data-lucide="x" style="width:14px;height:14px;"></i>
+                  </button>
+                </span>`;
+                })
+                .join("")}
+            </div>
+          </section>
         `
             : ""
         }
         ${
           popularTags.length
             ? `
-          <div class="search-group-label" style="margin-top:4px;">وسوم رائجة</div>
-          <div class="search-chips-wrap">
-            ${popularTags
-              .map(
-                (t) => `
-              <button type="button" class="filter-chip" data-search-tag="${escapeHtml(t)}">
-                <i data-lucide="hash"></i>
-                <span>${escapeHtml(t)}</span>
-              </button>
-            `
-              )
-              .join("")}
-          </div>
+          <section class="search-discover-section search-tags-divider" aria-label="وسوم رائجة">
+            <div class="search-section-head">
+              <strong class="search-section-title">وسوم رائجة</strong>
+            </div>
+            <div class="search-chips-wrap search-chips-scroll">
+              ${popularTags
+                .map(
+                  (t) => `
+                <button type="button" class="filter-chip search-tag-pill" data-search-tag="${escapeHtml(t)}">
+                  <i data-lucide="hash"></i>
+                  <span>${escapeHtml(t)}</span>
+                </button>
+              `
+                )
+                .join("")}
+            </div>
+          </section>
         `
             : ""
         }
       </div>
     `;
+    bindHorizontalCapsuleDrag(els.searchResults);
     refreshIcons(els.searchResults);
     els.searchResults.querySelectorAll("[data-saad-quick]").forEach((btn) => {
       btn.addEventListener("click", () => navigate(btn.getAttribute("data-saad-quick")));
@@ -1510,21 +1575,21 @@ function renderSmartSearchResults() {
       ${rest.length ? `<div class="ss-group-label">نتائج أخرى</div>${rest.map(rowHtml).join("")}` : ""}
     `;
   } else if (searchState.filter === "author") {
-    bodyHtml = `<div class="ss-authors">${visibleMatched.map(({ item }) => `
+    bodyHtml = `<div class="ss-group-label">المؤلفون</div><div class="ss-authors ss-grid">${visibleMatched.map(({ item }) => `
       <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
         ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-author-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
         <strong class="dir-auto">${escapeHtml(item.title)}</strong>
         <small>مؤلف لدى الدار</small>
       </button>`).join("")}</div>`;
   } else if (searchState.filter === "book") {
-    bodyHtml = `<div class="ss-books">${visibleMatched.map(({ item }) => `
+    bodyHtml = `<div class="ss-group-label">الكتب</div><div class="ss-books ss-grid">${visibleMatched.map(({ item }) => `
       <button type="button" class="ss-book-card ss-focusable" data-result-idx="${idxOf(item)}">
         ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
         <strong class="dir-auto">${escapeHtml(item.title)}</strong>
         <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
       </button>`).join("")}</div>`;
   } else {
-    bodyHtml = visibleMatched.map(rowHtml).join("");
+    bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>`;
   }
 
   els.searchResults.innerHTML = `
@@ -1537,6 +1602,7 @@ function renderSmartSearchResults() {
     ${bodyHtml}
   `;
 
+  bindHorizontalCapsuleDrag(els.searchResults);
   refreshIcons(els.searchResults);
 
   els.searchResults.querySelector("#btn-empty-reset-search")?.addEventListener("click", resetSaadSearchFilters);

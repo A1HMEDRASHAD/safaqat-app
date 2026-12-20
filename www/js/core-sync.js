@@ -469,6 +469,42 @@ export function isOwnAuthorBook(book) {
   return Boolean(profileId && book?.authorId && String(book.authorId) === String(profileId));
 }
 
+/**
+ * شارة التوثيق الصارمة الوحيدة في SAAD، مطابقة لشارة الموقع الحمراء:
+ * موثّق من الكنترول (isVerified===true) وبريده مضاف معاً. بريد المؤلف
+ * لا يصل التطبيق من الجسر؛ hasLinkedEmail علم منطقي يثبت وجوده دون قيمته.
+ * أي شرط ناقص = لا شارة أبداً في بطاقة أو صفحة أو تعليق أو بحث.
+ */
+export function isStrictlyVerifiedAuthor(author) {
+  if (!author || typeof author !== "object") return false;
+  const hasLinkedEmail =
+    String(author.linkedEmail || "").trim() !== "" ||
+    author.hasLinkedEmail === true;
+  return author.isVerified === true && hasLinkedEmail;
+}
+
+/** شارة كتاب: سجل مؤلفه الصارم، أو علما الجسر معاً على الكتاب نفسه. */
+export function isBookAuthorVerified(book) {
+  if (!book) return false;
+  const author = book.authorId
+    ? Store.authors.find((a) => a.id === book.authorId)
+    : null;
+  if (isStrictlyVerifiedAuthor(author)) return true;
+  return book.authorVerified === true && book.authorHasLinkedEmail === true;
+}
+
+/** تعليق/تقييم: الشارة فقط إن طابق verifiedAuthorId مؤلفاً صارماً حالياً. */
+export function isStrictVerifiedInteraction(item) {
+  if (!item?.verifiedAuthorId) return false;
+  const author = Store.authors.find((a) => a.id === item.verifiedAuthorId);
+  return isStrictlyVerifiedAuthor(author);
+}
+
+/** نفس شكل شارة الموقع verified-crimson حرفياً. */
+export function verifiedBadgeHtml() {
+  return `<span class="verified-crimson" title="مؤلف موثّق لدى الدار"><i data-lucide="badge-check"></i></span>`;
+}
+
 export function canReadBookFull(book) {
   if (!book || isPaperOnlyBook(book)) return false;
   if (book.isFree === true) return true;
@@ -794,24 +830,33 @@ export function normalizeBookRecord(id, data) {
     readsCount: Number(d.readsCount || 0),
     favoritesCount: Number(d.favoritesCount || 0),
     tags: Array.isArray(d.tags) ? d.tags : [],
-    createdMs
+    authorHasLinkedEmail: d.authorHasLinkedEmail === true,
+    authorVerified:
+      d.authorVerified === true && d.authorHasLinkedEmail === true,
+    createdMs: createdMs || Number(d.createdMs || 0)
   };
 }
 
 function normalizeAuthorRecord(id, data) {
   const d = data || {};
+  const linkedEmail = String(d.linkedEmail || d.email || "").toLowerCase().trim();
+  const hasLinkedEmail = linkedEmail !== "" || d.hasLinkedEmail === true;
+  const isVerified = d.isVerified === true && hasLinkedEmail;
   return {
     id,
     ...d,
     name: String(d.name || d.penName || "مؤلف").trim(),
-    linkedEmail: String(d.linkedEmail || d.email || "").toLowerCase().trim(),
+    linkedEmail,
+    hasLinkedEmail,
+    isVerified,
     bio: String(d.bio || "").trim(),
     avatarUrl: d.avatarUrl || d.avatar || "",
     avatarKey: d.avatarKey || "",
     bannerUrl: d.bannerUrl || d.banner || "",
     bannerKey: d.bannerKey || "",
     followersCount: Number(d.followersCount || 0),
-    verified: d.verified !== false,
+    // لا افتراض توثيق أبداً: verified نتيجة الشرطين معاً فقط
+    verified: isVerified,
     socialLinks: d.socialLinks && typeof d.socialLinks === "object" ? d.socialLinks : {}
   };
 }
@@ -839,8 +884,8 @@ export function hydrateFromCache() {
       if (parsed.runtime) Store.runtime = { ...Store.runtime, ...parsed.runtime };
       if (Array.isArray(parsed.tagsIndex)) Store.tagsIndex = parsed.tagsIndex;
       if (Array.isArray(parsed.categories)) Store.categories = parsed.categories;
-      if (Array.isArray(parsed.books)) Store.books = parsed.books.filter((b) => !isPaperOnlyBook(b));
-      if (Array.isArray(parsed.authors)) Store.authors = parsed.authors;
+      if (Array.isArray(parsed.books)) Store.books = parsed.books.filter((b) => !isPaperOnlyBook(b)).map((b) => normalizeBookRecord(b.id, b));
+      if (Array.isArray(parsed.authors)) Store.authors = parsed.authors.map((a) => normalizeAuthorRecord(a.id, a));
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
 
@@ -2010,7 +2055,8 @@ export async function submitBookReview({ bookId, rating, comment = "" }) {
         userId: Store.user.uid,
         userName: getUserDisplayName(),
         userAvatar: getUserAvatarUrl(),
-        isVerifiedAuthor: Store.roles.isAuthor,
+        isVerifiedAuthor: isStrictlyVerifiedAuthor(Store.roles.authorProfile),
+        verifiedAuthorId: isStrictlyVerifiedAuthor(Store.roles.authorProfile) ? Store.roles.authorProfile.id : "",
         rating: stars,
         comment: String(comment || "").trim(),
         likesCount: existingRev.exists() ? Number(existingRev.data()?.likesCount || 0) : 0,
@@ -2069,7 +2115,8 @@ export async function addBookComment({ bookId, text }) {
     userId: Store.user.uid,
     userName: getUserDisplayName(),
     userAvatar: getUserAvatarUrl(),
-    isVerifiedAuthor: Store.roles.isAuthor,
+    isVerifiedAuthor: isStrictlyVerifiedAuthor(Store.roles.authorProfile),
+    verifiedAuthorId: isStrictlyVerifiedAuthor(Store.roles.authorProfile) ? Store.roles.authorProfile.id : "",
     text: cleanText,
     likesCount: 0,
     likedBy: [],
