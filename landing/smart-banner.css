@@ -19,3 +19,9 @@
 [data-banner-mode="compact"] .header-island{padding-block:4px!important;transform:scale(.97)}
 [data-banner-mode="full"] .header-island{backdrop-filter:blur(18px) saturate(1.35)}
 .site-header .header-island{transition:transform 180ms ease,padding 180ms ease}
+/* شعار أكبر بوضوح — أمر أحمد 2026-12-20: علامة 44←58 مكتب، 38←50 جوال */
+.site-header .brand-mark-wrap{width:58px!important;height:58px!important;border-radius:18px}
+.site-header .brand-logo-img{padding:3px!important}
+.site-header .brand-text-stack strong{font-size:1.15rem}
+[data-banner-mode="compact"] .brand-cluster{transform:scale(.92)}
+@media(max-width:767px){.site-header .brand-mark-wrap{width:50px!important;height:50px!important;border-radius:15px}}
