@@ -2384,3 +2384,24 @@ button.is-loading {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+
+/* بانر SAAD = بانر الموقع بالضبط (أمر أحمد 2026-12-20) */
+.saad-header{background:transparent!important;padding-inline:12px;padding-block:8px 4px;border-block-end:0;box-shadow:none}
+.saad-header .header-inner{background:var(--glass-dock,var(--bg-elevated));backdrop-filter:blur(var(--sfq-glass-blur,18px)) saturate(1.35);-webkit-backdrop-filter:blur(var(--sfq-glass-blur,18px)) saturate(1.35);border:1px solid var(--glass-border,var(--card-border));border-radius:var(--r-prominent,26px);box-shadow:var(--shadow-card);padding-inline:14px;padding-block:8px;min-block-size:62px;height:auto;overflow:visible}
+.saad-header .header-brand{min-width:0;flex:1 1 auto;max-width:280px;height:52px}
+.saad-header .header-logo-img{width:auto;max-width:100%;height:100%;object-fit:contain;object-position:right center}
+.saad-header .header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.saad-header .header-circle-btn,.saad-header .header-avatar-btn{min-inline-size:44px;min-block-size:44px;inline-size:44px;block-size:44px;border-radius:9999px;background:var(--bg-elevated);border:1px solid var(--card-border);color:var(--ink-900);box-shadow:none;flex-shrink:0}
+@media(max-width:480px){.saad-header .header-inner{padding-inline:10px;gap:8px}.saad-header .header-brand{max-width:calc(100vw - 188px);height:46px}.saad-header .header-actions{gap:6px}}
+
+/* تصميم بحث Gemini Neon مرتفع 2026-12-20 — تنفيذ مواصفاته */
+.search-page,.search-overlay{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;box-shadow:none}
+.search-page-bar,.search-overlay-bar,.search-bar-row{min-height:52px;display:flex;align-items:center;gap:8px;padding:8px 16px}
+.search-field-shell,.search-overlay-input{height:52px;min-height:52px;border-radius:9999px;display:flex;align-items:center;gap:8px;padding-inline:16px;flex:1 1 auto;min-width:0}
+.search-input{height:100%;min-width:0;flex:1 1 auto;background:transparent;border:0;outline:none}
+.search-chips-scroll,.search-filter-row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:8px 16px;-webkit-overflow-scrolling:touch}
+.search-chips-scroll::-webkit-scrollbar,.search-filter-row::-webkit-scrollbar{display:none}
+.search-filter-chip,.search-recent-chip,.search-tag-chip,.search-tag-pill{height:36px;min-height:36px;flex:0 0 auto;white-space:nowrap;border-radius:9999px;display:inline-flex;align-items:center;gap:6px;padding-inline:14px}
+.search-page-results,.search-results,.search-overlay-results{padding:16px;display:grid;gap:16px}
+.search-page-card{border:0;box-shadow:none;background:transparent;border-radius:0}
+.search-page-card img{aspect-ratio:2/3;object-fit:cover;border-radius:12px;width:100%}
