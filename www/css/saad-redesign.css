@@ -2480,3 +2480,20 @@ button.is-loading {
 .sa-sidebar-toggle{display:none}
 @media(max-width:900px){.sa-panel.sa-chat-page{grid-template-columns:minmax(0,1fr)}.sa-chat-sidebar{position:fixed;inset-block:0;inset-inline-start:0;width:min(86vw,320px);z-index:2;transform:translateX(105%);transition:transform .24s ease;box-shadow:0 24px 60px rgba(28,23,21,.25)}.sa-chat-page.sidebar-open .sa-chat-sidebar{transform:none}.sa-sidebar-toggle{display:inline-flex}}
 @media(prefers-reduced-motion:reduce){.sa-chat-sidebar{transition:none}}
+
+/* تكيّف بنيوي ويب SAAD 2026-12-21 (APK مستثنى بقرار أحمد): هاتف سفلي، تابلت سكة، مكتب جانبي موسّع */
+@media (max-width:767px){input,select,textarea{font-size:16px!important}}
+@media (min-width:768px){
+  .morphing-dock{inset-inline-start:14px;left:auto;right:auto;top:96px;bottom:14px;transform:none;flex-direction:column;align-items:stretch;width:84px;max-width:84px;border-radius:26px;overflow-y:auto;overflow-x:hidden}
+  [dir="rtl"] .morphing-dock{right:14px}
+  .morphing-dock.dock-hidden{transform:translateX(120px);opacity:0;pointer-events:none}
+  [dir="rtl"] .morphing-dock.dock-hidden{transform:translateX(-120px)}
+  .morphing-dock .dock-item{flex-direction:column;gap:3px;width:100%;min-width:0;min-height:58px;height:auto;padding:8px 4px;font-size:.72rem;border-radius:18px}
+  .morphing-dock .dock-item-label{display:block!important}
+  .saad-main{padding-inline-start:112px}
+}
+@media (min-width:1024px){
+  .morphing-dock{width:216px;max-width:216px;top:104px}
+  .morphing-dock .dock-item{flex-direction:row;justify-content:flex-start;min-height:50px;padding:10px 14px;font-size:.92rem}
+  .saad-main{padding-inline-start:244px;max-width:1400px}
+}

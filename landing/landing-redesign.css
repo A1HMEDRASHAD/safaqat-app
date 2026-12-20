@@ -835,3 +835,11 @@ html[data-sfq-surface="landing"]:not([data-sfq-theme="light"]) .btn-crimson:hove
 .sa-sidebar-toggle{display:none}
 @media(max-width:900px){.sa-panel.sa-chat-page{grid-template-columns:minmax(0,1fr)}.sa-chat-sidebar{position:fixed;inset-block:0;inset-inline-start:0;width:min(86vw,320px);z-index:2;transform:translateX(105%);transition:transform .24s ease;box-shadow:0 24px 60px rgba(28,23,21,.25)}.sa-chat-page.sidebar-open .sa-chat-sidebar{transform:none}.sa-sidebar-toggle{display:inline-flex}}
 @media(prefers-reduced-motion:reduce){.sa-chat-sidebar{transition:none}}
+
+/* تكيّف بنيوي هبوط 2026-12-21: تابلت تنقّل مضغوط ظاهر بدل إخفاء المكتبي، هاتف بلا روابط مزدحمة */
+@media (min-width:768px) and (max-width:1023px){
+  .desktop-nav{display:flex!important;gap:2px}
+  .nav-pill-link{padding-inline:8px;font-size:.8rem}
+  .hero-shell{grid-template-columns:1fr 1fr!important}
+}
+@media (max-width:767px){input,select,textarea{font-size:16px!important}}
