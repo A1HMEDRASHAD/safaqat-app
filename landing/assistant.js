@@ -209,12 +209,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     /* الوصف يُخفى ولا يُحذف */
     ".sa-desc-hidden{display:none!important}",
     /* المقولة مكان الوصف: نفس خطه (ترث كلاس الوصف)، شفافة بلا زجاج، علامتا اقتباس جانبيتان */
-    ".sa-quote-inline{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:block;width:100%!important;max-width:none!important;text-wrap:balance;transition:opacity .34s ease,transform .34s ease}",
-    ".sa-quote-line{display:flex;align-items:baseline;gap:.45em;width:100%}",
-    ".sa-quote-text{flex:1;min-width:0;width:100%;font:inherit;text-wrap:balance}",
+    ".sa-quote-inline{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:0 .5em;width:100%!important;max-width:none!important;text-align:center;font-size:clamp(.92rem,4vw,1.05rem);line-height:1.55;transition:opacity .34s ease,transform .34s ease}",
+    ".sa-quote-line{display:contents}",
+    ".sa-quote-text{flex:1 1 240px;min-width:0;width:auto;font:inherit;text-align:center;text-wrap:balance;overflow-wrap:break-word}",
     ".sa-quote-inline.is-fading{opacity:0;transform:translateY(-4px)}",
-    ".sa-quote-mark{color:#C4324B;font-weight:800;line-height:1;flex-shrink:0;font-size:1.15em}",
-    ".sa-quote-author{display:block;width:100%;margin-top:.15em;line-height:1.5;font-weight:700;color:#A3243A;white-space:nowrap}",
+    ".sa-quote-mark{color:#C4324B;font-weight:800;line-height:1;flex:0 0 auto;font-size:.95em}",
+    ".sa-quote-author{display:inline-block;width:auto;margin:0;line-height:1.5;font-size:.82em;font-weight:700;color:#A3243A;white-space:nowrap}",
     ".sa-quote-author::before{content:'— ';opacity:.7}",
     /* نفس القاعدة لأي شريط نحيف/هيرو منسوخ داخل هذه الواجهة */
     ".quote-ribbon-content,.hero-quote-content{display:block;width:100%;max-width:none}",
@@ -513,7 +513,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       if (!header || !header.parentNode) return;
       q = document.createElement("p");
       q.id = "sa-quote-inline"; q.className = "sa-quote-inline";
-      q.style.cssText = "width:100%;box-sizing:border-box;text-align:center;padding:6px 16px;margin:0;font-size:.85rem";
+      q.style.cssText = "width:100%;box-sizing:border-box;text-align:center;padding:6px 12px;margin:0";
       header.parentNode.insertBefore(q, header.nextSibling);
     }
     if (q && !q.dataset.bound) {
