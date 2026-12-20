@@ -20,7 +20,7 @@ import { AudioFocus } from "./reader-audio.js";
 import { connectionProfile } from "./net-perf.js";
 
 const BRIDGE_ORIGIN = String(
-  BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
+  BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
 ).replace(/\/+$/, "");
 
 const BUBBLE_POS_STORAGE_KEY = "saad_pod_bubble_pos_v2";
@@ -1054,8 +1054,8 @@ class PodcastPlayerEngine {
 
     MediaSessionBridge.updateMetadata({
       title: ep.title || "حلقة بودكاست",
-      artist: ep.podcastTitle || ep.author || "منصة ص",
-      album: "بودكاست منصة ص",
+      artist: ep.podcastTitle || ep.author || "SAAD",
+      album: "بودكاست SAAD",
       artworkUrl: ep.artwork || "",
       durationSec: dur,
       positionSec: this.currentTime || 0,
@@ -1396,7 +1396,7 @@ class PodcastPlayerEngine {
         const x = i * (barW + gap);
         const y = midY - barH / 2;
 
-        ctx2d.fillStyle = this.isPlaying || this.isBuffering ? "#C62828" : "rgba(155, 28, 28, 0.32)";
+        ctx2d.fillStyle = this.isPlaying || this.isBuffering ? "#C13A52" : "rgba(193, 58, 82, 0.34)";
         ctx2d.beginPath();
         if (typeof ctx2d.roundRect === "function") {
           ctx2d.roundRect(x, y, barW, barH, 3);

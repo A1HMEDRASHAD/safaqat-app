@@ -276,7 +276,7 @@
 }
 
 .mark-archive-card.tone-amber { border-right-color: #E6A21E; }
-.mark-archive-card.tone-crimson { border-right-color: #C62828; }
+.mark-archive-card.tone-crimson { border-right-color: #9E1B32; }
 .mark-archive-card.tone-emerald { border-right-color: #1F9D55; }
 .mark-archive-card.tone-sky { border-right-color: #2B7CD3; }
 .mark-archive-card.tone-audio { border-right-color: #7C3AED; }
@@ -635,7 +635,7 @@
 .reading-streak-banner {
   padding: 16px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #9B1C1C, #C62828);
+  background: linear-gradient(135deg, #7E1428, #9E1B32);
   color: #FFFFFF;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -666,7 +666,7 @@
   display: flex;
 }
 
-.storage-seg-local { background: #C62828; }
+.storage-seg-local { background: #9E1B32; }
 .storage-seg-cloud { background: #D97706; }
 .storage-seg-podcast { background: #2563EB; }
 

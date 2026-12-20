@@ -1,6 +1,6 @@
 /*
  * ============================================================
- *  تهيئة صفحة تطبيق «صاد» التعريفية — موضع واحد فقط
+ *  تهيئة صفحة تطبيق SAAD التعريفية — موضع واحد فقط
  * ============================================================
  *  قرار أحمد لاحقاً: تحميل APK مباشر أم Google Play.
  *  عند القرار غيّر القيم التالية فقط، دون لمس بقية الصفحة:
@@ -15,7 +15,7 @@
 window.SAAD_LANDING_CONFIG = {
   download: {
     mode: "apk",
-    url: "https://safaqat-bridge.a1hmedrashad.workers.dev/public/apk/SAAD-v1.0.0.apk",
+    url: "https://api.safaqatkitabiya.com/public/apk/SAAD-v1.0.0.apk",
     versionLabel: "v1.0.0"
   },
   links: {

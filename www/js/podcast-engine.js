@@ -33,7 +33,7 @@ import {
 } from "./podcast-player.js";
 
 const BRIDGE_ORIGIN = String(
-  BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
+  BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
 ).replace(/\/+$/, "");
 
 const PODCAST_CATEGORIES = [
@@ -991,7 +991,7 @@ async function togglePodcastNotifications(ctx) {
 }
 
 /* ============================================================================
- * 6. أداة «وقت مشوارك» (ابتكار منصة ص) + سجل الاستماع + RSS/OPML
+ * 6. أداة «وقت مشوارك» (ابتكار SAAD) + سجل الاستماع + RSS/OPML
  * ========================================================================== */
 
 function openCommutePickerSheet(ctx) {
@@ -1058,7 +1058,7 @@ function openCommutePickerSheet(ctx) {
         (ep, idx) => `
       <div class="commute-result-card" data-cm-play="${idx}">
         <div class="offline-item-thumb" style="width:52px;height:52px;">
-          ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" />` : `<i data-lucide="headphones"></i>`}
+          ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
         </div>
         <div style="flex:1;min-width:0;">
           <strong class="dir-auto" style="font-size:0.88rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -1124,7 +1124,7 @@ function openListeningHistorySheet(ctx, onChanged) {
             return `
               <div class="commute-result-card" data-hist-play="${idx}">
                 <div class="offline-item-thumb" style="width:50px;height:50px;">
-                  ${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" />` : `<i data-lucide="headphones"></i>`}
+                  ${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
                 </div>
                 <div style="flex:1;min-width:0;">
                   <strong class="dir-auto" style="font-size:0.86rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -1301,7 +1301,7 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
       )
       .join("\n");
 
-    const opml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head>\n    <title>اشتراكات بودكاست منصة ص</title>\n  </head>\n  <body>\n${outlines}\n  </body>\n</opml>`;
+    const opml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head>\n    <title>اشتراكات بودكاست SAAD</title>\n  </head>\n  <body>\n${outlines}\n  </body>\n</opml>`;
     const blob = new Blob([opml], { type: "text/x-opml+xml;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -2645,7 +2645,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
         onClick: async () => {
           const res = await ShareBridge.shareLink({
             title: show.title,
-            text: `استمع إلى بودكاست «${show.title}» عبر منصة ص`,
+            text: `استمع إلى بودكاست «${show.title}» عبر تطبيق SAAD`,
             url: show.feedUrl || window.location.href
           });
           if (res.method === "clipboard") ctx.showToast("تم نسخ رابط البودكاست.", "success");
@@ -2661,7 +2661,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
               <div class="podcast-show-art-lg">
                 ${
                   show.artwork
-                    ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="${ctx.escapeHtml(show.title)}" />`
+                    ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="${ctx.escapeHtml(show.title)}" decoding="async" />`
                     : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
                 }
               </div>
@@ -2979,7 +2979,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
             <div class="episode-detail-art">
               ${
                 ep.artwork
-                  ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="${ctx.escapeHtml(ep.title)}" />`
+                  ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="${ctx.escapeHtml(ep.title)}" decoding="async" />`
                   : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
               }
             </div>

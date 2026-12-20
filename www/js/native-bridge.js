@@ -207,7 +207,7 @@ export const ScreenControl = {
     return this.setKeepAwake(false);
   },
 
-  async configureStatusBar({ color = "#9B1C1C", darkIcons = false, overlays = false } = {}) {
+  async configureStatusBar({ color = "#140E10", darkIcons = false, overlays = false } = {}) {
     const nb = getNativeBridge();
     if (!nb?.isNative || !nb.StatusBar) return;
     try {
@@ -325,7 +325,7 @@ export const Biometrics = {
     const cred = await navigator.credentials.create({
       publicKey: {
         challenge,
-        rp: { name: "منصة ص — SAAD" },
+        rp: { name: "SAAD" },
         user: {
           id: userId,
           name: String(userLabel || "saad_user"),
@@ -348,12 +348,12 @@ export const Biometrics = {
     return true;
   },
 
-  async authenticate(scope = "app", reason = "تحقق ببصمة جهازك لفتح منصة ص") {
+  async authenticate(scope = "app", reason = "تحقق ببصمة جهازك لفتح SAAD") {
     const nb = getNativeBridge();
 
     if (nb?.isNative && nb.SaadNative?.authenticateBiometric) {
       const res = await nb.SaadNative.authenticateBiometric({
-        title: "منصة ص محمية",
+        title: "SAAD محمي",
         subtitle: reason,
         negativeText: "إلغاء"
       });
@@ -405,7 +405,7 @@ function blobToBase64Raw(blob) {
 }
 
 export const ShareBridge = {
-  async shareLink({ title = "منصة ص", text = "", url = "" } = {}) {
+  async shareLink({ title = "SAAD", text = "", url = "" } = {}) {
     const nb = getNativeBridge();
 
     if (nb?.isNative && nb.Share) {
@@ -596,7 +596,7 @@ export const NotificationsBridge = {
       if (nb.LocalNotifications?.createChannel) {
         await nb.LocalNotifications.createChannel({
           id: NOTIF_CHANNEL_ID,
-          name: "إشعارات منصة ص",
+          name: "إشعارات SAAD",
           description: "تنبيهات الإصدارات الجديدة وحلقات البودكاست",
           importance: 4,
           visibility: 1,
@@ -605,7 +605,7 @@ export const NotificationsBridge = {
       }
 
       nb.LocalNotifications?.addListener("localNotificationActionPerformed", (ev) => {
-        const route = ev?.notification?.extra?.route;
+        const route = sanitizeInternalRoute(ev?.notification?.extra?.route);
         if (route && typeof onNavigateRoute === "function") {
           onNavigateRoute(route);
         }
@@ -630,13 +630,13 @@ export const NotificationsBridge = {
         nb.PushNotifications.addListener("pushNotificationReceived", (ev) => {
           // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً
           const n = ev?.notification || ev || {};
-          NotificationsBridge.showLocal({ title: n.title || "صَاد", body: n.body || "",
-            route: n.data?.route || (n.data?.type === "app_update" ? "settings" : "podcast?tab=inbox") }).catch(() => {});
+          const safeRoute = sanitizeInternalRoute(n.data?.route) || (n.data?.type === "app_update" ? "settings" : "podcast?tab=inbox");
+          NotificationsBridge.showLocal({ title: n.title || "SAAD", body: n.body || "", route: safeRoute }).catch(() => {});
         });
         nb.PushNotifications.addListener("pushNotificationActionPerformed", (ev) => {
           const data = ev?.notification?.data || {};
           const targetRoute =
-            data.route ||
+            sanitizeInternalRoute(data.route) ||
             (data.bookId ? `book/${encodeURIComponent(data.bookId)}` : "") ||
             (data.episodeId ? `episode/${encodeURIComponent(data.episodeId)}` : "") ||
             (data.podcastId ? `podcast/${encodeURIComponent(data.podcastId)}` : "") ||
@@ -649,7 +649,7 @@ export const NotificationsBridge = {
     } catch (_) {}
   },
 
-  async showLocal({ title = "منصة ص", body = "", route = "podcast?tab=inbox", id } = {}) {
+  async showLocal({ title = "SAAD", body = "", route = "podcast?tab=inbox", id } = {}) {
     const nb = getNativeBridge();
 
     if (nb?.isNative && nb.LocalNotifications) {
@@ -687,8 +687,28 @@ export const NotificationsBridge = {
  * 8. الروابط العميقة الشاملة (Android App Links + saad://) وفتح ملفات PDF/EPUB/TXT
  * ========================================================================== */
 
+const ALLOWED_INTERNAL_ROUTES = new Set([
+  "discover", "home", "book", "author", "bundle", "package", "subscriptions",
+  "library", "local-book", "podcast", "episode", "assistant", "my-works", "settings"
+]);
+
+export function sanitizeInternalRoute(rawRoute) {
+  const clean = String(rawRoute || "").trim().replace(/^#?\/+/, "");
+  if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith("//") || clean.includes("..")) {
+    return "";
+  }
+  const base = clean.split(/[/?#]/)[0].toLowerCase();
+  if (!ALLOWED_INTERNAL_ROUTES.has(base)) return "";
+  return clean;
+}
+
+const MAX_INCOMING_BASE64_CHARS = 48 * 1024 * 1024; // ~36MB binary guard against WebView OOM
+
 function base64ToBlob(base64, mimeType) {
   const clean = String(base64 || "").replace(/^data:[^;]+;base64,/, "");
+  if (clean.length > MAX_INCOMING_BASE64_CHARS) {
+    throw new Error("الملف كبير جداً للاستيراد المباشر، افتحه من زر الاستيراد داخل مكتبتي.");
+  }
   const bin = atob(clean);
   const len = bin.length;
   const bytes = new Uint8Array(len);
@@ -802,7 +822,11 @@ export const DeepLinksBridge = {
         const blob = base64ToBlob(payload.base64, mime);
         const fileObj = new File([blob], name, { type: mime });
         onIncomingFile(fileObj);
-      } catch (_) {}
+      } catch (err) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("saad:incoming-file-error", { detail: err?.message || "" }));
+        }
+      }
     };
 
     try {
@@ -894,7 +918,7 @@ export const MediaSessionBridge = {
   async updateMetadata({
     title = "",
     artist = "",
-    album = "بودكاست منصة ص",
+    album = "بودكاست SAAD",
     artworkUrl = "",
     durationSec = 0,
     positionSec = 0,
@@ -902,8 +926,8 @@ export const MediaSessionBridge = {
     playbackRate = 1
   } = {}) {
     const safeTitle = String(title || "حلقة بودكاست");
-    const safeArtist = String(artist || "منصة ص");
-    const safeAlbum = String(album || "بودكاست منصة ص");
+    const safeArtist = String(artist || "SAAD");
+    const safeAlbum = String(album || "بودكاست SAAD");
     const safeArtwork = String(artworkUrl || "");
     const safeDuration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
     const safePosition = Number.isFinite(positionSec) && positionSec >= 0 ? positionSec : 0;

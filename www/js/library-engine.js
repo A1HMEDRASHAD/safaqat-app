@@ -374,12 +374,12 @@ function openCreateOrRenameShelfSheet(ctx, onChanged, existingShelf = null) {
     icon: "folder-plus",
     bodyHtml: `
       <form id="form-shelf-manage" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field-group">
-          <label class="field-label" for="input-shelf-name">اسم الرف</label>
+        <div class="field-group sfq-field" data-sfq-pilot="field-shelf-name">
+          <label class="field-label sfq-field__label" for="input-shelf-name">اسم الرف</label>
           <input
             type="text"
             id="input-shelf-name"
-            class="field-input"
+            class="field-input sfq-field__input"
             placeholder="مثلاً: روايات الفانتازيا، قراءات السفر، مراجع..."
             value="${ctx.escapeHtml(existingShelf?.name || "")}"
             required
@@ -452,7 +452,7 @@ function openShelfDetailSheet(shelf, allItemsMap, ctx, onChanged) {
               <div class="offline-item-thumb">
                 ${
                   item.cover
-                    ? `<img src="${ctx.escapeHtml(item.cover)}" alt="" />`
+                    ? `<img src="${ctx.escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
                     : `<i data-lucide="book-open"></i>`
                 }
               </div>
@@ -715,7 +715,7 @@ function renderReadingTab(slot, items, ctx, refreshView) {
           (item, idx) => `
         <article class="offline-item-card" data-prog-idx="${idx}">
           <div class="offline-item-thumb">
-            ${item.cover ? `<img src="${ctx.escapeHtml(item.cover)}" alt="" />` : `<i data-lucide="book-open"></i>`}
+            ${item.cover ? `<img src="${ctx.escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="book-open"></i>`}
           </div>
           <div class="offline-item-body">
             <strong class="dir-auto">${ctx.escapeHtml(item.title)}</strong>
@@ -983,7 +983,7 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
               (ob) => `
             <article class="offline-item-card" data-open-off-book="${ctx.escapeHtml(ob.bookId)}">
               <div class="offline-item-thumb">
-                ${ob.coverUrl ? `<img src="${ctx.escapeHtml(ob.coverUrl)}" alt="" />` : `<i data-lucide="book-open"></i>`}
+                ${ob.coverUrl ? `<img src="${ctx.escapeHtml(ob.coverUrl)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="book-open"></i>`}
               </div>
               <div class="offline-item-body">
                 <strong class="dir-auto">${ctx.escapeHtml(ob.title || "كتاب محفوظ")}</strong>
@@ -1017,7 +1017,7 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
               (ep) => `
             <article class="offline-item-card" data-open-off-ep="${ctx.escapeHtml(ep.episodeId)}">
               <div class="offline-item-thumb" style="height:56px;width:56px;">
-                ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" />` : `<i data-lucide="headphones"></i>`}
+                ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
               </div>
               <div class="offline-item-body">
                 <strong class="dir-auto">${ctx.escapeHtml(ep.title)}</strong>
@@ -1154,7 +1154,7 @@ function renderShelvesTab(slot, unifiedMap, ctx, refreshView) {
                         .map(
                           (it) => `
                         <div class="shelf-mini-cover" title="${ctx.escapeHtml(it.title)}">
-                          ${it.cover ? `<img src="${ctx.escapeHtml(it.cover)}" alt="" />` : ctx.escapeHtml(it.title.slice(0, 18))}
+                          ${it.cover ? `<img src="${ctx.escapeHtml(it.cover)}" alt="" loading="lazy" decoding="async" />` : ctx.escapeHtml(it.title.slice(0, 18))}
                         </div>
                       `
                         )
@@ -1475,7 +1475,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
         <div class="local-studio-cover-wrap" id="local-studio-cover-box">
           ${
             workingCover
-              ? `<img id="local-studio-cover-img" src="${ctx.escapeHtml(workingCover)}" alt="${ctx.escapeHtml(lb.title)}" />`
+              ? `<img id="local-studio-cover-img" src="${ctx.escapeHtml(workingCover)}" alt="${ctx.escapeHtml(lb.title)}" decoding="async" />`
               : `<div id="local-studio-cover-fallback" class="quick-peek-fallback" style="height:100%;">${ctx.escapeHtml(lb.title)}</div>`
           }
           <button type="button" class="local-cover-change-btn" id="btn-change-local-cover">
@@ -1569,10 +1569,10 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
 
       <!-- تنظيم الكتاب في الرفوف والقوائم الخاصة -->
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
-        <div class="section-head" style="margin-bottom:0;">
-          <div class="section-title-group">
-            <i data-lucide="folder" class="section-title-icon"></i>
-            <h2 class="section-title">الرفوف والقوائم</h2>
+        <div class="section-head sfq-section-head sfq-section-head--flush" data-sfq-pilot="section-head-flush-library">
+          <div class="section-title-group sfq-section-head__group">
+            <i data-lucide="folder" class="section-title-icon sfq-section-head__icon"></i>
+            <h2 class="section-title sfq-section-head__title">الرفوف والقوائم</h2>
           </div>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-studio-new-shelf">
             <i data-lucide="plus"></i>

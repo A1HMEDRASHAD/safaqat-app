@@ -1,0 +1,39 @@
+/* SAAD Stage 3 Task 5 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0
+   One controlled slot only. Legacy classes/hooks/geometry preserved exactly. */
+:root {
+  --sfq-empty-garnet: #9E1B32;
+  --sfq-empty-ink: #211417;
+  --sfq-empty-muted: #7A6268;
+  --sfq-empty-space-3: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sfq-empty-garnet: #E0586F;
+    --sfq-empty-ink: #F3E9E4;
+    --sfq-empty-muted: #C4AEB4;
+  }
+}
+.sfq-empty-state {
+  padding-block: 36px; padding-inline: 22px;
+  text-align: center;
+  display: flex; flex-direction: column; align-items: center;
+  gap: var(--sfq-empty-space-3);
+  min-inline-size: 0;
+}
+.sfq-empty-state__icon {
+  inline-size: 62px; block-size: 62px;
+  border-radius: 20px;
+  background: var(--crimson-soft);
+  color: var(--crimson-primary, var(--sfq-empty-garnet));
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+}
+.sfq-empty-state__icon svg { inline-size: 28px; block-size: 28px; }
+.sfq-empty-state__title { font-size: 1.06rem; font-weight: 800; overflow-wrap: anywhere; }
+.sfq-empty-state__desc {
+  font-size: .88rem; color: var(--text-secondary, var(--sfq-empty-muted));
+  max-inline-size: 340px; line-height: 1.7; overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-empty-state { transition: none; animation: none; }
+}

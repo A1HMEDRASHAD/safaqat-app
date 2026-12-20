@@ -19,6 +19,9 @@ import {
   isKidsModeActive,
   canReadBookFull,
   isPaperOnlyBook,
+  safeHttpUrl,
+  getActiveProfile,
+  saveFamilyProfile,
   getBookCoverUrl,
   getAuthorAvatarUrl,
   getBrandLogoUrl,
@@ -37,7 +40,8 @@ import {
   BackButton,
   ScreenControl,
   NotificationsBridge,
-  DeepLinksBridge
+  DeepLinksBridge,
+  getNativeBridge
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js";
 import { ReaderEngine } from "./reader-engine.js";
@@ -300,9 +304,9 @@ export function formatGreeting() {
   const name = getUserDisplayName();
 
   if (!isSignedIn) {
-    if (hour >= 5 && hour < 12) return "صباح الخير وحيّاك الله في منصة ص";
-    if (hour >= 18 || hour < 5) return "مساء الخير وحيّاك الله في منصة ص";
-    return "حيّاك الله في منصة ص";
+    if (hour >= 5 && hour < 12) return "صباح الخير وحيّاك الله في SAAD";
+    if (hour >= 18 || hour < 5) return "مساء الخير وحيّاك الله في SAAD";
+    return "حيّاك الله في SAAD";
   }
 
   const firstName = name.split(/\s+/)[0] || name;
@@ -575,7 +579,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
     try {
       if (mode === "register") {
         await registerWithEmail(name, email, pass);
-        showToast("تم إنشاء حسابك بنجاح، أهلاً بك في منصة ص.", "success");
+        showToast("تم إنشاء حسابك بنجاح، أهلاً بك في SAAD.", "success");
       } else {
         await loginWithEmail(email, pass);
         showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
@@ -614,7 +618,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
 
 export async function openOfficialPage(pageId) {
   const fallbackTitles = {
-    about: "عن دار صفقات كتابية ومنصة ص",
+    about: "عن دار صفقات كتابية وتطبيق SAAD",
     privacy: "سياسة الخصوصية",
     terms: "شروط الاستخدام وحقوق الملكية",
     shipping: "سياسة التوزيع والخدمات"
@@ -624,10 +628,10 @@ export async function openOfficialPage(pageId) {
     title: fallbackTitles[pageId] || "صفحة رسمية",
     icon: "file-text",
     bodyHtml: `
-      <div class="skeleton" style="height:18px;width:70%;"></div>
-      <div class="skeleton" style="height:14px;width:100%;"></div>
-      <div class="skeleton" style="height:14px;width:92%;"></div>
-      <div class="skeleton" style="height:14px;width:85%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:18px;width:70%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:100%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:92%;"></div>
+      <div class="skeleton sfq-skeleton" data-sfq-pilot="skeleton-official-page" style="height:14px;width:85%;"></div>
     `
   });
 
@@ -664,6 +668,25 @@ function isLocalReaderRequest(opts) {
   return id.startsWith("local_");
 }
 
+function getCurrentThemeColor() {
+  return document.documentElement.dataset.sfqTheme === "light" ? "#9E1B32" : "#140E10";
+}
+
+function initAppTheme() {
+  let theme = "dark";
+  try {
+    const saved = localStorage.getItem("saad_theme_v1");
+    if (saved === "light" || saved === "dark") theme = saved;
+    else if (Store.prefs?.appTheme === "light") theme = "light";
+  } catch (_) {}
+  document.documentElement.dataset.sfqSurface = "saad";
+  document.documentElement.dataset.sfqTheme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const color = theme === "dark" ? "#140E10" : "#9E1B32";
+  if (meta) meta.setAttribute("content", color);
+  return color;
+}
+
 function initReaderSecurityGuard() {
   if (!els.readerRoot || readerSecurityObserver) return;
 
@@ -679,7 +702,7 @@ function initReaderSecurityGuard() {
       requestAnimationFrame(() => {
         if (els.readerRoot.classList.contains("hidden") && !ReaderEngine.isOpen()) {
           ScreenControl.setScreenshotProtection(false).catch(() => {});
-          ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
+          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: false }).catch(() => {});
         }
       });
     }
@@ -808,14 +831,17 @@ function applyAppChrome() {
   }
 
   const bar = Store.settings?.announcementBar;
+  const rawBarUrl = bar?.enabled && bar?.linkUrl ? safeHttpUrl(bar.linkUrl) : "";
   if (!announcementDismissed && bar?.enabled && bar?.text) {
     els.announcementText.textContent = bar.text;
-    els.announcementLink.href = bar.linkUrl || "#discover";
-    if (bar.linkUrl?.startsWith("http")) {
+    const internalHash = typeof bar.linkUrl === "string" && bar.linkUrl.startsWith("#") ? bar.linkUrl : "";
+    els.announcementLink.href = rawBarUrl || internalHash || "#discover";
+    if (rawBarUrl) {
       els.announcementLink.target = "_blank";
-      els.announcementLink.rel = "noopener";
+      els.announcementLink.rel = "noopener noreferrer";
     } else {
       els.announcementLink.removeAttribute("target");
+      els.announcementLink.removeAttribute("rel");
     }
     els.announcementBar.classList.remove("hidden");
   } else {
@@ -824,8 +850,9 @@ function applyAppChrome() {
 
   const dev = Store.branding?.developerCredit || {};
   if (dev.enabled && dev.name && els.devCreditWrap) {
-    const tag = dev.url ? "a" : "div";
-    const attrs = dev.url ? `href="${escapeHtml(dev.url)}" target="_blank" rel="noopener"` : "";
+    const safeDevUrl = safeHttpUrl(dev.url);
+    const tag = safeDevUrl ? "a" : "div";
+    const attrs = safeDevUrl ? `href="${escapeHtml(safeDevUrl)}" target="_blank" rel="noopener noreferrer"` : "";
     els.devCreditWrap.innerHTML = `
       <${tag} ${attrs} class="dev-credit-pill">
         <i data-lucide="code-2"></i>
@@ -983,6 +1010,7 @@ function buildSearchPool() {
 
   const visibleIds = new Set(getVisibleBooks().map((b) => b.id));
   for (const ob of offlineSearchIndexCache.filter((x) => x.bookId)) {
+    if (isPaperOnlyBook(ob)) continue;
     if (visibleIds.has(ob.bookId)) continue; // موجود في الكتالوج أصلاً
     push({
       type: "book",
@@ -1013,12 +1041,27 @@ function buildSearchPool() {
   return pool;
 }
 
-/* بحث التطبيق الشامل متاح للمساعد: كتب ومؤلفون وبودكاست وحلقات ومحلي وأوفلاين */
+/* بحث التطبيق الشامل ومساعدات التكامل الآمنة المتاحة للمساعد */
 window.SaadAppSearch = function (query, limit) {
   try { return rankSearchItems(buildSearchPool(), String(query || ""), { limit: limit || 5 }); }
   catch (_) { return []; }
 };
 window.SaadNavigate = function (route) { navigate(route); };
+window.SaadGetAuthToken = async function () {
+  try { return auth.currentUser ? await auth.currentUser.getIdToken(false) : ""; }
+  catch (_) { return ""; }
+};
+window.SaadSetProfilePersona = async function (persona) {
+  try {
+    const clean = persona === "rawi" ? "rawi" : "mai";
+    const active = getActiveProfile();
+    if (!active || !active.id) return false;
+    await saveFamilyProfile({ id: active.id, name: active.name, assistantPersona: clean });
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
 
 function renderSmartSearchResults() {
   const rawQuery = els.searchInput.value.trim();
@@ -1098,10 +1141,10 @@ function renderSmartSearchResults() {
 
   if (matched.length === 0 && suggestions.length === 0) {
     els.searchResults.innerHTML = `
-      <div class="empty-state-card">
-        <div class="empty-state-icon"><i data-lucide="search-x"></i></div>
-        <h3 class="empty-state-title">لم نجد نتائج مطابقة</h3>
-        <p class="empty-state-desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
+      <div class="empty-state-card sfq-empty-state" data-sfq-pilot="empty-state-task7">
+        <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
+        <h3 class="empty-state-title sfq-empty-state__title">لم نجد نتائج مطابقة</h3>
+        <p class="empty-state-desc sfq-empty-state__desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
       </div>
     `;
     refreshIcons(els.searchResults);
@@ -1344,34 +1387,78 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
  * 11. بوابة قفل البصمة الحقيقية للنظام ووضع الصيانة
  * ========================================================================== */
 
+let lastBackgroundAtMs = 0;
+const BIOMETRIC_RELOCK_AFTER_MS = 60 * 1000;
+
+function lockAppUi() {
+  appUnlocked = false;
+  els.appShell?.setAttribute("inert", "");
+  els.appShell?.classList.add("hidden");
+  els.bioScreen?.classList.remove("hidden");
+  refreshIcons(els.bioScreen);
+}
+
+function unlockAppUi() {
+  appUnlocked = true;
+  els.bioScreen?.classList.add("hidden");
+  els.appShell?.removeAttribute("inert");
+  els.appShell?.classList.remove("hidden");
+}
+
 async function enforceBiometricLockIfNeeded() {
   if (appUnlocked) return true;
   if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) {
-    appUnlocked = true;
-    els.bioScreen?.classList.add("hidden");
+    unlockAppUi();
     return true;
   }
 
-  els.bioScreen?.classList.remove("hidden");
-  refreshIcons(els.bioScreen);
+  lockAppUi();
 
-  const attemptUnlock = async () => {
-    try {
-      els.btnBioUnlock.disabled = true;
-      await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
-      appUnlocked = true;
-      els.bioScreen.classList.add("hidden");
-      showToast("تم فتح المنصة بنجاح.", "success", 1800);
-    } catch (_) {
-      els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
-    } finally {
-      els.btnBioUnlock.disabled = false;
+  return new Promise((resolve) => {
+    const attemptUnlock = async () => {
+      try {
+        els.btnBioUnlock.disabled = true;
+        await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
+        unlockAppUi();
+        showToast("تم فتح SAAD بنجاح.", "success", 1800);
+        resolve(true);
+      } catch (_) {
+        els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
+      } finally {
+        els.btnBioUnlock.disabled = false;
+      }
+    };
+
+    els.btnBioUnlock.onclick = attemptUnlock;
+    attemptUnlock();
+  });
+}
+
+function initBiometricRelockListeners() {
+  const onBackground = () => {
+    if (Store.prefs.appBiometricLock && Biometrics.hasCredential("app")) {
+      lastBackgroundAtMs = Date.now();
     }
   };
-
-  els.btnBioUnlock.onclick = attemptUnlock;
-  attemptUnlock();
-  return false;
+  const onForeground = () => {
+    if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) return;
+    if (lastBackgroundAtMs && Date.now() - lastBackgroundAtMs >= BIOMETRIC_RELOCK_AFTER_MS) {
+      lastBackgroundAtMs = 0;
+      lockAppUi();
+      enforceBiometricLockIfNeeded().then(() => {
+        if (!checkMaintenanceMode()) renderCurrentRoute({ restoreScroll: true });
+      });
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) onBackground();
+    else onForeground();
+  });
+  const nb = getNativeBridge();
+  nb?.App?.addListener?.("appStateChange", ({ isActive }) => {
+    if (isActive) onForeground();
+    else onBackground();
+  })?.catch?.(() => {});
 }
 
 function checkMaintenanceMode() {
@@ -1464,6 +1551,9 @@ function bindGlobalEvents() {
     revalidateAllOfflineEntitlements().catch(() => {});
   });
   window.addEventListener("offline", updateConnectivityUI);
+  window.addEventListener("saad:incoming-file-error", (e) => {
+    showToast(e?.detail || "تعذر استيراد الملف الخارجي.", "warning", 4000);
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -1511,22 +1601,26 @@ function bindGlobalEvents() {
 
 async function bootstrap() {
   hydrateFromCache();
+  const statusColor = initAppTheme();
   bindGlobalEvents();
+  initBiometricRelockListeners();
   initReaderSecurityGuard();
   applyAppChrome();
   refreshIcons(document.body);
 
   // الوضع الافتراضي خارج القارئ السحابي: التصوير متاح للتسويق والكتب المحلية
   ScreenControl.setScreenshotProtection(false).catch(() => {});
-  ScreenControl.configureStatusBar({ color: "#9B1C1C", darkIcons: false }).catch(() => {});
+  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: false }).catch(() => {});
 
   Engines.podcast?.player?.bindContext?.(getAppContext());
 
-  await enforceBiometricLockIfNeeded();
-  await renderCurrentRoute({ restoreScroll: false });
-
-  // إخفاء شاشة الإقلاع القرمزية فوراً بعد جاهزية الإطار الأول
+  const lockPromise = enforceBiometricLockIfNeeded();
+  // إخفاء شاشة الإقلاع بعد جاهزية الإطار الأول (القفل أو التطبيق) حتى لا تحجب شاشة البصمة
   ScreenControl.hideSplash().catch(() => {});
+  const unlocked = await lockPromise;
+  if (!unlocked) return;
+
+  await renderCurrentRoute({ restoreScroll: false });
 
   // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
   DeepLinksBridge.init({

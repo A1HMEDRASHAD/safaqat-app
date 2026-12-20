@@ -1,11 +1,11 @@
 /* ============================================================================
- * عروض الروابط العميقة: باكج الكتب وباقات الاشتراك داخل تطبيق صاد
- * - الباكج: كتبه من كتالوج التطبيق نفسه، وكل كتاب يفتح صفحته للقراءة
- *   الورقي من متجر الدار (التطبيق للقراءة فقط، بلا شراء داخلي).
- * - الباقات: تُقرأ من مجموعة packages العامة، والاشتراك من موقع الدار.
+ * عروض الروابط العميقة: باكج الكتب وباقات الاشتراك داخل تطبيق SAAD
+ * - الباكج: كتبه من كتالوج التطبيق نفسه، وكل كتاب يفتح صفحته للقراءة.
+ * - الباقات: تُقرأ من مجموعة packages العامة (عرض مزايا فقط بلا أسعار
+ *   ولا روابط شراء خارجية توافقاً مع سياسات متاجر التطبيقات).
  * ========================================================================== */
 
-import { db, doc, getDoc, getDocs, collection, PUBLIC_SITE_URL } from "./firebase-config.js";
+import { db, doc, getDoc, getDocs, collection } from "./firebase-config.js";
 import { Store, getVisibleBooks } from "./core-sync.js";
 
 function bundleBookIdsFromDoc(data) {
@@ -66,7 +66,6 @@ export async function renderBundleView(container, ctx, id = "") {
   let title = "باكج كتب";
   let description = "";
   let bookIds = [];
-  let storeUrl = `${PUBLIC_SITE_URL}/?p=offers`;
 
   if (!rawId) {
     // قائمة الباكجات المخزّنة النشطة
@@ -116,9 +115,7 @@ export async function renderBundleView(container, ctx, id = "") {
 
   if (rawId.includes(",")) {
     bookIds = rawId.split(",").map((x) => x.trim()).filter(Boolean);
-    storeUrl = `${PUBLIC_SITE_URL}/?p=bundle&ids=${bookIds.map(encodeURIComponent).join(",")}`;
   } else {
-    storeUrl = `${PUBLIC_SITE_URL}/?p=bundle&id=${encodeURIComponent(rawId)}`;
     try {
       const snap = await getDoc(doc(db, "bundles", rawId));
       if (snap.exists()) {
@@ -190,12 +187,12 @@ export async function renderPackagesView(container, ctx, packageId = "") {
     : packages;
 
   if (!ordered.length) {
-    container.innerHTML = `
-      ${emptyState(ctx, "crown", "باقات الاشتراك", "شوف باقات اشتراك صاد واشترك من موقع الدار.")}
-      <a class="btn btn-primary btn-block" href="${PUBLIC_SITE_URL}/?p=subscriptions" target="_blank" rel="noopener" style="margin-top:12px;">
-        <i data-lucide="crown"></i>
-        <span>باقات الاشتراك في موقع الدار</span>
-      </a>`;
+    container.innerHTML = emptyState(
+      ctx,
+      "crown",
+      "مزايا عضوية SAAD",
+      "تُدار عضويتك وتفعيل القراءة الكاملة من خلال حسابك في دار صفقات كتابية."
+    );
     bindBack(container, ctx);
     ctx.refreshIcons(container);
     return;
@@ -204,36 +201,33 @@ export async function renderPackagesView(container, ctx, packageId = "") {
   container.innerHTML = `
     <div class="section-title-group">
       <i data-lucide="crown" class="section-title-icon"></i>
-      <h2 class="section-title">باقات اشتراك صاد</h2>
+      <h2 class="section-title">مزايا باقات SAAD</h2>
     </div>
-    ${Store.isVip ? `<p style="opacity:.9;">اشتراكك مفعّل حالياً${Store.subscription?.packageName ? ` — باقة «${esc(Store.subscription.packageName)}»` : ""}.</p>` : ""}
+    <p style="font-size:0.86rem;color:var(--text-secondary);line-height:1.75;margin:0 0 12px;">
+      تُدار العضوية من خلال حسابك لدى دار صفقات كتابية، ويقتصر التطبيق على القراءة والاستماع فقط دون أي مشتريات داخله.
+    </p>
+    ${Store.isVip ? `<p style="color:var(--sfq-brand,#9E1B32);font-weight:600;margin:0 0 12px;">اشتراكك مفعّل حالياً${Store.subscription?.packageName ? ` — باقة «${esc(Store.subscription.packageName)}»` : ""}.</p>` : ""}
     <div style="display:flex;flex-direction:column;gap:12px;">
       ${ordered
         .map((pkg) => {
           const isCurrent = currentId && currentId === pkg.id;
           const isHighlighted = highlighted && highlighted.id === pkg.id;
-          const price = Number(pkg.price || 0);
           const features = Array.isArray(pkg.features) ? pkg.features : [];
           return `
-          <article class="glass-surface" style="padding:16px;border-radius:18px;${isHighlighted ? "outline:2px solid var(--brand-500,#c62828);" : ""}">
-            <h3 style="display:flex;align-items:center;gap:8px;margin:0 0 6px;">
+          <article class="sfq-surface-card" style="padding:16px;border-radius:var(--sfq-radius-card,10px);${isHighlighted ? "outline:2px solid var(--sfq-brand,#9E1B32);" : ""}">
+            <h3 style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 6px;">
               <i data-lucide="crown"></i>
-              <span>${esc(pkg.name || "باقة اشتراك")}</span>
+              <span>${esc(pkg.name || "باقة عضوية")}</span>
               ${isCurrent ? `<span class="book-badge-top book-badge-vip" style="position:static;">باقتك الحالية</span>` : ""}
               ${pkg.isPopular ? `<span class="book-badge-top book-badge-free" style="position:static;">الأكثر اختياراً</span>` : ""}
             </h3>
-            ${pkg.promoTagline ? `<p style="margin:0 0 8px;opacity:.9;">${esc(pkg.promoTagline)}</p>` : ""}
-            <p style="margin:0 0 8px;">
-              ${price > 0 ? `<strong>${esc(price)}</strong> ${esc(pkg.currency || "ج.م")} / ` : ""}${esc(pkg.durationDays || 30)} يوماً
-              • حتى ${esc(pkg.maxDevices || 5)} أجهزة
-              ${Number(pkg.trialDays) > 0 ? `• تجربة مجانية ${esc(pkg.trialDays)} يوماً` : ""}
-              ${Number(pkg.maxDownloads) > 0 ? `• تنزيل دون اتصال حتى ${esc(pkg.maxDownloads)} كتاباً` : ""}
+            ${pkg.promoTagline ? `<p style="margin:0 0 8px;color:var(--text-secondary);">${esc(pkg.promoTagline)}</p>` : ""}
+            <p style="margin:0 0 8px;font-size:0.9rem;color:var(--text-secondary);">
+              المدة: <span class="sfq-num">${esc(pkg.durationDays || 30)}</span> يوماً
+              • حتى <span class="sfq-num">${esc(pkg.maxDevices || 5)}</span> أجهزة
+              ${Number(pkg.maxDownloads) > 0 ? `• حفظ دون اتصال حتى <span class="sfq-num">${esc(pkg.maxDownloads)}</span> كتاباً` : ""}
             </p>
-            ${features.length ? `<ul style="margin:0 0 10px;padding-inline-start:18px;line-height:1.9;">${features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
-            <a class="btn ${isHighlighted || pkg.isPopular ? "btn-primary" : "btn-ghost"} btn-block" href="${PUBLIC_SITE_URL}/?p=subscriptions" target="_blank" rel="noopener">
-              <i data-lucide="crown"></i>
-              <span>${isCurrent ? "تجديد باقتي من موقع الدار" : "اشترك في هذه الباقة من موقع الدار"}</span>
-            </a>
+            ${features.length ? `<ul style="margin:0;padding-inline-start:18px;line-height:1.9;">${features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
           </article>`;
         })
         .join("")}

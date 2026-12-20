@@ -348,7 +348,7 @@ export const QUOTE_CARD_THEMES = [
     label: "ورق دافئ",
     bgTop: "#FAF7F5",
     bgBottom: "#F1E8DF",
-    accent: "#C62828",
+    accent: "#9E1B32",
     text: "#1F1918",
     muted: "#6B5E5B",
     border: "rgba(198, 40, 40, 0.22)"
@@ -526,7 +526,7 @@ export async function renderQuoteCardToBlob({
   // توقيع المنصة الأنيق أسفل البطاقة
   ctx.fillStyle = theme.accent;
   ctx.font = '700 22px "Tajawal", "IBM Plex Sans Arabic", sans-serif';
-  ctx.fillText("منصة ص — دار صفقات كتابية", width / 2, height - pad - 44);
+  ctx.fillText("SAAD — دار صفقات كتابية", width / 2, height - pad - 44);
   ctx.restore();
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png", 0.96));
@@ -539,7 +539,7 @@ export async function shareOrDownloadQuoteCard({ quoteText, bookTitle, authorNam
   const file = new File([blob], `saad_quote_${Date.now()}.png`, { type: "image/png" });
   return ShareBridge.shareFile({
     file,
-    title: bookTitle ? `اقتباس من «${bookTitle}»` : "اقتباس من منصة ص",
+    title: bookTitle ? `اقتباس من «${bookTitle}»` : "اقتباس من SAAD",
     text: `«${quoteText.slice(0, 140)}» — ${bookTitle}`
   });
 }

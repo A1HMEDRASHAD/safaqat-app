@@ -90,9 +90,9 @@ public class SaadMediaService extends Service {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
 
-    private String currentTitle = "بودكاست منصة ص";
-    private String currentArtist = "منصة ص";
-    private String currentAlbum = "بودكاست منصة ص";
+    private String currentTitle = "بودكاست SAAD";
+    private String currentArtist = "SAAD";
+    private String currentAlbum = "بودكاست SAAD";
     private String currentArtworkUrl = "";
     private String loadedArtworkUrl = "";
     private Bitmap currentArtworkBitmap = null;
@@ -797,7 +797,7 @@ public class SaadNativePlugin extends Plugin {
             return;
         }
 
-        String title = call.getString("title", "منصة ص محمية");
+        String title = call.getString("title", "SAAD محمية");
         String subtitle = call.getString("subtitle", "تحقق ببصمة جهازك للمتابعة");
         String negativeText = call.getString("negativeText", "إلغاء");
 
@@ -907,9 +907,9 @@ public class SaadNativePlugin extends Plugin {
 
             Intent intent = new Intent(ctx, SaadMediaService.class);
             intent.setAction(SaadMediaService.ACTION_UPDATE_META);
-            intent.putExtra(SaadMediaService.EXTRA_TITLE, call.getString("title", "بودكاست منصة ص"));
-            intent.putExtra(SaadMediaService.EXTRA_ARTIST, call.getString("artist", "منصة ص"));
-            intent.putExtra(SaadMediaService.EXTRA_ALBUM, call.getString("album", "بودكاست منصة ص"));
+            intent.putExtra(SaadMediaService.EXTRA_TITLE, call.getString("title", "بودكاست SAAD"));
+            intent.putExtra(SaadMediaService.EXTRA_ARTIST, call.getString("artist", "SAAD"));
+            intent.putExtra(SaadMediaService.EXTRA_ALBUM, call.getString("album", "بودكاست SAAD"));
             intent.putExtra(SaadMediaService.EXTRA_ARTWORK_URL, call.getString("artworkUrl", ""));
             intent.putExtra(SaadMediaService.EXTRA_DURATION_MS, durationMs);
             intent.putExtra(SaadMediaService.EXTRA_POSITION_MS, positionMs);
@@ -1245,7 +1245,7 @@ public class MainActivity extends BridgeActivity {
         TextView title = new TextView(this);
         title.setText("تقرير تشخيص إقلاع SAAD");
         title.setTextSize(18f);
-        title.setTextColor(Color.parseColor("#9B1C1C"));
+        title.setTextColor(Color.parseColor("#9E1B32"));
         box.addView(title);
 
         Button copyBtn = new Button(this);
@@ -1355,12 +1355,12 @@ function writeAndroidResources() {
 
   const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="saad_crimson">#9B1C1C</color>
-    <color name="saad_crimson_dark">#7A1414</color>
-    <color name="saad_crimson_accent">#C62828</color>
-    <color name="colorPrimary">#9B1C1C</color>
-    <color name="colorPrimaryDark">#7A1414</color>
-    <color name="colorAccent">#C62828</color>
+    <color name="saad_crimson">#9E1B32</color>
+    <color name="saad_crimson_dark">#7E1428</color>
+    <color name="saad_crimson_accent">#C13A52</color>
+    <color name="colorPrimary">#9E1B32</color>
+    <color name="colorPrimaryDark">#7E1428</color>
+    <color name="colorAccent">#C13A52</color>
 </resources>
 `;
   fs.writeFileSync(path.join(valuesDir, "colors.xml"), colorsXml, "utf8");

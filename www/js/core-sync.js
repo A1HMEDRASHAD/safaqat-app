@@ -38,6 +38,7 @@ import {
   decideOfflineAccess
 } from "./sync-merge.js";
 import { addRecentSearch, normalizeRecentSearches } from "./search-engine.js";
+import { withRetry } from "./net-perf.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
 const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
@@ -76,6 +77,7 @@ const DEFAULT_PREFS = {
   podcastSkipFwdSec: 30,
   podcastNotificationsEnabled: false,
   appBiometricLock: false,
+  appTheme: "dark",
   booksViewMode: "grid",
   tourCompleted: false
 };
@@ -100,7 +102,7 @@ export const Store = {
   branding: {},
   labels: {
     siteName: "دار صفقات كتابية للنشر والتوزيع",
-    appName: "منصة ص"
+    appName: "SAAD"
   },
   runtime: {
     maintenanceMode: false,
@@ -280,9 +282,9 @@ function startRealtimeSync() {
       onSnapshot(doc(db, "users", uid, "profiles", pid), guard((snap) => {
         if (snap.exists()) applyRemoteProfileDoc(snap.data());
       }), onErr),
-      onSnapshot(collection(db, "users", uid, "reading_progress"), guard((snap) =>
+      onSnapshot(query(collection(db, "users", uid, "reading_progress"), limit(200)), guard((snap) =>
         applyRemoteProgressCollection(snap, "readingProgress", "bookId", "realtime_reading_progress")), onErr),
-      onSnapshot(collection(db, "users", uid, "podcast_progress"), guard((snap) =>
+      onSnapshot(query(collection(db, "users", uid, "podcast_progress"), limit(200)), guard((snap) =>
         applyRemoteProgressCollection(snap, "podcastProgress", "episodeId", "realtime_podcast_progress")), onErr)
     );
     if (email) {
@@ -290,9 +292,11 @@ function startRealtimeSync() {
         onSnapshot(doc(db, "subscriptions", email), guard((snap) => {
           const wasVip = Store.isVip;
           Store.subscription = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+          const privileged = Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+          const blockedByDeviceLimit = !privileged && Store.deviceAccess?.allowed === false;
           Store.isVip =
-            isSubscriptionActive(Store.subscription) ||
-            Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+            !blockedByDeviceLimit &&
+            (isSubscriptionActive(Store.subscription) || privileged);
           if (wasVip !== Store.isVip) {
             emitStore("entitlement_changed");
             if (!Store.isVip) revalidateAllOfflineEntitlements().catch(() => {});
@@ -333,14 +337,91 @@ export function getDeviceId() {
   return id;
 }
 
-export async function hashPin(pin) {
+export function safeHttpUrl(rawUrl) {
+  const str = String(rawUrl || "").trim();
+  if (!str) return "";
+  try {
+    const parsed = new URL(str, typeof location !== "undefined" ? location.href : "https://safaqatkitabiya.com");
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+    return "";
+  } catch (_) {
+    return "";
+  }
+}
+
+const PIN_PBKDF2_ITERATIONS = 100000;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "").trim();
+  if (!clean || clean.length % 2 !== 0) return new Uint8Array(0);
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  return out;
+}
+
+async function legacyHashPin(pin) {
   const clean = String(pin || "").trim();
   if (!clean) return "";
   const data = new TextEncoder().encode(`saad_pin_salt::${clean}`);
   const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  return bytesToHex(new Uint8Array(hashBuffer));
+}
+
+export async function hashPin(pin, profileSalt = "") {
+  const clean = String(pin || "").trim();
+  if (!clean) return "";
+  const saltBytes = profileSalt
+    ? hexToBytes(profileSalt)
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(clean),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: saltBytes, iterations: PIN_PBKDF2_ITERATIONS, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${PIN_PBKDF2_ITERATIONS}$${bytesToHex(saltBytes)}$${bytesToHex(new Uint8Array(bits))}`;
+}
+
+export async function verifyPin(pin, storedHash) {
+  const clean = String(pin || "").trim();
+  const stored = String(storedHash || "").trim();
+  if (!clean || !stored) return { ok: false, needsUpgrade: false };
+  if (stored.startsWith("pbkdf2$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 4) return { ok: false, needsUpgrade: false };
+    const iterations = Math.max(10000, parseInt(parts[1], 10) || PIN_PBKDF2_ITERATIONS);
+    const saltBytes = hexToBytes(parts[2]);
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(clean),
+      "PBKDF2",
+      false,
+      ["deriveBits"]
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
+      keyMaterial,
+      256
+    );
+    const candidate = bytesToHex(new Uint8Array(bits));
+    const ok = candidate === parts[3];
+    return { ok, needsUpgrade: ok && iterations < PIN_PBKDF2_ITERATIONS };
+  }
+  const legacy = await legacyHashPin(clean);
+  const ok = legacy === stored;
+  return { ok, needsUpgrade: ok };
 }
 
 export function getActiveProfile() {
@@ -458,9 +539,11 @@ export async function refreshEntitlementState() {
   Store.roles = { ...Store.roles, ...roles };
   matchAuthorRoleForCurrentUser();
   Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
+  const privileged = Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+  const blockedByDeviceLimit = !privileged && Store.deviceAccess?.allowed === false;
   Store.isVip =
-    isSubscriptionActive(Store.subscription) ||
-    Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
+    !blockedByDeviceLimit &&
+    (isSubscriptionActive(Store.subscription) || privileged);
   emitStore("entitlement_changed");
   return true;
 }
@@ -476,7 +559,11 @@ async function fetchFreshBookDefinitive(bookId) {
  * online: فحص حي كامل (اشتراك + كتاب)؛ إلغاء مؤكد => حذف النسخة.
  * offline: قرار محلي بموعد إعادة الفحص ومالك الحساب فقط.
  */
-export async function revalidateOfflineBookEntitlement(bookId, profileId = Store.activeProfileId) {
+export async function revalidateOfflineBookEntitlement(
+  bookId,
+  profileId = Store.activeProfileId,
+  { skipRefreshEntitlement = false } = {}
+) {
   const meta = await LocalVault.getOfflineCloudBookMeta(bookId, profileId).catch(() => null);
   if (!meta) return { status: "missing" };
   const online = typeof navigator === "undefined" ? true : navigator.onLine;
@@ -485,7 +572,7 @@ export async function revalidateOfflineBookEntitlement(bookId, profileId = Store
     return { status: decision.action === "allow-offline" ? "allowed" : "locked", decision, record: meta };
   }
   try {
-    if (Store.user) await refreshEntitlementState();
+    if (Store.user && !skipRefreshEntitlement) await refreshEntitlementState();
     const freshBook = await fetchFreshBookDefinitive(bookId);
     const idx = Store.books.findIndex((b) => b.id === bookId);
     if (freshBook && !isPaperOnlyBook(freshBook)) {
@@ -522,9 +609,13 @@ export async function revalidateAllOfflineEntitlements() {
   if (offlineSweepPromise) return offlineSweepPromise;
   offlineSweepPromise = (async () => {
     const metas = await LocalVault.listAllOfflineCloudBookMetas().catch(() => []);
+    if (!metas.length) return { checked: 0, revoked: 0 };
+    if (Store.user) await refreshEntitlementState().catch(() => {});
     let revoked = 0;
     for (const meta of metas) {
-      const res = await revalidateOfflineBookEntitlement(meta.bookId, meta.profileId).catch(() => null);
+      const res = await revalidateOfflineBookEntitlement(meta.bookId, meta.profileId, {
+        skipRefreshEntitlement: true
+      }).catch(() => null);
       if (res?.status === "revoked") revoked += 1;
     }
     return { checked: metas.length, revoked };
@@ -851,103 +942,131 @@ function loadGuestStateIntoStore() {
   };
 }
 
-export async function loadInitialCoreData() {
-  /* v1.1.2 — حل حصة Firestore الدائم: الكتالوج والمؤلفون والاقتباسات
-   * والإصدار من الجسر/R2 (طلبات HTTP مخزنة حافياً) لا من Firestore.
-   * كان كل تشغيل يقرأ books+authors+categories كاملة (~300 قراءة/مستخدم).
-   * Firestore يبقى للحساب والمزامنة الشخصية والإعدادات الصغيرة فقط. */
-  const bridgeJson = (path) =>
-    fetch(`${BridgeClient.baseUrl}${path}`, { headers: { Accept: "application/json" } })
-      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const tasks = [
-    getDoc(doc(db, "settings", "public")).catch(() => null),
-    getDoc(doc(db, "settings", "branding")).catch(() => null),
-    getDoc(doc(db, "settings", "labels")).catch(() => null),
-    getDoc(doc(db, "settings", "runtime")).catch(() => null),
-    getDoc(doc(db, "settings", "tags_index")).catch(() => null),
-    bridgeJson("/catalog/books.json"),
-    bridgeJson("/catalog/quotes.json"),
-    bridgeJson("/app/update")
-  ];
+let coreLoadPromise = null;
+let lastCoreLoadMs = 0;
+const CORE_LOAD_TTL_MS = 5 * 60 * 1000;
 
-  const [pubSnap, brandSnap, labelsSnap, runtimeSnap, tagsSnap, catalog, quotes, update] =
-    await Promise.all(tasks);
-
-  if (pubSnap?.exists()) Store.settings = pubSnap.data();
-  if (brandSnap?.exists()) Store.branding = brandSnap.data();
-  if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
-  if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
-
-  if (tagsSnap?.exists()) {
-    const td = tagsSnap.data();
-    if (Array.isArray(td.tags)) Store.tagsIndex = td.tags;
-    else if (Array.isArray(td.items)) Store.tagsIndex = td.items;
-    else if (td.counts && typeof td.counts === "object") Store.tagsIndex = Object.keys(td.counts);
+export async function loadInitialCoreData({ force = false } = {}) {
+  if (coreLoadPromise) return coreLoadPromise;
+  if (!force && Store.coreLoaded && Date.now() - lastCoreLoadMs < CORE_LOAD_TTL_MS) {
+    return;
   }
+  coreLoadPromise = (async () => {
+    /* v1.1.2 — حل حصة Firestore الدائم: الكتالوج والمؤلفون والاقتباسات
+     * والإصدار من الجسر/R2 (طلبات HTTP مخزنة حافياً) لا من Firestore.
+     * كان كل تشغيل يقرأ books+authors+categories كاملة (~300 قراءة/مستخدم).
+     * Firestore يبقى للحساب والمزامنة الشخصية والإعدادات الصغيرة فقط. */
+    const bridgeJson = (path) =>
+      withRetry(
+        async () => {
+          const r = await fetch(`${BridgeClient.baseUrl}${path}`, {
+            headers: { Accept: "application/json" }
+          });
+          if (!r.ok) {
+            const err = new Error(`HTTP ${r.status}`);
+            err.status = r.status;
+            throw err;
+          }
+          return r.json();
+        },
+        { retries: 2 }
+      ).catch(() => null);
+    const tasks = [
+      getDoc(doc(db, "settings", "public")).catch(() => null),
+      getDoc(doc(db, "settings", "branding")).catch(() => null),
+      getDoc(doc(db, "settings", "labels")).catch(() => null),
+      getDoc(doc(db, "settings", "runtime")).catch(() => null),
+      getDoc(doc(db, "settings", "tags_index")).catch(() => null),
+      bridgeJson("/catalog/books.json"),
+      bridgeJson("/catalog/quotes.json"),
+      bridgeJson("/app/update")
+    ];
 
-  const catalogBooks = Array.isArray(catalog?.books) ? catalog.books : [];
-  if (catalogBooks.length) {
-    Store.books = catalogBooks
-      .map((b) => normalizeBookRecord(b.id, {
-        ...b,
-        coverUrl: b.cover || b.coverUrl || "",
-        pagesCount: b.pages || b.pagesCount || 0,
-        createdAt: b.updatedAt || ""
-      }))
-      .filter((b) => !isPaperOnlyBook(b))
-      .sort((a, b) => b.createdMs - a.createdMs);
+    const [pubSnap, brandSnap, labelsSnap, runtimeSnap, tagsSnap, catalog, quotes, update] =
+      await Promise.all(tasks);
 
-    // التصنيفات تُشتق من الكتالوج نفسه: لا قراءة مجموعة categories
-    const catMap = new Map();
-    for (const b of catalogBooks) {
-      const name = String(b.category || "").trim();
-      if (!name || catMap.has(name)) continue;
-      catMap.set(name, {
-        id: b.categoryId || name, name, order: catMap.size,
-        branches: [...new Set(catalogBooks.filter((x) => x.category === name)
-          .map((x) => String(x.branch || "").trim()).filter(Boolean))]
-      });
+    if (pubSnap?.exists()) Store.settings = pubSnap.data();
+    if (brandSnap?.exists()) Store.branding = brandSnap.data();
+    if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
+    if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
+
+    if (tagsSnap?.exists()) {
+      const td = tagsSnap.data();
+      if (Array.isArray(td.tags)) Store.tagsIndex = td.tags;
+      else if (Array.isArray(td.items)) Store.tagsIndex = td.items;
+      else if (td.counts && typeof td.counts === "object") Store.tagsIndex = Object.keys(td.counts);
     }
-    if (catMap.size) Store.categories = [...catMap.values()];
-    if (!Store.tagsIndex?.length) {
-      Store.tagsIndex = [...new Set(catalogBooks.flatMap((b) => b.tags || []))].slice(0, 60);
+
+    const catalogBooks = Array.isArray(catalog?.books) ? catalog.books : [];
+    if (catalogBooks.length) {
+      Store.books = catalogBooks
+        .map((b) => normalizeBookRecord(b.id, {
+          ...b,
+          coverUrl: b.cover || b.coverUrl || "",
+          pagesCount: b.pages || b.pagesCount || 0,
+          createdAt: b.updatedAt || ""
+        }))
+        .filter((b) => !isPaperOnlyBook(b))
+        .sort((a, b) => b.createdMs - a.createdMs);
+
+      // التصنيفات تُشتق من الكتالوج نفسه: لا قراءة مجموعة categories
+      const catMap = new Map();
+      for (const b of catalogBooks) {
+        const name = String(b.category || "").trim();
+        if (!name || catMap.has(name)) continue;
+        catMap.set(name, {
+          id: b.categoryId || name, name, order: catMap.size,
+          branches: [...new Set(catalogBooks.filter((x) => x.category === name)
+            .map((x) => String(x.branch || "").trim()).filter(Boolean))]
+        });
+      }
+      if (catMap.size) Store.categories = [...catMap.values()];
+      if (!Store.tagsIndex?.length) {
+        Store.tagsIndex = [...new Set(catalogBooks.flatMap((b) => b.tags || []))].slice(0, 60);
+      }
     }
-  }
 
-  const catalogAuthors = Array.isArray(catalog?.authors) ? catalog.authors : [];
-  if (catalogAuthors.length) {
-    Store.authors = catalogAuthors
-      .map((a) => normalizeAuthorRecord(a.id, a))
-      .sort((a, b) => b.followersCount - a.followersCount);
-  }
+    const catalogAuthors = Array.isArray(catalog?.authors) ? catalog.authors : [];
+    if (catalogAuthors.length) {
+      Store.authors = catalogAuthors
+        .map((a) => normalizeAuthorRecord(a.id, a))
+        .sort((a, b) => b.followersCount - a.followersCount);
+    }
 
-  const quoteItems = Array.isArray(quotes?.quotes) ? quotes.quotes : [];
-  if (quoteItems.length) {
-    Store.snippets = quoteItems.map((q, i) => ({
-      id: `quote-${i}`, text: q.text || "", authorName: q.author || "",
-      verified: q.verified === true, kind: q.kind || "", createdMs: 0
-    })).filter((q) => q.text);
-  }
+    const quoteItems = Array.isArray(quotes?.quotes) ? quotes.quotes : [];
+    if (quoteItems.length) {
+      Store.snippets = quoteItems.map((q, i) => ({
+        id: `quote-${i}`, text: q.text || "", authorName: q.author || "",
+        verified: q.verified === true, kind: q.kind || "", createdMs: 0
+      })).filter((q) => q.text);
+    }
 
-  if (update?.latest) {
-    Store.latestRelease = {
-      id: update.latest.id || "latest",
-      versionName: update.latest.versionName || "",
-      versionCode: Number(update.latest.versionCode || 0),
-      apkUrl: update.latest.apkUrl || update.latest.downloadUrl || "",
-      changelog: update.latest.changelog || "",
-      mandatory: update.latest.mandatory === true,
-      createdMs: Date.parse(update.latest.createdAt || 0) || 0
-    };
-  }
+    if (update?.latest) {
+      Store.latestRelease = {
+        id: update.latest.id || "latest",
+        versionName: update.latest.versionName || update.latest.version || update.latest.tag || "",
+        versionCode: Number(update.latest.versionCode || 0),
+        apkUrl: safeHttpUrl(update.latest.apkUrl || update.latest.downloadUrl || ""),
+        changelog: update.latest.changelog || update.latest.notes || "",
+        mandatory: update.latest.mandatory === true,
+        createdMs: Date.parse(update.latest.createdAt || 0) || 0
+      };
+    }
 
-  if (Store.user) {
-    matchAuthorRoleForCurrentUser();
-  }
+    if (Store.user) {
+      matchAuthorRoleForCurrentUser();
+    }
 
-  Store.coreLoaded = true;
-  persistCoreCache();
-  emitStore("core_loaded");
+    Store.coreLoaded = true;
+    lastCoreLoadMs = Date.now();
+    persistCoreCache();
+    emitStore("core_loaded");
+  })();
+  try {
+    return await coreLoadPromise;
+  } finally {
+    coreLoadPromise = null;
+  }
 }
 
 export async function refreshBookFromCloud(bookId) {
@@ -989,7 +1108,9 @@ export function checkUpdateAvailable() {
   // نسخة المتاجر: التحديث عبر المتجر فقط، لا تحديث ذاتي (سياسة Play)
   if (STORE_BUILD) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
   if (!Store.latestRelease) return { hasUpdate: false, currentVersion: APP_VERSION, latest: null };
-  const latestVer = String(Store.latestRelease.version || Store.latestRelease.tag || "").trim();
+  const latestVer = String(
+    Store.latestRelease.versionName || Store.latestRelease.version || Store.latestRelease.tag || ""
+  ).trim();
   if (!latestVer) return { hasUpdate: false, currentVersion: APP_VERSION, latest: Store.latestRelease };
 
   const curParts = APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
@@ -1003,6 +1124,10 @@ export function checkUpdateAvailable() {
       break;
     }
     if (b < a) break;
+  }
+  if (!hasUpdate && Number(Store.latestRelease.versionCode || 0) > Number(typeof window !== "undefined" ? window.SAAD_VERSION_CODE || 0 : 0)) {
+    const curCode = Number(typeof window !== "undefined" ? window.SAAD_VERSION_CODE || 0 : 0);
+    if (curCode > 0) hasUpdate = true;
   }
   return { hasUpdate, currentVersion: APP_VERSION, latest: Store.latestRelease };
 }
@@ -1451,7 +1576,15 @@ export async function deleteFamilyProfile(profileId) {
   await LocalVault.clearProfileData(profileId).catch(() => {});
 
   if (Store.user) {
-    await deleteDoc(doc(db, "users", Store.user.uid, "profiles", profileId)).catch(() => {});
+    const uid = Store.user.uid;
+    // تنظيف كل السجلات السحابية المرتبطة بالملف العائلي حتى لا تبقى بيانات يتيمة
+    for (const sub of ["reading_progress", "notes", "podcast_subscriptions", "podcast_progress"]) {
+      try {
+        const snap = await getDocs(query(collection(db, "users", uid, sub), where("profileId", "==", profileId)));
+        await Promise.all(snap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+      } catch (_) {}
+    }
+    await deleteDoc(doc(db, "users", uid, "profiles", profileId)).catch(() => {});
   } else {
     saveGuestStateForActiveProfile();
   }
@@ -1945,7 +2078,7 @@ export async function submitSupportTicket({ category = "general", subject, messa
     userEmail: Store.user.email,
     userName: getUserDisplayName(),
     category,
-    subject: String(subject || "رسالة من منصة ص").trim(),
+    subject: String(subject || "رسالة من SAAD").trim(),
     message: cleanMsg,
     refId,
     status: "open",
@@ -2554,6 +2687,27 @@ export const LocalVault = {
     }
     await txComplete(tx);
     idb.close();
+  },
+
+  async clearCloudVaultData() {
+    const idb = await openVaultDb();
+    const stores = [
+      "offline_cloud_books",
+      "offline_episodes",
+      "episode_downloads",
+      "episode_chunks",
+      "podcast_feed_cache",
+      "device_keys"
+    ];
+    const tx = idb.transaction(stores, "readwrite");
+    for (const storeName of stores) {
+      if (idb.objectStoreNames.contains(storeName)) {
+        tx.objectStore(storeName).clear();
+      }
+    }
+    await txComplete(tx);
+    idb.close();
+    deviceKeyPromise = null;
   }
 };
 

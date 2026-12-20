@@ -25,6 +25,8 @@ import {
   getUserAvatarUrl,
   resolveMediaAssetUrl,
   hashPin,
+  verifyPin,
+  safeHttpUrl,
   switchProfile,
   saveFamilyProfile,
   deleteFamilyProfile,
@@ -37,12 +39,61 @@ import {
 import {
   haptic,
   Biometrics,
-  ShareBridge
+  ShareBridge,
+  ScreenControl
 } from "./native-bridge.js";
 
 const BRIDGE_ORIGIN = String(
-  BridgeClient?.baseUrl || "https://safaqat-bridge.a1hmedrashad.workers.dev"
+  BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
 ).replace(/\/+$/, "");
+
+const PIN_LOCK_STORAGE_KEY = "saad_pin_lock_v1";
+const THEME_STORAGE_KEY = "saad_theme_v1";
+
+function readPinLockState(profileId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PIN_LOCK_STORAGE_KEY) || "{}") || {};
+    return all[profileId] || { attempts: 0, lockedUntilMs: 0 };
+  } catch (_) {
+    return { attempts: 0, lockedUntilMs: 0 };
+  }
+}
+
+function writePinLockState(profileId, state) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PIN_LOCK_STORAGE_KEY) || "{}") || {};
+    all[profileId] = state;
+    localStorage.setItem(PIN_LOCK_STORAGE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
+function clearPinLockState(profileId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PIN_LOCK_STORAGE_KEY) || "{}") || {};
+    delete all[profileId];
+    localStorage.setItem(PIN_LOCK_STORAGE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
+function getCurrentAppTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch (_) {}
+  return Store.prefs.appTheme === "light" ? "light" : "dark";
+}
+
+function applyAppThemeNow(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.sfqSurface = "saad";
+  document.documentElement.dataset.sfqTheme = next;
+  try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (_) {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const color = next === "dark" ? "#140E10" : "#9E1B32";
+  if (meta) meta.setAttribute("content", color);
+  ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
+  return next;
+}
 
 /* ============================================================================
  * 1. أدوات مساعدة: ضغط ورفع صورة الحساب عبر الجسر وتنسيق التواريخ
@@ -282,14 +333,37 @@ function openPinVerifySheet(targetProfile, ctx, onVerified) {
   slot?.querySelector("#input-verify-pin")?.focus();
   slot?.querySelector("#form-verify-profile-pin")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const entered = slot.querySelector("#input-verify-pin").value.trim();
-    const enteredHash = await hashPin(entered);
-    if (enteredHash !== targetProfile.pinHash) {
+    const lock = readPinLockState(targetProfile.id);
+    if (lock.lockedUntilMs && Date.now() < lock.lockedUntilMs) {
+      const waitSec = Math.max(1, Math.ceil((lock.lockedUntilMs - Date.now()) / 1000));
       haptic("warning");
-      ctx.showToast("الرمز السري غير صحيح، حاول مرة أخرى.", "danger");
+      ctx.showToast(`محاولات خاطئة متكررة. حاول مجدداً بعد ${waitSec} ثانية.`, "danger", 3200);
+      return;
+    }
+
+    const entered = slot.querySelector("#input-verify-pin").value.trim();
+    const check = await verifyPin(entered, targetProfile.pinHash);
+    if (!check.ok) {
+      const attempts = (lock.attempts || 0) + 1;
+      let lockedUntilMs = 0;
+      if (attempts >= 15) lockedUntilMs = Date.now() + 5 * 60 * 1000;
+      else if (attempts >= 10) lockedUntilMs = Date.now() + 2 * 60 * 1000;
+      else if (attempts >= 5) lockedUntilMs = Date.now() + 30 * 1000;
+      writePinLockState(targetProfile.id, { attempts, lockedUntilMs });
+      haptic("warning");
+      if (lockedUntilMs) {
+        const waitSec = Math.ceil((lockedUntilMs - Date.now()) / 1000);
+        ctx.showToast(`تم قفل إدخال الرمز مؤقتاً لمدة ${waitSec} ثانية لحماية الملف.`, "danger", 3800);
+      } else {
+        ctx.showToast(`الرمز السري غير صحيح (${attempts}/5). حاول مرة أخرى.`, "danger");
+      }
       slot.querySelector("#input-verify-pin").value = "";
       slot.querySelector("#input-verify-pin").focus();
       return;
+    }
+    clearPinLockState(targetProfile.id);
+    if (check.needsUpgrade) {
+      saveFamilyProfile({ id: targetProfile.id, name: targetProfile.name, pin: entered }).catch(() => {});
     }
     haptic("success");
     ctx.closeSheet();
@@ -303,7 +377,6 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
   const hasPin = Boolean(existingProfile?.pinHash);
   let kidsToggle = Boolean(existingProfile?.isKids);
   let profileAvatar = existingProfile?.avatar || "";
-  let profilePersona = existingProfile?.assistantPersona || "";
 
   const slot = ctx.openSheet({
     title: isEdit ? `إعدادات ملف «${existingProfile.name}»` : "إنشاء ملف عائلي جديد",
@@ -337,17 +410,12 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
         }
 
         <div class="field-group">
-          <label class="field-label">صورة الملف والمساعد المفضل له</label>
+          <label class="field-label">صورة الملف</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="btn btn-sm btn-soft" id="btn-fp-avatar"><i data-lucide="image"></i><span>${profileAvatar ? "تغيير الصورة" : "إضافة صورة"}</span></button>
             <input type="file" id="input-fp-avatar" accept="image/*" class="hidden" />
-            <select id="fp-persona" class="field-input" style="flex:1;min-width:150px;" aria-label="مساعد هذا الملف">
-              <option value="">المساعد: حسب إعدادات الحساب</option>
-              <option value="mai" ${profilePersona === "mai" ? "selected" : ""}>مي لهذا الملف</option>
-              <option value="rawi" ${profilePersona === "rawi" ? "selected" : ""}>راوي لهذا الملف</option>
-            </select>
           </div>
-          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته ومساعده وذاكرته وذوقه، والتبديل بين الملفات لا يخلط شيئاً.</small>
+          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته وذاكرته وذوقه، ويمكن اختيار مساعد الملف (مي/راوي) من بطاقة «إعدادات المساعد» في هذه الصفحة.</small>
         </div>
 
         <div class="field-group">
@@ -440,8 +508,7 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
         name,
         avatar: profileAvatar,
         isKids: isMain ? false : kidsToggle,
-        pin: pinParam,
-        assistantPersona: slot.querySelector("#fp-persona")?.value || ""
+        pin: pinParam
       });
       haptic("success");
       ctx.closeSheet();
@@ -551,7 +618,7 @@ function openDeleteAccountSheet(ctx) {
     bodyHtml: `
       <div style="display:flex;flex-direction:column;gap:12px;line-height:1.85;font-size:0.92rem;color:var(--text-secondary);">
         <p>
-          سيُحذف حسابك في «صاد | صفقات كتابية» نهائياً ولا يمكن التراجع:
+          سيُحذف حسابك في «SAAD | صفقات كتابية» نهائياً ولا يمكن التراجع:
           ملفاتك العائلية، تقدم القراءة، ملاحظاتك، اشتراكات البودكاست وتقدمها،
           تقييماتك وتعليقاتك، واشتراك عضويتك المرتبط بهذا الحساب.
         </p>
@@ -607,13 +674,22 @@ function openDeleteAccountSheet(ctx) {
       await deleteCurrentAccount({
         password: slot.querySelector("#input-delete-password")?.value || ""
       });
-      // تنظيف آثار الحساب المحلية على هذا الجهاز (لا يمس ملفات المستخدم المحلية).
+      // تنظيف آثار الحساب المحلية وخزنة الكتب/الحلقات السحابية (لا يمس ملفات المستخدم المحلية).
+      await LocalVault.clearCloudVaultData().catch(() => {});
       try {
-        ["saad_active_profile_v3", "saad_guest_state_v3", "saad_core_cache_v3"].forEach((k) =>
-          localStorage.removeItem(k)
-        );
+        [
+          "saad_active_profile_v3",
+          "saad_guest_state_v3",
+          "saad_core_cache_v3",
+          "saad_local_prefs_v3",
+          "saad_theme_v1",
+          "saad_pin_lock_v1",
+          "safaqat_assistant_consent_v1",
+          "safaqat_assistant_persona_v1",
+          "safaqat_assistant_prefs_v1"
+        ].forEach((k) => localStorage.removeItem(k));
         Object.keys(localStorage)
-          .filter((k) => k.startsWith("saad_bio_cred_v2_"))
+          .filter((k) => k.startsWith("saad_bio_cred_v2_") || k.startsWith("saad_profile_brain_") || k.startsWith("safaqat_assistant_"))
           .forEach((k) => localStorage.removeItem(k));
       } catch (_) {}
       haptic("success");
@@ -685,22 +761,26 @@ export async function renderSettings(container, ctx) {
 
       ${
         updateInfo.hasUpdate && updateInfo.latest
-          ? `
+          ? (() => {
+              const latestVer = updateInfo.latest.versionName || updateInfo.latest.version || updateInfo.latest.tag || "";
+              const latestNotes = updateInfo.latest.changelog || updateInfo.latest.notes || "تحسينات جديدة في الأداء واستقرار القارئ والبودكاست.";
+              const safeApk = safeHttpUrl(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl || "");
+              return `
         <section class="update-alert-card">
           <div style="min-width:0;flex:1;">
-            <strong style="font-size:0.94rem;color:var(--crimson-deep);display:flex;align-items:center;gap:6px;">
+            <strong style="font-size:0.94rem;color:var(--sfq-brand,var(--crimson-deep));display:flex;align-items:center;gap:6px;">
               <i data-lucide="sparkles" style="width:16px;height:16px;"></i>
-              <span>يتوفر إصدار جديد (${ctx.escapeHtml(updateInfo.latest.version || updateInfo.latest.tag)})</span>
+              <span>يتوفر إصدار جديد (<span class="sfq-num">${ctx.escapeHtml(latestVer)}</span>)</span>
             </strong>
             <small style="display:block;color:var(--text-secondary);font-size:0.8rem;margin-top:2px;">
-              ${ctx.escapeHtml(updateInfo.latest.notes || "تحسينات جديدة في الأداء واستقرار القارئ والبودكاست.")}
+              ${ctx.escapeHtml(latestNotes)}
             </small>
           </div>
           ${
-            updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl
+            safeApk
               ? `
             <a
-              href="${ctx.escapeHtml(updateInfo.latest.apkUrl || updateInfo.latest.downloadUrl)}"
+              href="${ctx.escapeHtml(safeApk)}"
               target="_blank"
               rel="noopener"
               class="btn btn-primary btn-sm"
@@ -712,7 +792,8 @@ export async function renderSettings(container, ctx) {
               : ""
           }
         </section>
-      `
+      `;
+            })()
           : ""
       }
 
@@ -876,6 +957,27 @@ export async function renderSettings(container, ctx) {
         </div>
       </section>
 
+      <!-- المظهر والأمان وتجربة الاستخدام -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="palette" class="section-title-icon"></i>
+            <h2 class="section-title">المظهر</h2>
+          </div>
+        </div>
+        <div class="sfq-theme-switcher" role="radiogroup" aria-label="مظهر التطبيق">
+          <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "dark" ? "active" : ""}" data-app-theme="dark" role="radio" aria-checked="${getCurrentAppTheme() === "dark"}">
+            <i data-lucide="moon"></i>
+            <span>داكن دافئ</span>
+          </button>
+          <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "light" ? "active" : ""}" data-app-theme="light" role="radio" aria-checked="${getCurrentAppTheme() === "light"}">
+            <i data-lucide="sun"></i>
+            <span>ورقي فاتح</span>
+          </button>
+        </div>
+        <small style="font-size:0.76rem;color:var(--text-muted);">الوضع الداكن الدافئ هو الافتراضي لراحة العين، ويمكنك التبديل للورق الفاتح في أي وقت.</small>
+      </section>
+
       <!-- الأمان وتجربة الاستخدام -->
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
         <div class="section-head" style="margin-bottom:0;">
@@ -887,9 +989,9 @@ export async function renderSettings(container, ctx) {
 
         <div class="reader-control-row" style="background:var(--bg-paper);">
           <div>
-            <div class="reader-control-label">قفل المنصة ببصمة الجهاز</div>
+            <div class="reader-control-label">قفل SAAD ببصمة الجهاز</div>
             <small style="font-size:0.76rem;color:var(--text-muted);">
-              ${bioSupported ? "يطلب بصمة الإصبع أو الوجه عند فتح التطبيق" : "يتطلب جهازاً يدعم البصمة أو قفل الشاشة الحيوي"}
+              ${bioSupported ? "يطلب بصمة الإصبع أو الوجه عند فتح التطبيق أو العودة بعد الخلفية" : "يتطلب جهازاً يدعم البصمة أو قفل الشاشة الحيوي"}
             </small>
           </div>
           <button
@@ -1021,7 +1123,7 @@ export async function renderSettings(container, ctx) {
           <div class="settings-row-main">
             <span class="settings-row-icon"><i data-lucide="share-2"></i></span>
             <div class="settings-row-text">
-              <strong>مشاركة منصة ص مع أصدقائك</strong>
+              <strong>مشاركة SAAD مع أصدقائك</strong>
               <small>ادعُ محبي القراءة والبودكاست لاكتشاف الدار</small>
             </div>
           </div>
@@ -1128,6 +1230,18 @@ export async function renderSettings(container, ctx) {
   loadSubscriptionDevices(container, ctx);
 
   container.querySelector("#btn-set-back")?.addEventListener("click", () => ctx.goBack("discover"));
+  container.querySelectorAll("[data-app-theme]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const nextTheme = applyAppThemeNow(btn.getAttribute("data-app-theme"));
+      container.querySelectorAll("[data-app-theme]").forEach((el) => {
+        const active = el.getAttribute("data-app-theme") === nextTheme;
+        el.classList.toggle("active", active);
+        el.setAttribute("aria-checked", String(active));
+      });
+      await updatePreferences({ appTheme: nextTheme }).catch(() => {});
+      haptic("light");
+    });
+  });
   container.querySelector("#btn-set-login")?.addEventListener("click", () => ctx.promptLogin());
   container.querySelector("#btn-set-edit-account")?.addEventListener("click", () => {
     openEditAccountSheet(ctx, refreshSettings);
@@ -1185,7 +1299,7 @@ export async function renderSettings(container, ctx) {
     if (bioEnabled) {
       const ok = await ctx.confirmAction({
         title: "تعطيل قفل البصمة",
-        message: "هل تريد تعطيل قفل البصمة عند فتح منصة ص؟",
+        message: "هل تريد تعطيل قفل البصمة عند فتح SAAD؟",
         confirmLabel: "تعطيل القفل",
         cancelLabel: "إبقاء",
         danger: true,
@@ -1279,20 +1393,21 @@ export async function renderSettings(container, ctx) {
 
   container.querySelector("#btn-set-check-update")?.addEventListener("click", async () => {
     ctx.showToast("جاري المزامنة وفحص التحديثات...", "default", 1800);
-    await loadInitialCoreData().catch(() => {});
+    await loadInitialCoreData({ force: true }).catch(() => {});
     const info = checkUpdateAvailable();
     if (info.hasUpdate) {
-      ctx.showToast(`يتوفر إصدار جديد (${info.latest?.version || ""})!`, "success", 3400);
+      const nextVer = info.latest?.versionName || info.latest?.version || info.latest?.tag || "";
+      ctx.showToast(`يتوفر إصدار جديد (${nextVer})!`, "success", 3400);
     } else {
-      ctx.showToast(`أنت على أحدث إصدار من منصة ص (${APP_VERSION}).`, "success");
+      ctx.showToast(`أنت على أحدث إصدار من SAAD (${APP_VERSION}).`, "success");
     }
     refreshSettings();
   });
 
   container.querySelector("#btn-set-share-app")?.addEventListener("click", async () => {
     const res = await ShareBridge.shareLink({
-      title: "منصة ص — دار صفقات كتابية",
-      text: "اكتشف منصة ص للقراءة الرقمية والبودكاست العربي من دار صفقات كتابية:",
+      title: "SAAD — دار صفقات كتابية",
+      text: "اكتشف تطبيق SAAD للقراءة الرقمية والبودكاست العربي من دار صفقات كتابية:",
       url: PUBLIC_SITE_URL
     });
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط المنصة للمشاركة.", "success");

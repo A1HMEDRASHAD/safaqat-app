@@ -9,7 +9,7 @@
     "cleartext": false
   },
   "android": {
-    "backgroundColor": "#9B1C1C",
+    "backgroundColor": "#9E1B32",
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false
@@ -19,7 +19,7 @@
       "launchShowDuration": 1200,
       "launchAutoHide": true,
       "launchFadeOutDuration": 260,
-      "backgroundColor": "#9B1C1C",
+      "backgroundColor": "#9E1B32",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false,
@@ -29,7 +29,7 @@
     "StatusBar": {
       "overlaysWebView": false,
       "style": "DARK",
-      "backgroundColor": "#9B1C1C"
+      "backgroundColor": "#9E1B32"
     },
     "FirebaseAuthentication": {
       "skipNativeAuth": false,
@@ -39,7 +39,7 @@
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_saad",
-      "iconColor": "#9B1C1C"
+      "iconColor": "#9E1B32"
     },
     "PushNotifications": {
       "presentationOptions": [

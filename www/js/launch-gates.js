@@ -25,7 +25,7 @@
       if (!d || !d.ok) return;
       window.SaadAppConfig = d.config;
       if (d.maintenance) banner(d.config.maintenance.message);
-      else if (d.updateRequired) banner("يتوفر تحديث إلزامي لصَاد، حدّث التطبيق للمتابعة.");
+      else if (d.updateRequired) banner("يتوفر تحديث إلزامي لـ SAAD، حدّث التطبيق للمتابعة.");
     }).catch(function () {});
   var sent = {};
   function reportCrash(message, stack) {

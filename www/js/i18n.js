@@ -51,6 +51,12 @@ var scheduled=false;
 function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(function(){scheduled=false;apply()})}
 window.SaadI18n={lang:lang,set:function(l){try{localStorage.setItem(KEY,l)}catch(e){}apply()},apply:apply,dict:DICT};
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply);else apply();
-new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true});
+var _readerEl=document.getElementById("reader-root");
+new MutationObserver(function(mutations){
+  if(!_readerEl)_readerEl=document.getElementById("reader-root");
+  if(_readerEl&&mutations&&mutations.every(function(m){return _readerEl.contains(m.target);}))return;
+  if(lang()==="ar"&&location.hash.indexOf("settings")<0)return;
+  schedule();
+}).observe(document.documentElement,{childList:true,subtree:true});
 window.addEventListener("hashchange",schedule);
 })();

@@ -1,0 +1,50 @@
+/* SAAD Stage 3 pilot — sfq-field, controlled slot: shelf-name field only
+   (#input-shelf-name in the create/rename shelf sheet).
+   Legacy .field-group/.field-label/.field-input classes, label text/for,
+   placeholder, value, required, focus and submit hooks preserved exactly.
+   Values below reproduce the effective legacy cascade (saad-app.css
+   field rules overridden by saad-glass-v2.css glass surface/focus). */
+.sfq-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.sfq-field__label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.sfq-field__input {
+  inline-size: 100%;
+  min-block-size: 46px;
+  padding-block: 10px;
+  padding-inline: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-inner-highlight), var(--shadow-xs);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.sfq-field__input:focus {
+  border-color: var(--crimson-border);
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(198, 40, 40, 0.16), var(--glass-inner-highlight);
+  outline: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sfq-field__input {
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sfq-field__input {
+    transition: none;
+  }
+}

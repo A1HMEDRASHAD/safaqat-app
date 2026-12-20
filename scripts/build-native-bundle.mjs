@@ -283,10 +283,23 @@ async function main() {
   ensureDir(DIST_DIR);
 
   copyDirRecursive(WWW_DIR, DIST_DIR, { skipDirs: new Set(["js"]) });
-  // مساعدة «مي/راوي» ملف مستقل يُحمَّل من index.html: يُنسخ كما هو إلى dist-native/js
+  // السكربتات المستقلة المحمّلة من www/index.html: تُنسخ كما هي إلى dist-native/js
   // (landing/ خارج www أصلاً فلا تدخل APK؛ webDir=dist-native)
   ensureDir(path.join(DIST_DIR, "js"));
-  fs.copyFileSync(path.join(WWW_DIR, "js", "assistant.js"), path.join(DIST_DIR, "js", "assistant.js"));
+  const standaloneScripts = [
+    "assistant-profile-brain.js",
+    "assistant.js",
+    "safety-guide.js",
+    "i18n.js",
+    "launch-gates.js"
+  ];
+  for (const scriptName of standaloneScripts) {
+    const src = path.join(WWW_DIR, "js", scriptName);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Missing required standalone script: ${src}`);
+    }
+    fs.copyFileSync(src, path.join(DIST_DIR, "js", scriptName));
+  }
   const copiedHtml = path.join(DIST_DIR, "index.html");
   if (fs.existsSync(copiedHtml)) fs.rmSync(copiedHtml);
 
