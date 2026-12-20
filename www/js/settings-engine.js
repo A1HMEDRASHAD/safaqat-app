@@ -45,7 +45,7 @@ import {
 import {
   MAX_ADDRESSES, normalizeAddress, validateAddress, sortAddresses,
   planDefaultChange, planDelete, canAddAddress,
-  addressFullLine, addressTitle, safeMapsUrl
+  addressFullLine, addressTitle, safeMapsUrl, detectCurrentLocation
 } from "./address-book.js";
 import {
   haptic,
@@ -1842,8 +1842,10 @@ function openSavedAddressSheet(container, ctx, existing = null) {
           <textarea id="saddr-detail" class="field-textarea" style="min-height:80px;" placeholder="الحي، الشارع، رقم المبنى، وأقرب معلم...">${ctx.escapeHtml(existing?.detail || "")}</textarea>
         </div>
         <div class="field-group">
-          <label class="field-label" for="saddr-maps">رابط الموقع على الخريطة (اختياري)</label>
-          <input type="url" id="saddr-maps" class="field-input" dir="ltr" placeholder="https://maps.google.com/?q=..." value="${ctx.escapeHtml(existing?.mapsUrl || "")}" />
+          <label class="field-label" for="saddr-maps">موقع التوصيل على الخريطة (اختياري)</label>
+          <input type="url" id="saddr-maps" class="field-input" dir="ltr" placeholder="الصق رابط الموقع أو اضغط تحديد موقعي..." value="${ctx.escapeHtml(existing?.mapsUrl || "")}" />
+          <button type="button" class="btn btn-soft btn-sm" id="btn-saddr-gps" style="width:fit-content;margin-top:8px;"><i data-lucide="locate-fixed"></i><span>تحديد موقعي الحالي</span></button>
+          <small id="saddr-gps-st" style="display:block;margin-top:6px;color:var(--text-secondary);">${existing?.lat != null && existing?.lng != null ? `الإحداثيات المحفوظة: <span dir="ltr">${existing.lat}, ${existing.lng}</span>` : "بضغطة واحدة نلتقط إحداثياتك الحالية ونضيف رابط الخريطة."}</small>
         </div>
         ${field("saddr-notes", "ملاحظات للمندوب (اختياري)", existing?.notes, 'maxlength="300"')}
         <label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-size:0.9rem;">
@@ -1860,6 +1862,25 @@ function openSavedAddressSheet(container, ctx, existing = null) {
       </form>`
   });
   if (!slot) return;
+  let addrCoords = { lat: existing?.lat ?? null, lng: existing?.lng ?? null };
+  slot.querySelector("#btn-saddr-gps")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget, st = slot.querySelector("#saddr-gps-st");
+    const span = btn.querySelector("span"); const orig = span?.textContent;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true");
+    if (span) span.textContent = "جاري التحديد...";
+    if (st) st.textContent = "جاري التقاط موقعك الحالي... اسمح بإذن الموقع إن طلبه الجهاز.";
+    try {
+      const loc = await detectCurrentLocation();
+      addrCoords = { lat: loc.lat, lng: loc.lng };
+      slot.querySelector("#saddr-maps").value = loc.mapsUrl;
+      if (st) st.innerHTML = `تم تحديد موقعك: <span dir="ltr">${loc.lat}, ${loc.lng}</span>${loc.accuracy ? ` (دقة تقريبية ${loc.accuracy}م)` : ""}`;
+      haptic("success");
+      if (span) span.textContent = "تم التحديد";
+    } catch (err) {
+      if (st) st.textContent = err.message;
+      if (span) span.textContent = orig;
+    } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+  });
   slot.querySelector("#btn-saddr-cancel")?.addEventListener("click", () => {
     ctx.closeSheet();
     loadSavedAddresses(container, ctx);
@@ -1876,7 +1897,7 @@ function openSavedAddressSheet(container, ctx, existing = null) {
       city: val("#saddr-city"),
       zoneId: existing?.zoneId || "",
       detail: val("#saddr-detail"),
-      mapsUrl: val("#saddr-maps"),
+      mapsUrl: val("#saddr-maps"), lat: addrCoords.lat, lng: addrCoords.lng,
       notes: val("#saddr-notes"),
       isDefault: slot.querySelector("#saddr-default")?.checked === true
     };

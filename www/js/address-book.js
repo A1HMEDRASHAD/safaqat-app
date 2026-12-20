@@ -3,7 +3,7 @@
  * التخزين: Firestore users/{uid}/addresses/{id} (خاص بالحساب؛ قواعد
  * Firestore تمنع أي حساب آخر، والكنترول يقرأ فقط بصلاحية orders.view).
  * الحقول: label, recipientName, phone, country, region, city, zoneId,
- *         detail, mapsUrl, notes, isDefault, createdAt, updatedAt
+ *         detail, mapsUrl, lat, lng, notes, isDefault, createdAt, updatedAt
  * لا استيراد Firebase هنا حتى يبقى قابلاً للاختبار بـ node --test.
  * ========================================================================== */
 
@@ -40,7 +40,9 @@ export function normalizeAddress(input = {}) {
     city: clean(input.city, CAPS.city),
     zoneId: clean(input.zoneId, CAPS.zoneId),
     detail: String(input.detail ?? input.address ?? "").trim().slice(0, CAPS.detail),
-    mapsUrl: safeMapsUrl(input.mapsUrl),
+    mapsUrl: safeMapsUrl(input.mapsUrl) || coordsMapsUrl(input.lat, input.lng),
+    lat: normalizeCoords(input.lat, input.lng)?.lat ?? null,
+    lng: normalizeCoords(input.lat, input.lng)?.lng ?? null,
     notes: clean(input.notes, CAPS.notes),
     isDefault: input.isDefault === true
   };
@@ -134,6 +136,44 @@ export function addressToCheckout(a = {}) {
     phone: n.phone,
     detail: n.detail,
     mapsUrl: n.mapsUrl,
+    lat: n.lat, lng: n.lng,
     selection: { country: n.country, region: n.region, city: n.city, zoneId: n.zoneId }
   };
+}
+
+/** إحداثيات صالحة فقط كزوج ضمن النطاق؛ غير ذلك null (لا إحداثيات مخترعة). */
+export function normalizeCoords(lat, lng) {
+  if (lat == null || lng == null || lat === "" || lng === "") return null;
+  const la = Number(lat), ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return null;
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return null;
+  return { lat: Number(la.toFixed(6)), lng: Number(ln.toFixed(6)) };
+}
+export function coordsMapsUrl(lat, lng) {
+  const c = normalizeCoords(lat, lng);
+  return c ? `https://maps.google.com/?q=${c.lat},${c.lng}` : "";
+}
+export function geolocationErrorAr(err) {
+  if (err?.code === 1) return "رفضت إذن الموقع؛ اسمح بالموقع من إعدادات المتصفح أو الصق رابط الخريطة يدوياً.";
+  if (err?.code === 3) return "انتهت مهلة تحديد الموقع؛ تأكد من تشغيل GPS وحاول مجدداً أو الصق الرابط يدوياً.";
+  return "تعذر تحديد موقعك الحالي؛ تأكد من تشغيل GPS وحاول مجدداً أو الصق الرابط يدوياً.";
+}
+/** تحديد الموقع الحالي — لا يُستدعى إلا بضغطة المستخدم (خصوصية). */
+export function detectCurrentLocation(geolocation = globalThis.navigator?.geolocation) {
+  return new Promise((resolve, reject) => {
+    if (!geolocation?.getCurrentPosition) {
+      reject(new Error("جهازك أو متصفحك لا يدعم تحديد الموقع؛ الصق رابط الخريطة يدوياً."));
+      return;
+    }
+    geolocation.getCurrentPosition(
+      (pos) => {
+        const c = normalizeCoords(pos?.coords?.latitude, pos?.coords?.longitude);
+        if (!c) reject(new Error(geolocationErrorAr()));
+        else resolve({ ...c, mapsUrl: coordsMapsUrl(c.lat, c.lng),
+          accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null });
+      },
+      (err) => reject(new Error(geolocationErrorAr(err))),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  });
 }
