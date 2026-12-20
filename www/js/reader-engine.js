@@ -2237,23 +2237,33 @@ function openMarksDrawer() {
     });
   });
 
-  body.querySelector("#btn-add-bm-now")?.addEventListener("click", async () => {
-    const note = body.querySelector("#input-bm-note").value.trim();
-    await addBookmarkOrHighlight({
-      kind: "bookmark",
-      bookId: session.bookId,
-      bookTitle: session.title,
-      bookAuthor: session.authorName,
-      isLocal: session.source === "local",
-      page: session.currentPage,
-      chapterTitle: getCurrentChapterTitle(),
-      icon: chosenIcon,
-      note
-    });
-    haptic("success");
-    session.ctx.showToast("تم حفظ العلامة المرجعية.", "success", 1800);
-    updateProgressChrome();
-    openMarksDrawer();
+  body.querySelector("#btn-add-bm-now")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      const note = body.querySelector("#input-bm-note").value.trim();
+      await addBookmarkOrHighlight({
+        kind: "bookmark",
+        bookId: session.bookId,
+        bookTitle: session.title,
+        bookAuthor: session.authorName,
+        isLocal: session.source === "local",
+        page: session.currentPage,
+        chapterTitle: getCurrentChapterTitle(),
+        icon: chosenIcon,
+        note
+      });
+      haptic("success");
+      session.ctx.showToast("تم حفظ العلامة المرجعية.", "success", 1800);
+      updateProgressChrome();
+      openMarksDrawer();
+    } catch (err) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      session.ctx.showToast(err?.message || "تعذر حفظ العلامة المرجعية.", "danger");
+    }
   });
 
   body.querySelectorAll("[data-mark-jump]").forEach((btn) => {
@@ -2283,10 +2293,19 @@ function openMarksDrawer() {
       });
       if (!ok) return;
 
-      await deleteBookmarkOrHighlight(btn.getAttribute("data-mark-del"));
-      updateProgressChrome();
-      if (session.format !== "pdf") renderActiveReadingMode();
-      openMarksDrawer();
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await deleteBookmarkOrHighlight(btn.getAttribute("data-mark-del"));
+        session.ctx.showToast("تم حذف الإشارة.", "default", 2000);
+        updateProgressChrome();
+        if (session.format !== "pdf") renderActiveReadingMode();
+        openMarksDrawer();
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        session.ctx.showToast(err?.message || "تعذر حذف الإشارة.", "danger");
+      }
     });
   });
 }
@@ -2658,22 +2677,32 @@ function bindReaderChromeEvents(root) {
         <button type="button" class="btn btn-primary btn-block" id="btn-save-hl-note">حفظ الملاحظة والتظليل</button>
       `
     });
-    body?.querySelector("#btn-save-hl-note")?.addEventListener("click", async () => {
-      const note = body.querySelector("#input-hl-note-text").value.trim();
-      await addBookmarkOrHighlight({
-        kind: "highlight",
-        bookId: session.bookId,
-        bookTitle: session.title,
-        bookAuthor: session.authorName,
-        isLocal: session.source === "local",
-        page: session.currentPage,
-        chapterTitle: getCurrentChapterTitle(),
-        color: "amber",
-        text: quote,
-        note
-      });
-      haptic("success");
-      closeDrawer();
+    body?.querySelector("#btn-save-hl-note")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const note = body.querySelector("#input-hl-note-text").value.trim();
+        await addBookmarkOrHighlight({
+          kind: "highlight",
+          bookId: session.bookId,
+          bookTitle: session.title,
+          bookAuthor: session.authorName,
+          isLocal: session.source === "local",
+          page: session.currentPage,
+          chapterTitle: getCurrentChapterTitle(),
+          color: "amber",
+          text: quote,
+          note
+        });
+        haptic("success");
+        closeDrawer();
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        session.ctx.showToast(err?.message || "تعذر حفظ الملاحظة والتظليل.", "danger");
+      }
       session.ctx.showToast("تم حفظ الملاحظة والتظليل.", "success");
     });
   });
@@ -2694,9 +2723,14 @@ function bindReaderChromeEvents(root) {
 
   root.querySelector("#btn-sel-copy")?.addEventListener("click", async () => {
     if (!session.selectedText) return;
-    await navigator.clipboard?.writeText(session.selectedText).catch(() => {});
-    window.getSelection?.()?.removeAllRanges();
-    session.ctx.showToast("تم نسخ النص المحدد.", "success", 1600);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+      await navigator.clipboard.writeText(session.selectedText);
+      window.getSelection?.()?.removeAllRanges();
+      session.ctx.showToast("تم نسخ النص المحدد.", "success", 1600);
+    } catch (_) {
+      session.ctx.showToast("تعذر نسخ النص تلقائياً.", "warning", 2600);
+    }
   });
 
   if (session.protectedContent) {

@@ -921,9 +921,19 @@ function renderSavedTab(slot, cloudById, localById, ctx, refreshView) {
   slot.querySelectorAll("[data-toggle-fav], [data-local-fav]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
+      if (btn.disabled) return;
       const id = btn.getAttribute("data-toggle-fav") || btn.getAttribute("data-local-fav");
-      await toggleFavoriteBook(id);
-      refreshView();
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const res = await toggleFavoriteBook(id);
+        ctx.showToast(res?.added ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "default", 2000);
+        refreshView();
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر تحديث المفضلة حالياً.", "danger");
+      }
     });
   });
 
@@ -1332,8 +1342,13 @@ function renderMarksTab(slot, cloudById, localById, ctx, refreshView) {
         return;
       }
       const copyBody = m.bookTitle ? `«${m.text}»\n— ${m.bookTitle}` : m.text;
-      await navigator.clipboard?.writeText(copyBody).catch(() => {});
-      ctx.showToast("تم نسخ النص.", "success", 1800);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+        await navigator.clipboard.writeText(copyBody);
+        ctx.showToast("تم نسخ النص.", "success", 1800);
+      } catch (_) {
+        ctx.showToast("تعذر نسخ النص تلقائياً.", "warning", 2600);
+      }
     });
   });
 

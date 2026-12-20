@@ -1695,12 +1695,19 @@ export async function renderBookDetail(container, ctx, bookId) {
       });
       if (!okDel) return;
 
-      await LocalVault.deleteOfflineCloudBook(book.id);
-      currentOfflineRecord = null;
-      offlineBtn.className = "btn btn-ghost";
-      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
-      ctx.refreshIcons(offlineBtn);
-      ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
+      offlineBtn.disabled = true;
+      offlineBtn.setAttribute("aria-busy", "true");
+      try {
+        await LocalVault.deleteOfflineCloudBook(book.id);
+        currentOfflineRecord = null;
+        offlineBtn.className = "btn btn-ghost";
+        offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+        ctx.refreshIcons(offlineBtn);
+        ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
+      } finally {
+        offlineBtn.disabled = false;
+        offlineBtn.removeAttribute("aria-busy");
+      }
       return;
     }
 
@@ -1981,14 +1988,23 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
         ctx.promptLogin("سجّل دخولك للتفاعل مع مراجعات القرّاء.");
         return;
       }
+      if (btn.disabled) return;
       const revId = btn.getAttribute("data-like-review");
       const target = reviews.find((r) => r.id === revId);
       const already = Array.isArray(target?.likedBy) && target.likedBy.includes(Store.user.uid);
-      await updateDoc(doc(db, "reviews", revId), {
-        likesCount: increment(already ? -1 : 1),
-        likedBy: already ? arrayRemove(Store.user.uid) : arrayUnion(Store.user.uid)
-      }).catch(() => {});
-      loadAndRenderBookInteractions(book, container, ctx);
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await updateDoc(doc(db, "reviews", revId), {
+          likesCount: increment(already ? -1 : 1),
+          likedBy: already ? arrayRemove(Store.user.uid) : arrayUnion(Store.user.uid)
+        });
+        loadAndRenderBookInteractions(book, container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر تحديث الإعجاب حالياً.", "danger");
+      }
     });
   });
 
@@ -2004,9 +2020,17 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       });
       if (!ok) return;
       const revId = btn.getAttribute("data-delete-review");
-      await deleteOwnReviewTransaction(book.id, revId).catch(() => {});
-      ctx.showToast("تم حذف تقييمك.", "default");
-      loadAndRenderBookInteractions(book, container, ctx);
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await deleteOwnReviewTransaction(book.id, revId);
+        ctx.showToast("تم حذف تقييمك.", "default");
+        loadAndRenderBookInteractions(book, container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر حذف تقييمك حالياً.", "danger");
+      }
     });
   });
 
@@ -2018,8 +2042,11 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     }
     const input = commentsSlot.querySelector("#input-book-comment");
     const btn = commentsSlot.querySelector("#btn-post-comment");
-    if (!input.value.trim()) return;
+    if (!input.value.trim() || btn.disabled) return;
+    const orig = btn.innerHTML;
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "جارٍ النشر...";
     try {
       await addBookComment({ bookId: book.id, text: input.value.trim() });
       input.value = "";
@@ -2029,6 +2056,8 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     } catch (err) {
       ctx.showToast(err?.message || "تعذر نشر التعليق.", "danger");
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.innerHTML = orig;
     }
   });
 
@@ -2038,14 +2067,23 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
         ctx.promptLogin("سجّل دخولك للتفاعل مع التعليقات.");
         return;
       }
+      if (btn.disabled) return;
       const cid = btn.getAttribute("data-like-comment");
       const target = comments.find((c) => c.id === cid);
       const already = Array.isArray(target?.likedBy) && target.likedBy.includes(Store.user.uid);
-      await updateDoc(doc(db, "comments", cid), {
-        likesCount: increment(already ? -1 : 1),
-        likedBy: already ? arrayRemove(Store.user.uid) : arrayUnion(Store.user.uid)
-      }).catch(() => {});
-      loadAndRenderBookInteractions(book, container, ctx);
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await updateDoc(doc(db, "comments", cid), {
+          likesCount: increment(already ? -1 : 1),
+          likedBy: already ? arrayRemove(Store.user.uid) : arrayUnion(Store.user.uid)
+        });
+        loadAndRenderBookInteractions(book, container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر تحديث الإعجاب حالياً.", "danger");
+      }
     });
   });
 
@@ -2061,9 +2099,17 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       });
       if (!ok) return;
       const cid = btn.getAttribute("data-delete-comment");
-      await deleteDoc(doc(db, "comments", cid)).catch(() => {});
-      ctx.showToast("تم حذف تعليقك.", "default");
-      loadAndRenderBookInteractions(book, container, ctx);
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await deleteDoc(doc(db, "comments", cid));
+        ctx.showToast("تم حذف تعليقك.", "default");
+        loadAndRenderBookInteractions(book, container, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر حذف تعليقك حالياً.", "danger");
+      }
     });
   });
 }

@@ -1338,56 +1338,100 @@ export async function renderSettings(container, ctx) {
   });
 
   container.querySelector("#sw-set-awake")?.addEventListener("click", async (e) => {
+    const sw = e.currentTarget;
+    if (sw.disabled) return;
     const next = Store.prefs.readerKeepAwake === false;
-    await updatePreferences({ readerKeepAwake: next });
-    e.currentTarget.classList.toggle("on", next);
-    haptic("light");
+    sw.disabled = true;
+    sw.setAttribute("aria-busy", "true");
+    try {
+      await updatePreferences({ readerKeepAwake: next });
+      sw.classList.toggle("on", next);
+      haptic("light");
+      ctx.showToast(next ? "تم تفعيل إبقاء الشاشة مضاءة أثناء القراءة." : "تم إيقاف إبقاء الشاشة مضاءة.", "default", 2000);
+    } finally {
+      sw.disabled = false;
+      sw.removeAttribute("aria-busy");
+    }
   });
 
   container.querySelector("#sw-set-auto-del-pod")?.addEventListener("click", async (e) => {
+    const sw = e.currentTarget;
+    if (sw.disabled) return;
     const next = !Store.prefs.podcastAutoDeletePlayed;
-    await updatePreferences({ podcastAutoDeletePlayed: next });
-    e.currentTarget.classList.toggle("on", next);
-    haptic("light");
+    sw.disabled = true;
+    sw.setAttribute("aria-busy", "true");
+    try {
+      await updatePreferences({ podcastAutoDeletePlayed: next });
+      sw.classList.toggle("on", next);
+      haptic("light");
+      ctx.showToast(next ? "سيُحذف البودكاست تلقائياً بعد الاستماع." : "تم إيقاف الحذف التلقائي لحلقات البودكاست.", "default", 2200);
+    } finally {
+      sw.disabled = false;
+      sw.removeAttribute("aria-busy");
+    }
   });
 
   // تفريغ محفوظات الأوفلاين بتأكيد زجاجي (مع بقاء الكتب المحلية الخاصة محفوظة)
-  container.querySelector("#btn-clear-offline-books")?.addEventListener("click", async () => {
+  container.querySelector("#btn-clear-offline-books")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "تفريغ كتب الأوفلاين",
-      message: `هل تريد حذف جميع كتب الدار المحفوظة بدون إنترنت (${storage.cloudCount} كتاب • ${formatBytes(storage.cloudBytes)})؟\nلن تتأثر ملفاتك المحلية أو تقدمك في القراءة.`,
+      message: `هل أنت متأكد من حذف جميع كتب الدار المحفوظة بدون إنترنت (${storage.cloudCount} كتاب • ${formatBytes(storage.cloudBytes)})؟\nلن تتأثر ملفاتك المحلية أو تقدمك في القراءة.`,
       confirmLabel: "نعم، فرّغ المساحة",
       cancelLabel: "إلغاء",
       danger: true,
       icon: "trash-2"
     });
     if (!ok) return;
-
-    const list = await LocalVault.listOfflineCloudBooks().catch(() => []);
-    for (const item of list) {
-      await LocalVault.deleteOfflineCloudBook(item.bookId).catch(() => {});
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    const orig = btn.innerHTML;
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>جارٍ التفريغ...</span>`;
+    try {
+      const list = await LocalVault.listOfflineCloudBooks().catch(() => []);
+      for (const item of list) {
+        await LocalVault.deleteOfflineCloudBook(item.bookId).catch(() => {});
+      }
+      ctx.showToast("تم تفريغ مساحة كتب الأوفلاين بنجاح.", "success");
+      refreshSettings();
+    } finally {
+      if (btn.isConnected) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        btn.innerHTML = orig;
+      }
     }
-    ctx.showToast("تم تفريغ مساحة كتب الأوفلاين بنجاح.", "success");
-    refreshSettings();
   });
 
-  container.querySelector("#btn-clear-offline-pods")?.addEventListener("click", async () => {
+  container.querySelector("#btn-clear-offline-pods")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "تفريغ حلقات البودكاست",
-      message: `هل تريد حذف جميع حلقات البودكاست المحفوظة أوفلاين (${storage.episodeCount} حلقة • ${formatBytes(storage.episodeBytes)})؟`,
+      message: `هل أنت متأكد من حذف جميع حلقات البودكاست المحفوظة أوفلاين (${storage.episodeCount} حلقة • ${formatBytes(storage.episodeBytes)})؟`,
       confirmLabel: "نعم، فرّغ المساحة",
       cancelLabel: "إلغاء",
       danger: true,
       icon: "trash-2"
     });
     if (!ok) return;
-
-    const list = await LocalVault.listOfflineEpisodes().catch(() => []);
-    for (const ep of list) {
-      await LocalVault.deleteOfflineEpisode(ep.episodeId).catch(() => {});
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    const orig = btn.innerHTML;
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>جارٍ التفريغ...</span>`;
+    try {
+      const list = await LocalVault.listOfflineEpisodes().catch(() => []);
+      for (const ep of list) {
+        await LocalVault.deleteOfflineEpisode(ep.episodeId).catch(() => {});
+      }
+      ctx.showToast("تم تفريغ مساحة حلقات البودكاست.", "success");
+      refreshSettings();
+    } finally {
+      if (btn.isConnected) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        btn.innerHTML = orig;
+      }
     }
-    ctx.showToast("تم تفريغ مساحة حلقات البودكاست.", "success");
-    refreshSettings();
   });
 
   container.querySelector("#btn-set-support")?.addEventListener("click", () => openSupportSheet(ctx));
@@ -1418,7 +1462,8 @@ export async function renderSettings(container, ctx) {
     btn.addEventListener("click", () => ctx.openOfficialPage(btn.getAttribute("data-set-page")));
   });
 
-  container.querySelector("#btn-set-logout")?.addEventListener("click", async () => {
+  container.querySelector("#btn-set-logout")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "تسجيل الخروج",
       message: "هل أنت متأكد من تسجيل الخروج من حسابك على هذا الجهاز؟",
@@ -1428,9 +1473,17 @@ export async function renderSettings(container, ctx) {
       icon: "log-out"
     });
     if (!ok) return;
-    await logoutUser();
-    ctx.showToast("تم تسجيل الخروج بنجاح.", "success");
-    ctx.navigate("discover", { replace: true });
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    try {
+      await logoutUser();
+      ctx.showToast("تم تسجيل الخروج بنجاح.", "success");
+      ctx.navigate("discover", { replace: true });
+    } catch (err) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      ctx.showToast(err?.message || "تعذر تسجيل الخروج حالياً.", "danger");
+    }
   });
 
   container.querySelector("#btn-set-delete-account")?.addEventListener("click", () => {

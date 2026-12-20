@@ -1169,7 +1169,19 @@ function openListeningHistorySheet(ctx, onChanged) {
     slot.querySelectorAll("[data-hist-remove]").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
+        const ok = await ctx.confirmAction({
+          title: "حذف من سجل الاستماع",
+          message: "هل أنت متأكد من إزالة هذه الحلقة من سجل الاستماع؟",
+          confirmLabel: "نعم، إزالة",
+          cancelLabel: "تراجع",
+          danger: true,
+          icon: "trash-2"
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
         await removePodcastProgressEntry(btn.getAttribute("data-hist-remove"));
+        ctx.showToast("تمت إزالة الحلقة من سجل الاستماع.", "default", 2200);
         onChanged?.();
         renderList(slot);
       });
@@ -2128,17 +2140,21 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
       renderPodcastHome(appView, ctx);
     });
 
-    bodySlot.querySelector("#btn-clear-pod-queue")?.addEventListener("click", async () => {
+    bodySlot.querySelector("#btn-clear-pod-queue")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const ok = await ctx.confirmAction({
         title: "تفريغ قائمة التشغيل",
-        message: "هل تريد إزالة جميع الحلقات من قائمة التشغيل التالي؟",
+        message: "هل أنت متأكد من إزالة جميع الحلقات من قائمة التشغيل التالي؟",
         confirmLabel: "تفريغ القائمة",
         cancelLabel: "إلغاء",
         danger: true,
         icon: "trash-2"
       });
       if (!ok) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
       await savePodcastQueue([]);
+      ctx.showToast("تم تفريغ قائمة التشغيل.", "default", 2200);
       renderPodcastHome(appView, ctx);
     });
 
@@ -2172,7 +2188,11 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
     bodySlot.querySelectorAll("[data-queue-remove]").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
         await PodcastPlayer.removeFromQueue(btn.getAttribute("data-queue-remove"));
+        ctx.showToast("تمت إزالة الحلقة من قائمة التشغيل.", "default", 2000);
         renderPodcastHome(appView, ctx);
       });
     });
@@ -3595,15 +3615,24 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     container.querySelectorAll("[data-ep-speed]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const nextSp = Number(btn.getAttribute("data-ep-speed") || 1);
+        if (btn.disabled) return;
         haptic("light");
-        await PodcastPlayer.setSpeed(nextSp);
-        const speedVal = container.querySelector("#ep-studio-speed-val");
-        if (speedVal) speedVal.textContent = `${nextSp}x`;
-        container.querySelectorAll("[data-ep-speed]").forEach((b) => {
-          const on = b === btn;
-          b.classList.toggle("active", on);
-          b.setAttribute("aria-checked", String(on));
-        });
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+        try {
+          await PodcastPlayer.setSpeed(nextSp);
+          const speedVal = container.querySelector("#ep-studio-speed-val");
+          if (speedVal) speedVal.textContent = `${nextSp}x`;
+          container.querySelectorAll("[data-ep-speed]").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-checked", String(on));
+          });
+          ctx.showToast(`سرعة التشغيل: ${nextSp}x`, "default", 1500);
+        } finally {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+        }
       });
     });
 
@@ -3611,7 +3640,19 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       handleToggleEpisodeOffline(ep, ctx);
     });
 
-    container.querySelector("#btn-ep-dl-cancel")?.addEventListener("click", async () => {
+    container.querySelector("#btn-ep-dl-cancel")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const ok = await ctx.confirmAction({
+        title: "إلغاء التحميل وحذف الأجزاء",
+        message: "هل أنت متأكد من إلغاء تحميل الحلقة وحذف الأجزاء المحفوظة؟",
+        confirmLabel: "نعم، إلغاء وحذف",
+        cancelLabel: "تراجع",
+        danger: true,
+        icon: "trash-2"
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
       downloadErrors.delete(ep.id);
       await cancelEpisodeDownload(ep.id, ctx);
       paintEpisode();

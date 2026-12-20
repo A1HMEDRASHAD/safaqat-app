@@ -144,6 +144,63 @@ export function refreshIcons(root = document) {
   } catch (_) {}
 }
 
+export async function runButtonAction(btn, actionFn, options = {}) {
+  if (!btn || btn.dataset.busy === "1") return undefined;
+  const { loadingText = "", doneText = "", doneDuration = 900 } = options;
+  btn.dataset.busy = "1";
+  const origHtml = btn.innerHTML;
+  const origDisabled = btn.disabled;
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  btn.classList.add("is-loading");
+  if (loadingText) btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(loadingText)}</span>`;
+  try {
+    const result = await actionFn();
+    if (result === false || !btn.isConnected) {
+      if (btn.isConnected) {
+        btn.classList.remove("is-loading");
+        btn.removeAttribute("aria-busy");
+        btn.innerHTML = origHtml;
+        btn.disabled = origDisabled;
+        delete btn.dataset.busy;
+        refreshIcons(btn);
+      }
+      return result;
+    }
+    btn.classList.remove("is-loading");
+    btn.removeAttribute("aria-busy");
+    if (doneText) {
+      btn.classList.add("is-done");
+      btn.innerHTML = `<i data-lucide="check"></i><span>${escapeHtml(doneText)}</span>`;
+      refreshIcons(btn);
+      setTimeout(() => {
+        if (!btn.isConnected) return;
+        btn.classList.remove("is-done");
+        btn.innerHTML = origHtml;
+        btn.disabled = origDisabled;
+        delete btn.dataset.busy;
+        refreshIcons(btn);
+      }, doneDuration);
+    } else {
+      btn.innerHTML = origHtml;
+      btn.disabled = origDisabled;
+      delete btn.dataset.busy;
+      refreshIcons(btn);
+    }
+    return result;
+  } catch (err) {
+    if (btn.isConnected) {
+      btn.classList.remove("is-loading", "is-done");
+      btn.removeAttribute("aria-busy");
+      btn.innerHTML = origHtml;
+      btn.disabled = origDisabled;
+      delete btn.dataset.busy;
+      refreshIcons(btn);
+    }
+    throw err;
+  }
+}
+
 export function showToast(message, variant = "default", durationMs = 3200) {
   if (!els.toastRoot || !message) return;
   const iconMap = {
@@ -249,6 +306,7 @@ export function confirmAction({
     });
   });
 }
+if (typeof window !== "undefined") window.confirmAction = confirmAction;
 
 export function openSheet({ title = "", icon = "sparkles", bodyHtml = "", onClose = null } = {}) {
   if (!els.sheetRoot) return;
@@ -559,66 +617,71 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
     });
   });
 
-  bodySlot.querySelector("#btn-auth-google")?.addEventListener("click", async (e) => {
+  bodySlot.querySelector("#btn-auth-google")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      await loginWithGoogle();
-      closeSheet();
-      showToast("حيّاك الله! تم تسجيل الدخول بنجاح.", "success");
-    } catch (err) {
-      if (err?.code !== "auth/popup-closed-by-user") {
-        showToast("تعذر إتمام تسجيل الدخول حالياً، حاول مرة أخرى.", "danger");
+    runButtonAction(btn, async () => {
+      try {
+        await loginWithGoogle();
+        closeSheet();
+        showToast("حيّاك الله! تم تسجيل الدخول بنجاح.", "success");
+        return true;
+      } catch (err) {
+        if (err?.code !== "auth/popup-closed-by-user") {
+          showToast("تعذر إتمام تسجيل الدخول حالياً، حاول مرة أخرى.", "danger");
+        }
+        return false;
       }
-    } finally {
-      btn.disabled = false;
-    }
+    }, { loadingText: "جارٍ الدخول..." });
   });
 
-  bodySlot.querySelector("#form-email-auth")?.addEventListener("submit", async (e) => {
+  bodySlot.querySelector("#form-email-auth")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const email = bodySlot.querySelector("#auth-email").value.trim();
     const pass = bodySlot.querySelector("#auth-pass").value;
     const name = bodySlot.querySelector("#auth-name").value.trim();
-    submitBtn.disabled = true;
-
-    try {
-      if (mode === "register") {
-        await registerWithEmail(name, email, pass);
-        showToast("تم إنشاء حسابك بنجاح، أهلاً بك في SAAD.", "success");
-      } else {
-        await loginWithEmail(email, pass);
-        showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
+    runButtonAction(submitBtn, async () => {
+      try {
+        if (mode === "register") {
+          await registerWithEmail(name, email, pass);
+          showToast("تم إنشاء حسابك بنجاح، أهلاً بك في SAAD.", "success");
+        } else {
+          await loginWithEmail(email, pass);
+          showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
+        }
+        closeSheet();
+        return true;
+      } catch (err) {
+        const code = err?.code || "";
+        const msg =
+          code === "auth/invalid-credential" || code === "auth/wrong-password"
+            ? "البريد الإلكتروني أو كلمة المرور غير صحيحة."
+            : code === "auth/email-already-in-use"
+            ? "هذا البريد مسجّل مسبقاً، جرّب تسجيل الدخول."
+            : code === "auth/weak-password"
+            ? "كلمة المرور قصيرة، يرجى اختيار 6 أحرف على الأقل."
+            : "تعذر إتمام الطلب حالياً، تحقق من البيانات وحاول مجدداً.";
+        showToast(msg, "danger");
+        return false;
       }
-      closeSheet();
-    } catch (err) {
-      const code = err?.code || "";
-      const msg =
-        code === "auth/invalid-credential" || code === "auth/wrong-password"
-          ? "البريد الإلكتروني أو كلمة المرور غير صحيحة."
-          : code === "auth/email-already-in-use"
-          ? "هذا البريد مسجّل مسبقاً، جرّب تسجيل الدخول."
-          : code === "auth/weak-password"
-          ? "كلمة المرور قصيرة، يرجى اختيار 6 أحرف على الأقل."
-          : "تعذر إتمام الطلب حالياً، تحقق من البيانات وحاول مجدداً.";
-      showToast(msg, "danger");
-    } finally {
-      submitBtn.disabled = false;
-    }
+    }, { loadingText: mode === "register" ? "جارٍ إنشاء الحساب..." : "جارٍ الدخول..." });
   });
 
-  resetBtn?.addEventListener("click", async () => {
+  resetBtn?.addEventListener("click", () => {
     const email = bodySlot.querySelector("#auth-email").value.trim();
     if (!email) {
       showToast("اكتب بريدك الإلكتروني أولاً لإرسال رابط الاستعادة.", "warning");
       return;
     }
-    try {
-      await resetPassword(email);
-      showToast("أرسلنا رابط استعادة كلمة المرور إلى بريدك.", "success");
-    } catch (_) {
-      showToast("تعذر إرسال رابط الاستعادة، تأكد من صحة البريد.", "danger");
-    }
+    runButtonAction(resetBtn, async () => {
+      try {
+        await resetPassword(email);
+        showToast("أرسلنا رابط استعادة كلمة المرور إلى بريدك.", "success");
+        return true;
+      } catch (_) {
+        showToast("تعذر إرسال رابط الاستعادة، تأكد من صحة البريد.", "danger");
+        return false;
+      }
+    }, { loadingText: "جارٍ الإرسال..." });
   });
 }
 
@@ -1025,6 +1088,7 @@ function resetSaadSearchFilters() {
 function openSmartSearch() { haptic("light"); navigate("search"); }
 async function renderSearchPage(params) {
   currentRouteKey = "search";
+  document.body.classList.add("is-search-page");
   restoreMainDock("discover");
   els.appView.replaceChildren(els.searchPage);
   els.searchPage.classList.remove("hidden");
@@ -1315,12 +1379,27 @@ function renderSmartSearchResults() {
     els.searchResults.querySelectorAll("[data-remove-recent]").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
         await removeRecentSearch(btn.getAttribute("data-remove-recent"));
+        showToast("تم حذف العنصر من سجل البحث.", "default", 2000);
         renderSmartSearchResults();
       });
     });
-    els.searchResults.querySelector("#btn-clear-recent-searches")?.addEventListener("click", async () => {
+    els.searchResults.querySelector("#btn-clear-recent-searches")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const ok = await confirmAction({
+        title: "مسح سجل البحث",
+        message: "هل أنت متأكد من مسح كل عمليات البحث الأخيرة؟",
+        confirmLabel: "نعم، امسح الكل",
+        cancelLabel: "تراجع",
+        danger: true
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
       await clearRecentSearches();
+      showToast("تم مسح سجل البحث.", "default", 2200);
       renderSmartSearchResults();
     });
     return;
@@ -1585,6 +1664,7 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   Engines.podcast?.player?.syncRouteVisibility?.(page, id);
 
   const container = els.appView;
+  document.body.classList.toggle("is-search-page", page === "search");
   document.body.classList.toggle("sa-assistant-route", page === "assistant");
   els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works" || page === "assistant");
 
@@ -1694,8 +1774,11 @@ async function enforceBiometricLockIfNeeded() {
 
   return new Promise((resolve) => {
     const attemptUnlock = async () => {
+      const origHtml = els.btnBioUnlock.innerHTML;
       try {
         els.btnBioUnlock.disabled = true;
+        els.btnBioUnlock.setAttribute("aria-busy", "true");
+        els.btnBioUnlock.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>جارٍ التحقق...</span>`;
         await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
         unlockAppUi();
         showToast("تم فتح SAAD بنجاح.", "success", 1800);
@@ -1704,6 +1787,9 @@ async function enforceBiometricLockIfNeeded() {
         els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
       } finally {
         els.btnBioUnlock.disabled = false;
+        els.btnBioUnlock.removeAttribute("aria-busy");
+        els.btnBioUnlock.innerHTML = origHtml;
+        refreshIcons(els.btnBioUnlock);
       }
     };
 
@@ -1780,7 +1866,10 @@ function bindGlobalEvents() {
     els.searchInput.focus();
     renderSmartSearchResults();
   });
-  document.getElementById("btn-search-reset")?.addEventListener("click", resetSaadSearchFilters);
+  document.getElementById("btn-search-reset")?.addEventListener("click", () => {
+    resetSaadSearchFilters();
+    showToast("تمت إعادة ضبط فلاتر البحث.", "default", 2000);
+  });
   els.searchInput?.addEventListener("input", () => {
     clearTimeout(searchRenderTimer);
     searchRenderTimer = setTimeout(() => {
@@ -1845,9 +1934,19 @@ function bindGlobalEvents() {
     searchState.limit += SAAD_SEARCH_STEP;
     renderSmartSearchResults();
   });
-  document.getElementById("btn-search-share")?.addEventListener("click", async () => {
+  document.getElementById("btn-search-share")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
     const url = `${location.origin}${location.pathname}#${buildSaadSearchHash()}`;
-    try { await navigator.clipboard.writeText(url); showToast("نُسخ رابط البحث.", "success"); } catch { showToast(url, "default"); }
+    runButtonAction(btn, async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("نُسخ رابط البحث.", "success");
+        return true;
+      } catch {
+        showToast(url, "default", 5000);
+        return false;
+      }
+    }, { loadingText: "جارٍ النسخ...", doneText: "تم النسخ" });
   });
 
   els.btnAccountHub?.addEventListener("click", () => {
@@ -1861,12 +1960,23 @@ function bindGlobalEvents() {
   });
 
   els.btnGoOfflineLibrary?.addEventListener("click", () => navigate("library?tab=offline"));
-  els.btnRetryMaint?.addEventListener("click", async () => {
-    await loadInitialCoreData();
-    if (!checkMaintenanceMode()) {
-      applyAppChrome();
-      renderCurrentRoute();
-    }
+  els.btnRetryMaint?.addEventListener("click", (e) => {
+    runButtonAction(e.currentTarget, async () => {
+      try {
+        await loadInitialCoreData();
+        if (!checkMaintenanceMode()) {
+          applyAppChrome();
+          renderCurrentRoute();
+          showToast("عاد التطبيق للعمل بنجاح.", "success");
+          return true;
+        }
+        showToast("التطبيق ما زال في وضع الصيانة مؤقتاً.", "warning");
+        return false;
+      } catch (_) {
+        showToast("تعذر الاتصال بالخادم، حاول مجدداً.", "danger");
+        return false;
+      }
+    }, { loadingText: "جارٍ المحاولة..." });
   });
 
   document.querySelectorAll("[data-open-page]").forEach((btn) => {

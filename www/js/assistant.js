@@ -729,6 +729,21 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
   }
   function newAssistantChat() {
+    if (state.messages.length > 1 && typeof window.confirmAction === "function") {
+      window.confirmAction({
+        title: "بدء محادثة جديدة",
+        message: "هل أنت متأكد من مسح المحادثة الحالية وبدء محادثة جديدة؟",
+        confirmLabel: "نعم، محادثة جديدة",
+        cancelLabel: "تراجع",
+        danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        state.requestSeq += 1; state.busy = false; state.visual = "idle"; state.draft = "";
+        state.messages = []; ensureGreeting(); paint();
+        var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
+      });
+      return;
+    }
     state.requestSeq += 1; state.busy = false; state.visual = "idle"; state.draft = "";
     state.messages = []; ensureGreeting(); paint();
     var i = document.querySelector("#sa-assistant-page #sa-widget-input"); if (i) i.focus();
@@ -761,11 +776,24 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       btn.addEventListener("click", function () {
         var msg = state.messages[Number(btn.getAttribute("data-sa-copy"))];
         if (!msg) return;
-        var done = function () { btn.setAttribute("aria-label", "تم نسخ الرسالة"); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg.text).then(done).catch(function () {});
+        var done = function () {
+          btn.setAttribute("aria-label", "تم نسخ الرسالة");
+          btn.innerHTML = '<i data-lucide="check"></i>';
+          if (window.lucide) lucide.createIcons({ root: btn });
+          setTimeout(function () {
+            if (!btn.isConnected) return;
+            btn.setAttribute("aria-label", "نسخ الرسالة");
+            btn.innerHTML = '<i data-lucide="copy"></i>';
+            if (window.lucide) lucide.createIcons({ root: btn });
+          }, 1600);
+        };
+        var fail = function () {
+          btn.setAttribute("aria-label", "تعذر نسخ الرسالة");
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg.text).then(done).catch(fail);
         else {
           var ta = document.createElement("textarea"); ta.value = msg.text; document.body.appendChild(ta);
-          ta.select(); try { document.execCommand("copy"); done(); } catch (e) {} ta.remove();
+          ta.select(); try { if (document.execCommand("copy")) done(); else fail(); } catch (e) { fail(); } ta.remove();
         }
       });
     });
@@ -832,10 +860,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
           "</div>" +
           '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
           '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
-            return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '">' + esc(q.label) + "</button>";
+            return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '"' + (state.busy ? " disabled" : "") + '>' + esc(q.label) + "</button>";
           }).join("") + "</div>" +
-          '<form class="sa-input-form" id="sa-widget-form"><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..." autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
-          '<button type="submit" class="sa-send-btn" ' + (state.busy ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
+          '<form class="sa-input-form" id="sa-widget-form"' + (state.busy ? ' aria-busy="true"' : "") + '><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..." autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
+          '<button type="submit" class="sa-send-btn" ' + (state.busy ? 'disabled aria-busy="true"' : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
         "</section>" : "");
 
     var expandBtn = host.querySelector("#sa-btn-expand-chat");

@@ -151,24 +151,13 @@
   <!-- الفقاعة الدائرية المغناطيسية العائمة للبودكاست -->
   <div id="podcast-bubble-root" class="podcast-bubble-root hidden" aria-label="مشغل البودكاست المصغر"></div>
 
-  <!-- صفحة البحث الكاملة المستقلة (تُركَّب داخل منطقة العرض عند مسار search) -->
+  <!-- صفحة البحث الكاملة ملء الشاشة دون إطار بطاقة (تُركَّب عند مسار search) -->
   <section id="search-page" class="search-page hidden" aria-label="صفحة البحث">
-    <div class="search-page-head">
-      <div>
-        <h1>البحث</h1>
-        <p>ابحث في الكتب والمؤلفين والبودكاست ومكتبتك المحلية والمحفوظة من مكان واحد.</p>
-      </div>
-      <div class="search-page-actions">
-        <button id="btn-search-reset" class="filter-chip hidden" type="button">
-          <i data-lucide="rotate-ccw"></i><span>إعادة ضبط</span>
-        </button>
-        <button id="btn-search-share" class="filter-chip" type="button">
-          <i data-lucide="link-2"></i><span>نسخ رابط البحث</span>
-        </button>
-      </div>
-    </div>
     <div class="search-panel glass-surface search-page-card">
       <div class="search-bar-row">
+        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="رجوع" title="رجوع">
+          <i data-lucide="arrow-right"></i>
+        </button>
         <i data-lucide="search" class="search-leading-icon" aria-hidden="true"></i>
         <input
           type="search"
@@ -182,9 +171,6 @@
         />
         <button type="button" id="btn-clear-search" class="search-icon-btn hidden" aria-label="مسح النص" title="مسح النص">
           <i data-lucide="eraser"></i>
-        </button>
-        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="رجوع" title="رجوع">
-          <i data-lucide="arrow-right"></i>
         </button>
       </div>
       <div class="search-tools" aria-label="أدوات البحث">
@@ -207,6 +193,14 @@
             </select>
           </label>
           <span id="search-result-count" class="search-result-count tabular-nums" role="status" aria-live="polite"></span>
+          <div class="search-meta-actions">
+            <button id="btn-search-reset" class="filter-chip search-mini-btn hidden" type="button">
+              <i data-lucide="rotate-ccw"></i><span>إعادة ضبط</span>
+            </button>
+            <button id="btn-search-share" class="filter-chip search-mini-btn" type="button">
+              <i data-lucide="link-2"></i><span>نسخ رابط البحث</span>
+            </button>
+          </div>
         </div>
         <div id="search-subtools" class="search-subtools hidden" role="group" aria-label="تخصيص النتائج">
           <button type="button" id="btn-search-free" class="filter-chip search-filter-chip" aria-pressed="false"><span>مجاني فقط</span></button>
