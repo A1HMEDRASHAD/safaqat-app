@@ -746,6 +746,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         body: JSON.stringify({ message: text, context: "الشخصية: " + state.persona + "، الوضع: " + MODE, messages: history, mode: MODE, surface: MODE, persona: state.persona })
       }, 30000).then(function (r) {
         var replyText = r.json && (r.json.reply || r.json.text || r.json.message);
+        if (!r.ok && r.json && r.json.code === "AI_QUOTA") { var resetMs = r.json.resetAt ? Date.parse(r.json.resetAt) : 0; var mins = resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : 0; replyText = "أنا تحت الصيانة مؤقتاً الآن ولا أستطيع المساعدة في هذه اللحظة." + (mins ? " العودة المتوقعة بعد نحو " + mins + " دقيقة، وسأعمل تلقائياً عندها." : " لا أعرف موعد العودة بدقة بعد، جرّب بعد قليل وسأعمل تلقائياً متى عادت الخدمة."); r = { ok: true, json: r.json }; }
         if (r.ok && replyText) {
           state.aiAvailable = true;
           var local = localReply(text);
