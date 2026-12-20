@@ -206,7 +206,7 @@ export async function renderPackagesView(container, ctx, packageId = "") {
     <p style="font-size:0.86rem;color:var(--text-secondary);line-height:1.75;margin:0 0 12px;">
       تُدار العضوية من خلال حسابك لدى دار صفقات كتابية، ويقتصر التطبيق على القراءة والاستماع فقط دون أي مشتريات داخله.
     </p>
-    ${Store.isVip ? `<p style="color:var(--sfq-brand,#9E1B32);font-weight:600;margin:0 0 12px;">اشتراكك مفعّل حالياً${Store.subscription?.packageName ? ` — باقة «${esc(Store.subscription.packageName)}»` : ""}.</p>` : ""}
+    ${Store.isVip ? `<p style="color:var(--sfq-brand,#C4324B);font-weight:600;margin:0 0 12px;">اشتراكك مفعّل حالياً${Store.subscription?.packageName ? ` — باقة «${esc(Store.subscription.packageName)}»` : ""}.</p>` : ""}
     <div style="display:flex;flex-direction:column;gap:12px;">
       ${ordered
         .map((pkg) => {
@@ -214,7 +214,7 @@ export async function renderPackagesView(container, ctx, packageId = "") {
           const isHighlighted = highlighted && highlighted.id === pkg.id;
           const features = Array.isArray(pkg.features) ? pkg.features : [];
           return `
-          <article class="sfq-surface-card" style="padding:16px;border-radius:var(--sfq-radius-card,10px);${isHighlighted ? "outline:2px solid var(--sfq-brand,#9E1B32);" : ""}">
+          <article class="sfq-surface-card" style="padding:16px;border-radius:var(--sfq-radius-card,10px);${isHighlighted ? "outline:2px solid var(--sfq-brand,#C4324B);" : ""}">
             <h3 style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 6px;">
               <i data-lucide="crown"></i>
               <span>${esc(pkg.name || "باقة عضوية")}</span>

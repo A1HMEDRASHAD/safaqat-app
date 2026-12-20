@@ -2303,7 +2303,7 @@ async function openQuoteStudioDrawer(quoteText) {
         <img id="quote-card-preview-img" class="quote-canvas-preview" alt="معاينة بطاقة الاقتباس" />
       </div>
 
-      <div class="chips-scroll" style="padding:0;justify-content:center;">
+      <div class="chips-scroll is-centered-safe" style="padding:0;">
         ${QUOTE_CARD_THEMES.map(
           (t) => `<button type="button" class="filter-chip chip-compact ${t.id === themeId ? "active" : ""}" data-qtheme="${t.id}">${t.label}</button>`
         ).join("")}

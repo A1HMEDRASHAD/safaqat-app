@@ -1,14 +1,14 @@
 /* SAAD Stage 3 Task 5 pilot — code by Gemini Neon (high), tokens: design/tokens.json v1.0.0
    One controlled slot only. Legacy classes/hooks/geometry preserved exactly. */
 :root {
-  --sfq-empty-garnet: #9E1B32;
+  --sfq-empty-garnet: #C4324B;
   --sfq-empty-ink: #211417;
   --sfq-empty-muted: #7A6268;
   --sfq-empty-space-3: 12px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --sfq-empty-garnet: #E0586F;
+    --sfq-empty-garnet: #EC6B7E;
     --sfq-empty-ink: #F3E9E4;
     --sfq-empty-muted: #C4AEB4;
   }

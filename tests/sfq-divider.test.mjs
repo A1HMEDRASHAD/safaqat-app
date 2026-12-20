@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../www/css/sfq-divider.css', import.meta.url), 'utf8');
 const tokens = JSON.parse(readFileSync(new URL('../design/tokens.json', import.meta.url), 'utf8'));
 assert.equal(tokens.version, '1.0.0');
-assert.equal(tokens.color.garnet500, '#9E1B32');
+assert.equal(tokens.color.garnet500, '#C4324B');
 for (const cls of ['.sfq-divider','--muted','--strong','--accent','--spacing-sm','--spacing-lg','--vertical','--labeled'])
   assert.ok(css.includes(cls), `missing ${cls}`);
 // no physical direction properties (RTL-safe logical only)

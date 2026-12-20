@@ -70,6 +70,7 @@ const els = {
   bannerLogoLink: document.getElementById("banner-logo-link"),
   bannerLogoImg: document.getElementById("banner-logo-img"),
   bannerLogoFallback: document.getElementById("banner-logo-fallback"),
+  btnTheme: document.getElementById("btn-saad-theme"),
   btnOpenSearch: document.getElementById("btn-open-smart-search"),
   btnAccountHub: document.getElementById("btn-account-hub"),
   headerAvatar: document.getElementById("header-user-avatar"),
@@ -83,7 +84,7 @@ const els = {
   dock: document.getElementById("morphing-dock"),
   readerRoot: document.getElementById("reader-root"),
   podcastBubbleRoot: document.getElementById("podcast-bubble-root"),
-  searchOverlay: document.getElementById("search-overlay"),
+  searchPage: document.getElementById("search-page"),
   searchInput: document.getElementById("smart-global-search"),
   btnClearSearch: document.getElementById("btn-clear-search"),
   btnCloseSearch: document.getElementById("btn-close-smart-search"),
@@ -447,6 +448,8 @@ export function renderMorphingDock(items = [], { activeId = "", hidden = false }
       });
     }
   });
+  // إعادة ربط زر المساعد في نفس الإطار لمنع قفزة عرض الشريط السفلي بعد كل رسم
+  if (typeof window.__saSyncDockNow === "function") window.__saSyncDockNow();
 }
 
 export function restoreMainDock(activeTab = currentRouteKey) {
@@ -507,7 +510,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
         <span style="flex:1;height:1px;background:var(--border-hairline);"></span>
       </div>
 
-      <div class="chips-scroll" style="justify-content:center;padding:0;">
+      <div class="chips-scroll is-centered-safe" style="padding:0;">
         <button type="button" class="filter-chip active" data-auth-mode="login">تسجيل الدخول</button>
         <button type="button" class="filter-chip" data-auth-mode="register">حساب جديد</button>
       </div>
@@ -669,7 +672,38 @@ function isLocalReaderRequest(opts) {
 }
 
 function getCurrentThemeColor() {
-  return document.documentElement.dataset.sfqTheme === "light" ? "#9E1B32" : "#140E10";
+  return document.documentElement.dataset.sfqTheme === "light" ? "#C4324B" : "#140E10";
+}
+
+function syncSaadThemeButton(theme) {
+  const btn = els.btnTheme || document.getElementById("btn-saad-theme");
+  if (!btn) return;
+  const isDark = theme !== "light";
+  btn.setAttribute("aria-pressed", String(isDark));
+  btn.setAttribute("aria-label", isDark ? "التبديل إلى الوضع الفاتح الورقي" : "التبديل إلى الوضع الداكن الدافئ");
+  btn.title = isDark ? "الوضع الفاتح الورقي" : "الوضع الداكن الدافئ";
+  btn.innerHTML = `<i data-lucide="${isDark ? "sun" : "moon"}"></i>`;
+  refreshIcons(btn);
+}
+
+function toggleSaadTheme() {
+  const cur = document.documentElement.dataset.sfqTheme === "light" ? "light" : "dark";
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.sfqSurface = "saad";
+  document.documentElement.dataset.sfqTheme = next;
+  try { localStorage.setItem("saad_theme_v1", next); } catch (_) {}
+  const color = next === "dark" ? "#140E10" : "#C4324B";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
+  syncSaadThemeButton(next);
+  document.querySelectorAll("[data-app-theme]").forEach((el) => {
+    const active = el.getAttribute("data-app-theme") === next;
+    el.classList.toggle("active", active);
+    el.setAttribute("aria-checked", String(active));
+  });
+  updatePreferences({ appTheme: next }).catch(() => {});
+  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next } }));
+  haptic("light");
 }
 
 function initAppTheme() {
@@ -682,8 +716,9 @@ function initAppTheme() {
   document.documentElement.dataset.sfqSurface = "saad";
   document.documentElement.dataset.sfqTheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  const color = theme === "dark" ? "#140E10" : "#9E1B32";
+  const color = theme === "dark" ? "#140E10" : "#C4324B";
   if (meta) meta.setAttribute("content", color);
+  syncSaadThemeButton(theme);
   return color;
 }
 
@@ -886,13 +921,14 @@ function updateConnectivityUI() {
  * 8. البحث الذكي الشامل (يتجاوز الهمزات والتشكيل والتاء المربوطة)
  * ========================================================================== */
 
-async function openSmartSearch() {
-  haptic("light");
-  els.searchOverlay.classList.remove("hidden");
-  document.body.classList.add("no-scroll");
-  els.searchInput.value = "";
-  els.btnClearSearch.classList.add("hidden");
-  els.searchInput.focus();
+let searchFilter = "all";
+function openSmartSearch() { haptic("light"); navigate("search"); }
+async function renderSearchPage(params) {
+  currentRouteKey = "search"; restoreMainDock("discover");
+  els.appView.replaceChildren(els.searchPage);
+  els.searchPage.classList.remove("hidden");
+  els.searchInput.value = params.get("q") || "";
+  els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
 
   const [locals, offlineBooks, offlineEpisodes] = await Promise.all([
     LocalVault.listLocalBooks().catch(() => []),
@@ -903,21 +939,9 @@ async function openSmartSearch() {
   offlineSearchIndexCache = [...offlineBooks, ...offlineEpisodes];
   searchPoolCache = null;
   renderSmartSearchResults();
-
-  BackButton.push("smart_search", () => {
-    closeSmartSearch();
-    return true;
-  });
+  requestAnimationFrame(() => els.searchInput.focus({ preventScroll: true }));
 }
-
-function closeSmartSearch() {
-  if (els.searchOverlay.classList.contains("hidden")) return;
-  els.searchOverlay.classList.add("hidden");
-  if (!ReaderEngine.isOpen()) {
-    document.body.classList.remove("no-scroll");
-  }
-  BackButton.remove("smart_search");
-}
+function closeSmartSearch() { goBack("discover"); }
 
 function buildSearchPool() {
   if (searchPoolCache) return searchPoolCache;
@@ -1068,7 +1092,7 @@ function renderSmartSearchResults() {
   els.btnClearSearch.classList.toggle("hidden", rawQuery.length === 0);
 
   const normQ = normalizeSearchText(rawQuery);
-  if (normQ.length < 2) {
+  if (normQ.length < 2) { const c = document.getElementById("search-result-count"); if (c) c.textContent = "";
     const popularTags = Store.tagsIndex.slice(0, 10);
     const recents = Store.recentSearches || [];
     els.searchResults.innerHTML = `
@@ -1136,7 +1160,14 @@ function renderSmartSearchResults() {
   }
 
   const pool = buildSearchPool();
-  const matched = rankSearchItems(pool, rawQuery, { limit: 30 });
+  let matched = rankSearchItems(pool, rawQuery, { limit: 60 });
+  if (searchFilter === "book" || searchFilter === "author") matched = matched.filter(({item}) => item.type === searchFilter);
+  else if (searchFilter === "podcast") matched = matched.filter(({item}) => item.type === "podcast" || item.type === "episode");
+  else if (searchFilter === "local") matched = matched.filter(({item}) => item.type === "local");
+  if (document.getElementById("search-sort")?.value === "title") matched = [...matched].sort((a,b) => String(a.item.title).localeCompare(String(b.item.title), "ar"));
+  matched = matched.slice(0, 30);
+  const countEl = document.getElementById("search-result-count");
+  if (countEl) countEl.textContent = `${matched.length} نتيجة`;
   const suggestions = buildSmartSuggestions(pool, rawQuery, { limit: 7 });
 
   if (matched.length === 0 && suggestions.length === 0) {
@@ -1307,12 +1338,15 @@ async function renderCurrentRoute({ restoreScroll = true } = {}) {
   currentRouteFull = full;
   const ctx = getAppContext();
   Engines.podcast?.player?.bindContext?.(ctx);
+  Engines.podcast?.player?.syncRouteVisibility?.(page, id);
 
   const container = els.appView;
   document.body.classList.toggle("sa-assistant-route", page === "assistant");
   els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works" || page === "assistant");
 
-  if (page === "discover" || page === "home") {
+  if (page === "search") {
+    await renderSearchPage(params);
+  } else if (page === "discover" || page === "home") {
     currentRouteKey = "discover";
     restoreMainDock("discover");
     await Engines.discovery.renderDiscover(container, ctx, params);
@@ -1487,6 +1521,11 @@ function bindGlobalEvents() {
     navigate("discover");
   });
 
+  els.btnTheme?.addEventListener("click", toggleSaadTheme);
+  window.addEventListener("saad:theme-changed", (e) => {
+    const t = e?.detail?.theme || (document.documentElement.dataset.sfqTheme === "light" ? "light" : "dark");
+    syncSaadThemeButton(t);
+  });
   els.btnOpenSearch?.addEventListener("click", openSmartSearch);
   els.btnCloseSearch?.addEventListener("click", closeSmartSearch);
   els.btnClearSearch?.addEventListener("click", () => {
@@ -1496,7 +1535,14 @@ function bindGlobalEvents() {
   });
   els.searchInput?.addEventListener("input", () => {
     clearTimeout(searchRenderTimer);
-    searchRenderTimer = setTimeout(renderSmartSearchResults, 110);
+    searchRenderTimer = setTimeout(() => {
+      if (parseRoute().page === "search") {
+        const q = els.searchInput.value.trim();
+        history.replaceState(null, "", `#search${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+        currentRouteFull = q ? `search?q=${encodeURIComponent(q)}` : "search";
+      }
+      renderSmartSearchResults();
+    }, 110);
   });
   els.searchInput?.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -1515,8 +1561,15 @@ function bindGlobalEvents() {
       renderSmartSearchResults();
     }
   });
-  els.searchOverlay?.addEventListener("click", (e) => {
-    if (e.target === els.searchOverlay) closeSmartSearch();
+  document.querySelectorAll("[data-search-filter]").forEach((btn) => btn.addEventListener("click", () => {
+    searchFilter = btn.getAttribute("data-search-filter");
+    document.querySelectorAll("[data-search-filter]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    renderSmartSearchResults();
+  }));
+  document.getElementById("search-sort")?.addEventListener("change", renderSmartSearchResults);
+  document.getElementById("btn-search-share")?.addEventListener("click", async () => {
+    const url = `${location.origin}${location.pathname}#search${els.searchInput.value.trim() ? `?q=${encodeURIComponent(els.searchInput.value.trim())}` : ""}`;
+    try { await navigator.clipboard.writeText(url); showToast("نُسخ رابط البحث.", "success"); } catch { showToast(url, "default"); }
   });
 
   els.btnAccountHub?.addEventListener("click", () => {
@@ -1583,7 +1636,7 @@ function bindGlobalEvents() {
     // مزامنة لحظية من جهاز آخر: حدّث الواجهة بهدوء دون مقاطعة القارئ
     if (String(reason).startsWith("realtime_") || reason === "entitlement_changed") {
       searchPoolCache = null;
-      if (!els.searchOverlay.classList.contains("hidden")) renderSmartSearchResults();
+      if (parseRoute().page === "search") renderSmartSearchResults();
       if (ReaderEngine.isOpen()) return;
       clearTimeout(realtimeRenderTimer);
       realtimeRenderTimer = setTimeout(() => {
@@ -1593,7 +1646,7 @@ function bindGlobalEvents() {
         }
       }, 350);
     }
-    if (reason === "recent_searches_changed" && !els.searchOverlay.classList.contains("hidden")) {
+    if (reason === "recent_searches_changed" && parseRoute().page === "search") {
       renderSmartSearchResults();
     }
   });
@@ -1638,21 +1691,11 @@ async function bootstrap() {
   // ترحيل أي تنزيلات قديمة بنص صريح إلى AES-GCM في الخلفية
   LocalVault.migrateVaultEncryption().catch(() => {});
 
-  loadInitialCoreData()
-    .then(() => {
-      applyAppChrome();
-      if (!checkMaintenanceMode()) {
-        renderCurrentRoute({ restoreScroll: true });
-      }
-    })
-    .catch(() => {});
+  // loadInitialCoreData و syncUserSession يُطلقان أحداث المتجر التي تعيد الرسم تلقائياً مرة واحدة فقط
+  loadInitialCoreData().catch(() => {});
 
   onAuthStateChanged(auth, async (firebaseUser) => {
     await syncUserSession(firebaseUser);
-    applyAppChrome();
-    if (!checkMaintenanceMode()) {
-      renderCurrentRoute({ restoreScroll: true });
-    }
   });
 }
 

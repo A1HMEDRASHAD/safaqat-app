@@ -27,6 +27,7 @@ import { haptic, ShareBridge } from "./native-bridge.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
+  SPEED_OPTIONS,
   formatAudioTime,
   buildBridgeAudioUrl,
   renderWaveBarsHtml
@@ -71,6 +72,7 @@ const episodeCache = new Map(); // episodeId -> Episode
 
 // حالة التحميل المجزّأ الحيّة («الطبلية والكراتين»)
 const activeDownloadControllers = new Map(); // episodeId -> { paused, cancelled, abortControllers: Set, speedBps, pct, completedChunks, totalChunks, downloadedBytes, totalBytes }
+const downloadErrors = new Map(); // episodeId -> errorMessage
 const downloadUiListeners = new Set();
 
 function notifyDownloadUi() {
@@ -758,25 +760,27 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
       notifyDownloadUi();
 
       if (failedAny && !taskState.paused) {
-        ctx?.showToast(
-          `توقف الاتصال عند ${taskState.pct}% — تم حفظ ${doneIndices.size} من ${meta.totalChunks} أجزاء ويمكنك الاستكمال لاحقاً.`,
-          "warning",
-          4200
-        );
+        const msg = `توقف الاتصال عند ${taskState.pct}% — تم حفظ ${doneIndices.size} من ${meta.totalChunks} أجزاء ويمكنك الاستكمال لاحقاً.`;
+        downloadErrors.set(epId, msg);
+        ctx?.showToast(msg, "warning", 4200);
+        notifyDownloadUi();
       }
       return;
     }
 
     // اكتملت جميع الكراتين — دمجها في ملف واحد وحفظها في المحفوظات أوفلاين
     const saved = await LocalVault.assembleDownloadToOffline(epId);
+    downloadErrors.delete(epId);
     activeDownloadControllers.delete(epId);
     haptic("success");
     ctx?.showToast(`اكتمل تحميل الحلقة أوفلاين (${formatBytes(saved.sizeBytes)}).`, "success");
     notifyDownloadUi();
   } catch (err) {
     activeDownloadControllers.delete(epId);
+    const errMsg = err?.message || "تعذر إكمال التحميل حالياً.";
+    downloadErrors.set(epId, errMsg);
     notifyDownloadUi();
-    ctx?.showToast(err?.message || "تعذر إكمال التحميل حالياً.", "danger");
+    ctx?.showToast(errMsg, "danger");
   }
 }
 
@@ -828,15 +832,17 @@ async function runFallbackStreamingDownload(episode, bridgeUrl, contentType, tas
       blob
     });
     activeDownloadControllers.delete(episode.id);
+    downloadErrors.delete(episode.id);
     haptic("success");
     ctx?.showToast(`تم حفظ الحلقة أوفلاين (${formatBytes(blob.size)}).`, "success");
     notifyDownloadUi();
   } catch (_) {
     activeDownloadControllers.delete(episode.id);
-    notifyDownloadUi();
     if (!taskState.paused && !taskState.cancelled) {
+      downloadErrors.set(episode.id, "تعذر تحميل الحلقة حالياً، حاول مرة أخرى عند تحسّن الاتصال.");
       ctx?.showToast("تعذر تحميل الحلقة حالياً، حاول مرة أخرى عند تحسّن الاتصال.", "danger");
     }
+    notifyDownloadUi();
   }
 }
 
@@ -870,6 +876,7 @@ async function handleToggleEpisodeOffline(episode, ctx) {
   }
 
   // 3) إذا كان متوقفاً مؤقتاً (توجد كراتين محفوظة مسبقاً) -> استكمال فوري بدون نافذة مزعجة
+  downloadErrors.delete(episode.id);
   const partialMeta = await LocalVault.getDownloadMeta(episode.id).catch(() => null);
   if (partialMeta && partialMeta.completedChunks > 0) {
     ctx.showToast(
@@ -1004,7 +1011,7 @@ function openCommutePickerSheet(ctx) {
       <p style="font-size:0.86rem;color:var(--text-secondary);">
         حدّد الوقت المتاح لديك الآن وسنرشّح لك حلقات مناسبة لم تسمعها بعد لتستمتع بها في الطريق أو المشي.
       </p>
-      <div class="chips-scroll" style="padding:0;justify-content:center;">
+      <div class="chips-scroll is-centered-safe" style="padding:0;">
         <button type="button" class="filter-chip chip-compact" data-cm-min="15">مشوار سريع (≤ 15 د)</button>
         <button type="button" class="filter-chip chip-compact active" data-cm-min="30">نصف ساعة (15–35 د)</button>
         <button type="button" class="filter-chip chip-compact" data-cm-min="60">مشوار طويل (+35 د)</button>
@@ -1079,8 +1086,10 @@ function openCommutePickerSheet(ctx) {
       card.addEventListener("click", async () => {
         const ep = matches[Number(card.getAttribute("data-cm-play"))];
         if (!ep) return;
+        PodcastPlayer.setPlaylistContext(matches);
         ctx.closeSheet();
-        await PodcastPlayer.playEpisode(ep, { openSheetAfter: true, ctx });
+        ctx.navigate(`episode/${encodeURIComponent(ep.id)}`);
+        await PodcastPlayer.playEpisode(ep, { ctx });
       });
     });
   };
@@ -1152,6 +1161,7 @@ function openListeningHistorySheet(ctx, onChanged) {
         if (!item) return;
         const ep = buildEpisodeFromProgress(item);
         ctx.closeSheet();
+        ctx.navigate(`episode/${encodeURIComponent(ep.id)}`);
         await PodcastPlayer.playEpisode(ep, { ctx });
       });
     });
@@ -1847,7 +1857,10 @@ export async function renderPodcastHome(container, ctx, params) {
       e.stopPropagation();
       const item = recentItems[Number(btn.getAttribute("data-recent-play"))];
       if (!item) return;
-      await PodcastPlayer.playEpisode(buildEpisodeFromProgress(item), { ctx });
+      const ep = buildEpisodeFromProgress(item);
+      PodcastPlayer.setPlaylistContext(recentItems.map(buildEpisodeFromProgress));
+      ctx.navigate(`episode/${encodeURIComponent(ep.id)}`);
+      await PodcastPlayer.playEpisode(ep, { ctx });
     });
   });
 
@@ -2796,6 +2809,7 @@ function bindEpisodesListEvents(container, episodes, ctx, onRefresh) {
     row.addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       haptic("light");
+      PodcastPlayer.setPlaylistContext(episodes);
       ctx.navigate(`episode/${encodeURIComponent(row.getAttribute("data-open-ep"))}`);
     });
   });
@@ -2805,6 +2819,7 @@ function bindEpisodesListEvents(container, episodes, ctx, onRefresh) {
       e.stopPropagation();
       const ep = byId.get(btn.getAttribute("data-play-ep"));
       if (!ep) return;
+      PodcastPlayer.setPlaylistContext(episodes);
       await PodcastPlayer.playEpisode(ep, { ctx });
     });
   });
@@ -2836,7 +2851,9 @@ function bindEpisodesListEvents(container, episodes, ctx, onRefresh) {
 }
 
 /* ============================================================================
- * 11. صفحة الحلقة المستقلة (#episode/:id) — الفصول الزمنية، التشغيل، والكراتين
+ * 11. صفحة تشغيل الحلقة الكاملة (#episode/:id) — استوديو تشغيل واسع (لا منبثق!)
+ *     تشغيل/إيقاف/استئناف + تقديم/ترجيع + شريط تقدم قابل للسحب + سرعة حقيقية +
+ *     تنزيل مع حالة + قائمة تشغيل/التالي/السابق + اشتراك + فصول زمنية + حالات خطأ
  * ========================================================================== */
 
 async function resolveEpisodeById(episodeId) {
@@ -2878,6 +2895,7 @@ async function resolveEpisodeById(episodeId) {
       title: fromProg?.episodeTitle || fromOff?.title || "حلقة بودكاست",
       artwork: fromProg?.artwork || fromOff?.artwork || "",
       audioUrl: fromProg?.audioUrl || "",
+      feedUrl: fromProg?.feedUrl || "",
       durationSec: fromProg?.duration || fromOff?.durationSec || 0,
       sizeBytes: fromOff?.sizeBytes || 0,
       description: "",
@@ -2889,9 +2907,41 @@ async function resolveEpisodeById(episodeId) {
 }
 
 let activeEpDownloadUnsub = null;
+let activeEpPlayerUnsub = null;
+
+async function saveOfflineEpisodeToDevice(ep, ctx) {
+  const off = await LocalVault.getOfflineEpisode(ep.id).catch(() => null);
+  if (off?.blob) {
+    const url = URL.createObjectURL(off.blob);
+    const a = document.createElement("a");
+    const safeName = String(ep.title || "episode").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80);
+    a.href = url;
+    a.download = `${safeName}.mp3`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    ctx.showToast("تم بدء حفظ الملف الصوتي على جهازك.", "success", 2200);
+    return;
+  }
+  if (ep.audioUrl) {
+    const a = document.createElement("a");
+    a.href = buildBridgeAudioUrl(ep.audioUrl);
+    a.download = "";
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    ctx.showToast("تم فتح رابط التنزيل المباشر للحلقة.", "default", 2200);
+  }
+}
 
 export async function renderEpisodeDetail(container, ctx, episodeId, params) {
   PodcastPlayer.bindContext(ctx);
+  activeEpPlayerUnsub?.();
+  activeEpPlayerUnsub = null;
+  PodcastPlayer.stopLiveWaveLoop();
 
   const ep = await resolveEpisodeById(episodeId);
   if (!ep) {
@@ -2916,21 +2966,54 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     PodcastPlayer.playEpisode(ep, { startTime: jumpSecParam, ctx });
   }
 
+  // إن كان للبرنامج حلقات مخزّنة في الكاش ولم تُضبط قائمة التشغيل بعد، نمررها للتحكم بالسابق/التالي
+  if (ep.feedUrl && feedCache.has(ep.feedUrl) && !PodcastPlayer.playlistContext.some((x) => x.id === ep.id)) {
+    PodcastPlayer.setPlaylistContext(feedCache.get(ep.feedUrl).episodes || []);
+  }
+
+  const cdRadius = 100;
+  const cdCirc = 2 * Math.PI * cdRadius;
+
   const paintEpisode = async () => {
     if (!container.isConnected) return;
-    const isThis = PodcastPlayer.currentEpisode?.id === ep.id;
-    const isBuff = isThis && PodcastPlayer.isBuffering;
-    const isPlayingThis = isThis && PodcastPlayer.isPlaying && !isBuff;
+    activeEpPlayerUnsub?.();
+    activeEpPlayerUnsub = null;
+    PodcastPlayer.stopLiveWaveLoop();
+
+    const st = PodcastPlayer.getState();
+    const isThis = st.episode?.id === ep.id;
+    const isBuff = isThis && st.isBuffering;
+    const isPlayingThis = isThis && st.isPlaying && !isBuff;
+    const epErr = isThis ? st.lastError : "";
+    const dlErr = downloadErrors.get(ep.id) || "";
+    const prog = Store.podcastProgress[ep.id];
+    const displayDur = isThis ? st.duration : Number(ep.durationSec || prog?.duration || 0);
+    const displayCur = isThis
+      ? st.currentTime
+      : prog && !prog.completed
+      ? Number(prog.currentTime || 0)
+      : 0;
+    const displayPct = displayDur > 0 ? Math.min(100, Math.max(0, (displayCur / displayDur) * 100)) : 0;
+    const displayBufPct = isThis ? st.bufferedPercent : 0;
+    const curSpeed = isThis ? st.speed : PodcastPlayer.getEffectiveSpeed();
+    const backSec = Number(Store.prefs.podcastSkipBackSec || 15);
+    const fwdSec = Number(Store.prefs.podcastSkipFwdSec || 30);
+
     const [offlineCopy, partialMeta] = await Promise.all([
       LocalVault.getOfflineEpisodeMeta(ep.id).catch(() => null),
       LocalVault.getDownloadMeta(ep.id).catch(() => null)
     ]);
     const liveDl = activeDownloadControllers.get(ep.id);
     const inQueue = Store.podcastQueue.some((q) => q.id === ep.id);
-    const prog = Store.podcastProgress[ep.id];
+    const isSub = ep.podcastId
+      ? Store.podcastSubscriptions.some((p) => String(p.id) === String(ep.podcastId))
+      : false;
     const savedMoments = Store.bookmarksAndHighlights.filter(
       (m) => m.kind === "audio_moment" && m.episodeId === ep.id
     );
+
+    const canPrev = isThis ? st.canGoPrevious : Boolean(PodcastPlayer.playbackHistory.length > 0);
+    const canNext = isThis ? st.canGoNext : Boolean(Store.podcastQueue.length > 0);
 
     ctx.setContextualDock([
       {
@@ -2942,107 +3025,303 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       {
         id: "play",
         icon: isBuff ? "loader-2" : isPlayingThis ? "pause" : "play",
-        label: isBuff ? "جاري التشغيل..." : isPlayingThis ? "إيقاف مؤقت" : prog?.currentTime > 10 ? "استكمال" : "تشغيل الحلقة",
+        label: isBuff ? "جاري التحميل..." : isPlayingThis ? "إيقاف مؤقت" : displayCur > 2 ? "استكمال" : "تشغيل",
         showLabel: true,
         tone: "primary",
         onClick: async () => {
           await PodcastPlayer.playEpisode(ep, { ctx });
-          paintEpisode();
+          syncStudioUI(PodcastPlayer.getState());
         }
       },
       {
-        id: "player",
-        icon: "sliders-horizontal",
-        label: "المشغّل",
-        onClick: async () => {
-          if (PodcastPlayer.currentEpisode?.id !== ep.id) {
-            await PodcastPlayer.playEpisode(ep, { openSheetAfter: true, ctx });
+        id: "stop",
+        icon: "square",
+        label: "إيقاف",
+        onClick: () => {
+          if (PodcastPlayer.currentEpisode?.id === ep.id) {
+            PodcastPlayer.stopAndDismiss();
+            ctx.showToast("تم إيقاف التشغيل وحفظ موضعك.", "default", 2000);
           } else {
-            PodcastPlayer.openPlayerSheet();
+            ctx.goBack("podcast");
           }
         }
       }
     ]);
 
+    const dlPct = liveDl
+      ? liveDl.pct
+      : partialMeta && partialMeta.totalBytes > 0
+      ? Math.min(99, Math.round((partialMeta.downloadedBytes / partialMeta.totalBytes) * 100))
+      : offlineCopy
+      ? 100
+      : 0;
+
     const dlLabel = liveDl
-      ? `جاري التنزيل ${liveDl.pct}% (اضغط للإيقاف المؤقت)`
+      ? `جاري التنزيل ${dlPct}% (إيقاف مؤقت)`
       : offlineCopy
       ? `محفوظة أوفلاين (${formatBytes(offlineCopy.sizeBytes)})`
       : partialMeta && partialMeta.completedChunks > 0
-      ? `استكمال التنزيل (${Math.round((partialMeta.downloadedBytes / Math.max(1, partialMeta.totalBytes)) * 100)}%)`
-      : "تنزيل بدون إنترنت";
+      ? `استكمال التنزيل (${dlPct}%)`
+      : dlErr
+      ? "إعادة محاولة التنزيل"
+      : "تنزيل أوفلاين";
 
     container.innerHTML = `
       <div class="page-stack">
-        <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:16px;">
-          <div style="display:flex;align-items:center;gap:14px;">
-            <div class="episode-detail-art">
-              ${
-                ep.artwork
-                  ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="${ctx.escapeHtml(ep.title)}" decoding="async" />`
-                  : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
-              }
+        <section class="pod-studio-card" aria-label="استوديو تشغيل الحلقة">
+          <div class="pod-studio-hero">
+            <div class="pod-studio-cd-wrap">
+              <svg class="pod-studio-cd-ring" viewBox="0 0 212 212" aria-hidden="true">
+                <circle class="bg" cx="106" cy="106" r="${cdRadius}"></circle>
+                <circle
+                  id="ep-studio-cd-fill"
+                  class="fill"
+                  cx="106"
+                  cy="106"
+                  r="${cdRadius}"
+                  stroke-dasharray="${cdCirc.toFixed(1)}"
+                  stroke-dashoffset="${(cdCirc * (1 - displayPct / 100)).toFixed(1)}"
+                ></circle>
+              </svg>
+              <div class="pod-cd-surface pod-studio-cd">
+                <div id="ep-studio-cd-art" class="pod-cd-rotator ${isPlayingThis ? "is-spinning" : ""}">
+                  ${
+                    ep.artwork
+                      ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="${ctx.escapeHtml(ep.title)}" decoding="async" />`
+                      : `<div class="podcast-art-fallback" style="width:100%;height:100%;"><i data-lucide="disc-3"></i></div>`
+                  }
+                </div>
+                <span class="pod-cd-hole" aria-hidden="true"></span>
+              </div>
             </div>
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
-              ${
-                ep.podcastId
-                  ? `<button type="button" class="book-card-author" id="btn-ep-open-show" style="font-size:0.86rem;">
-                      <i data-lucide="radio" style="width:14px;height:14px;color:var(--crimson-primary);"></i>
-                      <span>${ctx.escapeHtml(ep.podcastTitle || "البرنامج")}</span>
-                    </button>`
-                  : `<span style="font-size:0.84rem;color:var(--text-muted);">${ctx.escapeHtml(ep.podcastTitle || "بودكاست")}</span>`
-              }
-              <h1 class="dir-auto" style="font-size:1.18rem;line-height:1.45;">${ctx.escapeHtml(ep.title)}</h1>
+
+            <div class="pod-studio-meta">
+              <div class="pod-studio-show-row">
+                ${
+                  ep.podcastId
+                    ? `<button type="button" class="btn btn-sm btn-ghost pod-interactive-btn" id="btn-ep-open-show">
+                        <i data-lucide="radio"></i>
+                        <span>${ctx.escapeHtml(ep.podcastTitle || "البرنامج")}</span>
+                      </button>
+                      <button type="button" class="btn btn-sm ${isSub ? "btn-soft" : "btn-primary"} pod-interactive-btn" id="btn-ep-sub-toggle">
+                        <i data-lucide="${isSub ? "check" : "plus"}"></i>
+                        <span>${isSub ? "متابَع" : "متابعة البودكاست"}</span>
+                      </button>`
+                    : `<span style="font-size:0.86rem;color:var(--text-muted);">${ctx.escapeHtml(ep.podcastTitle || "بودكاست")}</span>`
+                }
+              </div>
+
+              <h1 class="dir-auto">${ctx.escapeHtml(ep.title)}</h1>
+
               <div class="episode-row-meta">
                 ${ep.pubDateMs ? `<span>${ctx.escapeHtml(formatEpisodeDate(ep.pubDateMs))}</span>` : ""}
-                ${ep.durationSec > 0 ? `<span>${ctx.escapeHtml(formatDurationHuman(ep.durationSec))}</span>` : ""}
-                ${offlineCopy ? `<span class="stat-pill">محفوظة أوفلاين (${formatBytes(offlineCopy.sizeBytes)})</span>` : ""}
+                ${displayDur > 0 ? `<span>${ctx.escapeHtml(formatDurationHuman(displayDur))}</span>` : ""}
+                ${offlineCopy ? `<span class="stat-pill">محفوظة أوفلاين</span>` : ""}
+              </div>
+
+              <div class="pod-studio-status-row">
+                <span id="ep-studio-mode-badge" class="stat-pill ${isThis && st.isOfflinePlayback ? "" : "neutral"}">
+                  ${
+                    isThis && st.isOfflinePlayback
+                      ? "تشغيل أوفلاين من جهازك"
+                      : isBuff
+                      ? "جاري تجهيز البث..."
+                      : isPlayingThis
+                      ? `يتم التشغيل • مخزون +${formatAudioTime(st.bufferedAheadSec)}`
+                      : displayCur > 2
+                      ? `متوقف عند ${formatAudioTime(displayCur)}`
+                      : "جاهز للتشغيل"
+                  }
+                </span>
+                <span id="ep-studio-sleep-badge" class="stat-pill ${isThis && st.sleepMode ? "" : "hidden"}"></span>
               </div>
             </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            <button type="button" class="btn btn-primary btn-lg btn-block pod-interactive-btn" id="btn-ep-play-main">
-              ${
-                isBuff
-                  ? `<i data-lucide="loader-2" class="pod-spin-icon"></i>`
-                  : isPlayingThis
-                  ? renderWaveBarsHtml({ size: "sm" })
-                  : `<i data-lucide="play"></i>`
-              }
-              <span>
-                ${
-                  isBuff
-                    ? "جاري تجهيز البث السريع..."
-                    : isPlayingThis
-                    ? "جاري الاستماع — اضغط للإيقاف"
-                    : prog?.currentTime > 10 && !prog.completed
-                    ? `استكمال من ${formatAudioTime(prog.currentTime)}`
-                    : "استمع للحلقة الآن"
-                }
-              </span>
+          <div id="ep-studio-error" class="pod-studio-error-banner ${epErr ? "" : "hidden"}" role="alert">
+            <span id="ep-studio-error-text">${ctx.escapeHtml(epErr)}</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-ep-retry-play">
+              <i data-lucide="refresh-cw"></i>
+              <span>إعادة المحاولة</span>
             </button>
+          </div>
 
-            <div class="detail-secondary-actions">
-              <button type="button" class="btn pod-interactive-btn ${offlineCopy || liveDl ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-ep-offline-main">
-                <i data-lucide="${liveDl ? "pause" : offlineCopy ? "check-circle-2" : "download"}"></i>
-                <span>${dlLabel}</span>
-              </button>
+          <!-- الموجة الصوتية الحية (تتوقف تماماً عند الإيقاف المؤقت وتقليل الحركة) -->
+          <div class="pod-live-wave-box">
+            <canvas id="ep-studio-wave-canvas" class="pod-live-wave-canvas"></canvas>
+          </div>
 
-              <button type="button" class="icon-btn pod-interactive-btn ${inQueue ? "active" : ""}" id="btn-ep-queue-main" aria-label="قائمة التشغيل التالي" title="تشغيل تالياً">
-                <i data-lucide="${inQueue ? "list-checks" : "list-plus"}"></i>
-              </button>
-
-              <button type="button" class="icon-btn pod-interactive-btn" id="btn-ep-moment-main" aria-label="حفظ اللحظة الصوتية" title="حفظ اللحظة الصوتية">
-                <i data-lucide="bookmark-plus"></i>
-              </button>
-
-              <button type="button" class="icon-btn pod-interactive-btn" id="btn-ep-share-main" aria-label="مشاركة الحلقة">
-                <i data-lucide="share-2"></i>
-              </button>
+          <!-- شريط التقدم القابل للسحب -->
+          <div class="pod-seek-wrap">
+            <div class="pod-seek-bar-stage">
+              <div class="pod-seek-buffer-track">
+                <div id="ep-studio-buf-fill" class="pod-seek-buffer-fill" style="width:${displayBufPct.toFixed(1)}%"></div>
+              </div>
+              <div id="ep-studio-prog-fill" class="pod-seek-progress-fill" style="width:${displayPct.toFixed(1)}%"></div>
+              <input
+                type="range"
+                id="ep-studio-seek"
+                class="pod-seek-range"
+                aria-label="شريط تقدم الحلقة"
+                min="0"
+                max="${Math.max(1, Math.floor(displayDur))}"
+                value="${Math.floor(displayCur)}"
+              />
+            </div>
+            <div class="pod-seek-times">
+              <span id="ep-studio-cur">${formatAudioTime(displayCur)}</span>
+              <span id="ep-studio-rem">-${formatAudioTime(Math.max(0, displayDur - displayCur))}</span>
             </div>
           </div>
+
+          <!-- أزرار التحكم الكاملة: السابق / ترجيع / تشغيل-إيقاف / تقديم / التالي -->
+          <div class="pod-studio-transport">
+            <button type="button" class="pod-studio-btn" id="btn-ep-prev" ${canPrev ? "" : "disabled"} aria-label="الحلقة السابقة" title="الحلقة السابقة">
+              <i data-lucide="skip-back"></i>
+            </button>
+
+            <button type="button" class="pod-studio-btn" id="btn-ep-skip-back" aria-label="ترجيع ${backSec} ثانية" title="ترجيع ${backSec} ثانية">
+              <i data-lucide="rotate-ccw"></i>
+              <span>${backSec}</span>
+            </button>
+
+            <button
+              type="button"
+              class="pod-studio-play-btn"
+              id="btn-ep-play-main"
+              aria-label="${isPlayingThis ? "إيقاف مؤقت" : "تشغيل الحلقة"}"
+              data-icon="${isBuff ? "loader-2" : isPlayingThis ? "pause" : "play"}"
+            >
+              <i data-lucide="${isBuff ? "loader-2" : isPlayingThis ? "pause" : "play"}" class="${isBuff ? "pod-spin-icon" : ""}"></i>
+            </button>
+
+            <button type="button" class="pod-studio-btn" id="btn-ep-skip-fwd" aria-label="تقديم ${fwdSec} ثانية" title="تقديم ${fwdSec} ثانية">
+              <i data-lucide="rotate-cw"></i>
+              <span>${fwdSec}</span>
+            </button>
+
+            <button type="button" class="pod-studio-btn" id="btn-ep-next" ${canNext ? "" : "disabled"} aria-label="الحلقة التالية" title="الحلقة التالية">
+              <i data-lucide="skip-forward"></i>
+            </button>
+          </div>
+
+          <!-- سرعة التشغيل الحقيقية -->
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span class="pod-studio-speed-label">
+              <i data-lucide="gauge" style="width:16px;height:16px;"></i>
+              <span>سرعة التشغيل: <strong id="ep-studio-speed-val">${curSpeed}x</strong></span>
+            </span>
+            <div class="pod-studio-speed-strip" role="radiogroup" aria-label="سرعة التشغيل">
+              ${SPEED_OPTIONS.map(
+                (sp) => `<button type="button" class="filter-chip chip-compact ${Math.abs(sp - curSpeed) < 0.04 ? "active" : ""}" data-ep-speed="${sp}" role="radio" aria-checked="${Math.abs(sp - curSpeed) < 0.04}">${sp}x</button>`
+              ).join("")}
+            </div>
+          </div>
+
+          <!-- التحميل الحقيقي مع حالة + خطأ + إعادة المحاولة -->
+          ${
+            liveDl || (partialMeta && partialMeta.completedChunks > 0 && !offlineCopy) || dlErr
+              ? `
+            <div class="pod-studio-dl-progress">
+              <div class="chunk-task-stats">
+                <span>${dlErr ? ctx.escapeHtml(dlErr) : liveDl ? `جاري التنزيل: ${dlPct}% (${liveDl.completedChunks}/${liveDl.totalChunks || "?"} جزء)` : `تنزيل متوقف مؤقتاً: ${dlPct}%`}</span>
+                ${liveDl || partialMeta ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-ep-dl-cancel">إلغاء وحذف الأجزاء</button>` : ""}
+              </div>
+              <div class="chunk-bars-strip">
+                <div class="chunk-bars-fill" style="width:${dlPct}%"></div>
+              </div>
+            </div>
+          `
+              : ""
+          }
+
+          <!-- أدوات الحلقة -->
+          <div class="pod-studio-actions-row">
+            <button type="button" class="btn pod-interactive-btn ${offlineCopy || liveDl ? "btn-soft" : "btn-ghost"}" style="flex:1 1 180px;" id="btn-ep-offline-main">
+              <i data-lucide="${liveDl ? "pause" : offlineCopy ? "check-circle-2" : "download"}"></i>
+              <span>${dlLabel}</span>
+            </button>
+
+            <button type="button" class="btn btn-ghost pod-interactive-btn" id="btn-ep-save-file" title="حفظ الملف الصوتي على الجهاز">
+              <i data-lucide="hard-drive-download"></i>
+              <span>حفظ ملف</span>
+            </button>
+
+            <button type="button" class="icon-btn pod-interactive-btn ${inQueue ? "active" : ""}" id="btn-ep-queue-main" aria-label="قائمة التشغيل التالي" title="تشغيل تالياً">
+              <i data-lucide="${inQueue ? "list-checks" : "list-plus"}"></i>
+            </button>
+
+            <button type="button" class="icon-btn pod-interactive-btn" id="btn-ep-share-main" aria-label="مشاركة الحلقة">
+              <i data-lucide="share-2"></i>
+            </button>
+          </div>
+
+          <!-- مؤثرات الصوت ومؤقت النوم وحفظ اللحظة -->
+          <div class="pod-studio-fx-row">
+            <button type="button" class="pod-tool-pill ${Store.prefs.podcastVoiceBoost ? "active" : ""}" id="btn-ep-voice-boost">
+              <i data-lucide="mic"></i>
+              <span>تحسين الصوت</span>
+            </button>
+            <button type="button" class="pod-tool-pill ${Store.prefs.podcastTrimSilence ? "active" : ""}" id="btn-ep-trim-silence">
+              <i data-lucide="scissors"></i>
+              <span>قص الصمت</span>
+            </button>
+            <button type="button" class="pod-tool-pill ${st.sleepMode ? "active" : ""}" id="btn-ep-sleep">
+              <i data-lucide="moon"></i>
+              <span>مؤقت النوم</span>
+            </button>
+            <button type="button" class="pod-tool-pill" id="btn-ep-moment-main">
+              <i data-lucide="bookmark-plus"></i>
+              <span>حفظ اللحظة</span>
+            </button>
+            <button type="button" class="pod-tool-pill" id="btn-ep-audio-prefs">
+              <i data-lucide="sliders-horizontal"></i>
+              <span>إعدادات القفز</span>
+            </button>
+          </div>
         </section>
+
+        ${
+          Store.podcastQueue.length > 0
+            ? `
+          <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+            <div class="section-head" style="margin-bottom:0;">
+              <div class="section-title-group">
+                <i data-lucide="list-music" class="section-title-icon"></i>
+                <h2 class="section-title">قائمة التشغيل التالي (${Store.podcastQueue.length})</h2>
+              </div>
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-ep-play-next-q">
+                <i data-lucide="skip-forward"></i>
+                <span>تشغيل التالي</span>
+              </button>
+            </div>
+            <div class="episodes-list">
+              ${Store.podcastQueue
+                .slice(0, 8)
+                .map(
+                  (qEp, idx) => `
+                <article class="episode-row-card" style="padding:10px 12px;" data-ep-q-open="${ctx.escapeHtml(qEp.id)}">
+                  <button type="button" class="episode-play-circle" style="width:40px;height:40px;" data-ep-q-play="${idx}" aria-label="تشغيل الآن">
+                    <i data-lucide="play"></i>
+                  </button>
+                  <div class="episode-row-body">
+                    <strong class="episode-row-title dir-auto" style="font-size:0.86rem;">${ctx.escapeHtml(qEp.title)}</strong>
+                    <small style="color:var(--text-muted);font-size:0.75rem;">${ctx.escapeHtml(qEp.podcastTitle || "")}${qEp.durationSec ? ` • ${formatDurationHuman(qEp.durationSec)}` : ""}</small>
+                  </div>
+                  <div class="queue-reorder-group">
+                    <button type="button" class="queue-move-btn" data-ep-q-up="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="أعلى"><i data-lucide="chevron-up"></i></button>
+                    <button type="button" class="queue-move-btn" data-ep-q-down="${idx}" ${idx === Store.podcastQueue.length - 1 ? "disabled" : ""} aria-label="أسفل"><i data-lucide="chevron-down"></i></button>
+                  </div>
+                  <button type="button" class="icon-btn" data-ep-q-rm="${ctx.escapeHtml(qEp.id)}" aria-label="إزالة"><i data-lucide="x"></i></button>
+                </article>
+              `
+                )
+                .join("")}
+            </div>
+          </section>
+        `
+            : ""
+        }
 
         ${
           ep.timestamps && ep.timestamps.length > 0
@@ -3118,17 +3397,228 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 
     ctx.refreshIcons(container);
 
+    const seekInput = container.querySelector("#ep-studio-seek");
+    const curEl = container.querySelector("#ep-studio-cur");
+    const remEl = container.querySelector("#ep-studio-rem");
+    const progFill = container.querySelector("#ep-studio-prog-fill");
+    const bufFill = container.querySelector("#ep-studio-buf-fill");
+    const cdFill = container.querySelector("#ep-studio-cd-fill");
+    const cdArt = container.querySelector("#ep-studio-cd-art");
+    const mainBtn = container.querySelector("#btn-ep-play-main");
+    const modeBadge = container.querySelector("#ep-studio-mode-badge");
+    const sleepBadge = container.querySelector("#ep-studio-sleep-badge");
+    const errBox = container.querySelector("#ep-studio-error");
+    const errTxt = container.querySelector("#ep-studio-error-text");
+    const prevBtn = container.querySelector("#btn-ep-prev");
+    const nextBtn = container.querySelector("#btn-ep-next");
+    const waveCanvas = container.querySelector("#ep-studio-wave-canvas");
+
+    if (waveCanvas) {
+      PodcastPlayer.startLiveWaveLoop(waveCanvas);
+    }
+
+    let seeking = false;
+    seekInput?.addEventListener("pointerdown", () => { seeking = true; });
+    seekInput?.addEventListener("pointerup", () => { seeking = false; });
+    seekInput?.addEventListener("pointercancel", () => { seeking = false; });
+    seekInput?.addEventListener("input", () => {
+      const val = Number(seekInput.value);
+      const dur = Math.max(1, PodcastPlayer.currentEpisode?.id === ep.id ? PodcastPlayer.duration || displayDur : displayDur);
+      const pct = Math.min(100, (val / dur) * 100);
+      if (curEl) curEl.textContent = formatAudioTime(val);
+      if (remEl) remEl.textContent = `-${formatAudioTime(Math.max(0, dur - val))}`;
+      if (progFill) progFill.style.width = `${pct.toFixed(1)}%`;
+      if (cdFill) cdFill.style.strokeDashoffset = (cdCirc * (1 - pct / 100)).toFixed(1);
+    });
+    seekInput?.addEventListener("change", () => {
+      seeking = false;
+      const val = Number(seekInput.value);
+      if (PodcastPlayer.currentEpisode?.id === ep.id) {
+        PodcastPlayer.seekTo(val);
+      } else {
+        PodcastPlayer.setPendingSeek(ep.id, val);
+      }
+    });
+
+    const syncStudioUI = (nextSt, evName) => {
+      if (!container.isConnected) {
+        activeEpPlayerUnsub?.();
+        activeEpPlayerUnsub = null;
+        PodcastPlayer.stopLiveWaveLoop();
+        return;
+      }
+      // إن انتقل المشغل تلقائياً للحلقة التالية أو السابقة أثناء فتح الصفحة، نفتح صفحتها الكاملة
+      if ((evName === "load") && nextSt.episode?.id && nextSt.episode.id !== ep.id) {
+        ctx.navigate(`episode/${encodeURIComponent(nextSt.episode.id)}`, { replace: true });
+        return;
+      }
+      const thisActive = nextSt.episode?.id === ep.id;
+      if (!thisActive) return;
+
+      const buff = nextSt.isBuffering;
+      const play = nextSt.isPlaying && !buff;
+
+      cdArt?.classList.toggle("is-spinning", play);
+      if (waveCanvas && (evName === "play" || evName === "playing" || evName === "buffering")) {
+        PodcastPlayer.startLiveWaveLoop(waveCanvas);
+      }
+
+      if (!seeking && seekInput) {
+        seekInput.max = String(Math.max(1, Math.floor(nextSt.duration)));
+        seekInput.value = String(Math.floor(nextSt.currentTime));
+      }
+      if (!seeking) {
+        if (curEl) curEl.textContent = formatAudioTime(nextSt.currentTime);
+        if (remEl) remEl.textContent = `-${formatAudioTime(Math.max(0, nextSt.duration - nextSt.currentTime))}`;
+        if (progFill) progFill.style.width = `${nextSt.percent.toFixed(1)}%`;
+        if (cdFill) cdFill.style.strokeDashoffset = (cdCirc * (1 - nextSt.percent / 100)).toFixed(1);
+      }
+      if (bufFill) bufFill.style.width = `${nextSt.bufferedPercent.toFixed(1)}%`;
+
+      if (modeBadge) {
+        modeBadge.textContent = nextSt.isOfflinePlayback
+          ? "تشغيل أوفلاين من جهازك"
+          : buff
+          ? "جاري تجهيز البث..."
+          : play
+          ? `يتم التشغيل • مخزون +${formatAudioTime(nextSt.bufferedAheadSec)}`
+          : `متوقف عند ${formatAudioTime(nextSt.currentTime)}`;
+      }
+      if (sleepBadge) {
+        if (nextSt.sleepMode === "end_of_episode") {
+          sleepBadge.textContent = "النوم: نهاية الحلقة";
+          sleepBadge.classList.remove("hidden");
+        } else if (nextSt.sleepMode === "timed") {
+          sleepBadge.textContent = `النوم خلال ${formatAudioTime(nextSt.sleepRemainingSec)}`;
+          sleepBadge.classList.remove("hidden");
+        } else {
+          sleepBadge.classList.add("hidden");
+        }
+      }
+      if (errBox && errTxt) {
+        if (nextSt.lastError) {
+          errTxt.textContent = nextSt.lastError;
+          errBox.classList.remove("hidden");
+        } else {
+          errBox.classList.add("hidden");
+        }
+      }
+      if (mainBtn) {
+        const iconName = buff ? "loader-2" : play ? "pause" : "play";
+        if (mainBtn.getAttribute("data-icon") !== iconName) {
+          mainBtn.setAttribute("data-icon", iconName);
+          mainBtn.setAttribute("aria-label", play ? "إيقاف مؤقت" : "تشغيل الحلقة");
+          mainBtn.innerHTML = `<i data-lucide="${iconName}" class="${buff ? "pod-spin-icon" : ""}"></i>`;
+          ctx.refreshIcons(mainBtn);
+        }
+      }
+      if (prevBtn) prevBtn.disabled = !nextSt.canGoPrevious;
+      if (nextBtn) nextBtn.disabled = !nextSt.canGoNext;
+    };
+
+    activeEpPlayerUnsub = PodcastPlayer.subscribe(syncStudioUI);
+
     container.querySelector("#btn-ep-open-show")?.addEventListener("click", () => {
       ctx.navigate(`podcast/${encodeURIComponent(ep.podcastId)}`);
     });
 
+    container.querySelector("#btn-ep-sub-toggle")?.addEventListener("click", async () => {
+      if (!ep.podcastId) return;
+      const currentlySub = Store.podcastSubscriptions.some((p) => String(p.id) === String(ep.podcastId));
+      if (currentlySub) {
+        const ok = await ctx.confirmAction({
+          title: "إلغاء الاشتراك",
+          message: `هل تريد إلغاء متابعة بودكاست «${ep.podcastTitle || "البرنامج"}»؟`,
+          confirmLabel: "إلغاء المتابعة",
+          cancelLabel: "إبقاء",
+          danger: true,
+          icon: "bell-off"
+        });
+        if (!ok) return;
+      }
+      const showObj = showCache.get(ep.podcastId) || {
+        id: ep.podcastId,
+        title: ep.podcastTitle || "بودكاست",
+        author: ep.author || "",
+        artwork: ep.artwork || "",
+        feedUrl: ep.feedUrl || "",
+        genre: "بودكاست"
+      };
+      const added = await togglePodcastSubscription(showObj);
+      ctx.showToast(added ? `تمت متابعة «${showObj.title}».` : `تم إلغاء متابعة «${showObj.title}».`, "success", 2000);
+      paintEpisode();
+    });
+
     container.querySelector("#btn-ep-play-main")?.addEventListener("click", async () => {
       await PodcastPlayer.playEpisode(ep, { ctx });
-      paintEpisode();
+      syncStudioUI(PodcastPlayer.getState(), "toggle");
+    });
+
+    container.querySelector("#btn-ep-retry-play")?.addEventListener("click", async () => {
+      await PodcastPlayer.retryCurrentEpisode();
+    });
+
+    container.querySelector("#btn-ep-prev")?.addEventListener("click", async () => {
+      if (PodcastPlayer.currentEpisode?.id !== ep.id) {
+        await PodcastPlayer.playEpisode(ep, { ctx });
+      }
+      await PodcastPlayer.playPrevious();
+    });
+
+    container.querySelector("#btn-ep-next")?.addEventListener("click", async () => {
+      const moved = await PodcastPlayer.playNext();
+      if (!moved) ctx.showToast("لا توجد حلقة تالية في القائمة.", "default", 1800);
+    });
+
+    container.querySelector("#btn-ep-skip-back")?.addEventListener("click", async () => {
+      const delta = -Number(Store.prefs.podcastSkipBackSec || 15);
+      if (PodcastPlayer.currentEpisode?.id !== ep.id) {
+        const nextPos = Math.max(0, Number(seekInput?.value || displayCur) + delta);
+        PodcastPlayer.setPendingSeek(ep.id, nextPos);
+        if (seekInput) { seekInput.value = String(Math.floor(nextPos)); seekInput.dispatchEvent(new Event("input")); }
+      } else {
+        PodcastPlayer.skipBy(delta);
+      }
+    });
+
+    container.querySelector("#btn-ep-skip-fwd")?.addEventListener("click", async () => {
+      const delta = Number(Store.prefs.podcastSkipFwdSec || 30);
+      if (PodcastPlayer.currentEpisode?.id !== ep.id) {
+        const nextPos = Math.min(Math.max(0, displayDur || 99999), Number(seekInput?.value || displayCur) + delta);
+        PodcastPlayer.setPendingSeek(ep.id, nextPos);
+        if (seekInput) { seekInput.value = String(Math.floor(nextPos)); seekInput.dispatchEvent(new Event("input")); }
+      } else {
+        PodcastPlayer.skipBy(delta);
+      }
+    });
+
+    container.querySelectorAll("[data-ep-speed]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextSp = Number(btn.getAttribute("data-ep-speed") || 1);
+        haptic("light");
+        await PodcastPlayer.setSpeed(nextSp);
+        const speedVal = container.querySelector("#ep-studio-speed-val");
+        if (speedVal) speedVal.textContent = `${nextSp}x`;
+        container.querySelectorAll("[data-ep-speed]").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-checked", String(on));
+        });
+      });
     });
 
     container.querySelector("#btn-ep-offline-main")?.addEventListener("click", () => {
       handleToggleEpisodeOffline(ep, ctx);
+    });
+
+    container.querySelector("#btn-ep-dl-cancel")?.addEventListener("click", async () => {
+      downloadErrors.delete(ep.id);
+      await cancelEpisodeDownload(ep.id, ctx);
+      paintEpisode();
+    });
+
+    container.querySelector("#btn-ep-save-file")?.addEventListener("click", () => {
+      saveOfflineEpisodeToDevice(ep, ctx);
     });
 
     container.querySelector("#btn-ep-queue-main")?.addEventListener("click", async () => {
@@ -3139,6 +3629,24 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
         await PodcastPlayer.enqueueNext(ep);
       }
       paintEpisode();
+    });
+
+    container.querySelector("#btn-ep-voice-boost")?.addEventListener("click", async (e) => {
+      const on = await PodcastPlayer.toggleVoiceBoost();
+      e.currentTarget.classList.toggle("active", on);
+    });
+
+    container.querySelector("#btn-ep-trim-silence")?.addEventListener("click", async (e) => {
+      const on = await PodcastPlayer.toggleTrimSilence();
+      e.currentTarget.classList.toggle("active", on);
+    });
+
+    container.querySelector("#btn-ep-sleep")?.addEventListener("click", () => {
+      PodcastPlayer.openSleepTimerSubSheet();
+    });
+
+    container.querySelector("#btn-ep-audio-prefs")?.addEventListener("click", () => {
+      PodcastPlayer.openAudioPrefsSubSheet();
     });
 
     container.querySelector("#btn-ep-moment-main")?.addEventListener("click", async () => {
@@ -3157,13 +3665,61 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الحلقة.", "success");
     });
 
+    container.querySelector("#btn-ep-play-next-q")?.addEventListener("click", async () => {
+      await PodcastPlayer.playNextInQueue();
+    });
+
+    container.querySelectorAll("[data-ep-q-play]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const target = Store.podcastQueue[Number(btn.getAttribute("data-ep-q-play"))];
+        if (!target) return;
+        await PodcastPlayer.removeFromQueue(target.id);
+        await PodcastPlayer.playEpisode(target, { ctx });
+      });
+    });
+
+    container.querySelectorAll("[data-ep-q-up]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await PodcastPlayer.moveQueueItem(Number(btn.getAttribute("data-ep-q-up")), -1);
+        paintEpisode();
+      });
+    });
+
+    container.querySelectorAll("[data-ep-q-down]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await PodcastPlayer.moveQueueItem(Number(btn.getAttribute("data-ep-q-down")), 1);
+        paintEpisode();
+      });
+    });
+
+    container.querySelectorAll("[data-ep-q-rm]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await PodcastPlayer.removeFromQueue(btn.getAttribute("data-ep-q-rm"));
+        paintEpisode();
+      });
+    });
+
+    container.querySelectorAll("[data-ep-q-open]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        const id = row.getAttribute("data-ep-q-open");
+        const qEp = Store.podcastQueue.find((x) => x.id === id);
+        if (qEp) episodeCache.set(qEp.id, qEp);
+        ctx.navigate(`episode/${encodeURIComponent(id)}`);
+      });
+    });
+
     container.querySelectorAll("[data-jump-ts]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const sec = Number(btn.getAttribute("data-jump-ts") || 0);
         haptic("light");
         await PodcastPlayer.playEpisode(ep, { startTime: sec, ctx });
         ctx.showToast(`تم القفز إلى الدقيقة ${formatAudioTime(sec)}.`, "default", 1800);
-        paintEpisode();
+        syncStudioUI(PodcastPlayer.getState(), "seek");
       });
     });
   };

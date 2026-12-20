@@ -38,8 +38,8 @@ const State = {
     appPromoSubtitle: ""
   },
   branding: {
-    primaryColor: "#9E1B32",
-    primaryDark: "#7E1428",
+    primaryColor: "#C4324B",
+    primaryDark: "#A3243A",
     logoUrl: "",
     appIconUrl: "",
     faviconUrl: "",
@@ -177,8 +177,8 @@ function formatCurrency(amount, currency = State.settings.currency || "ج.م") {
 }
 
 function hexToRgba(hex, alpha) {
-  const clean = String(hex || "#9E1B32").replace("#", "");
-  if (clean.length !== 6) return `rgba(198, 40, 40, ${alpha})`; const r = parseInt(clean.slice(0, 2), 16); const g = parseInt(clean.slice(2, 4), 16); const b = parseInt(clean.slice(4, 6), 16); return `rgba(${r}, ${g},${b}, ${alpha})`; }  function getStoreBaseUrl() { return String(State.settings.appLinks?.webBaseUrl || LANDING_CONFIG.storeWebUrl).replace(/\/+$/, ""); }  function getResolvedAppLinks() { const live = State.settings.appLinks || {}; return { directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl || live.directApkUrl || "", googlePlayUrl: (live.googlePlayEnabled && live.googlePlayUrl) || LANDING_CONFIG.fallbackGooglePlayUrl || "", appGalleryUrl: (live.appGalleryEnabled && live.appGalleryUrl) || LANDING_CONFIG.fallbackAppGalleryUrl || "", deepLinkScheme: "saad://" }; }  function showToast(message, type = "info", duration = 3400) { const region = document.getElementById("landing-toast-region"); if (!region) return; while (region.children.length >= 3) region.firstElementChild?.remove();  const iconMap = { success: "check-circle-2", warning: "alert-circle", danger: "alert-circle", info: "info" };  const el = document.createElement("div"); el.className = `toast-pill ${type}`;
+  const clean = String(hex || "#C4324B").replace("#", "");
+  if (clean.length !== 6) return `rgba(196, 50, 75, ${alpha})`; const r = parseInt(clean.slice(0, 2), 16); const g = parseInt(clean.slice(2, 4), 16); const b = parseInt(clean.slice(4, 6), 16); return `rgba(${r}, ${g},${b}, ${alpha})`; }  function getStoreBaseUrl() { return String(State.settings.appLinks?.webBaseUrl || LANDING_CONFIG.storeWebUrl).replace(/\/+$/, ""); }  function getResolvedAppLinks() { const live = State.settings.appLinks || {}; return { directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl || live.directApkUrl || "", googlePlayUrl: (live.googlePlayEnabled && live.googlePlayUrl) || LANDING_CONFIG.fallbackGooglePlayUrl || "", appGalleryUrl: (live.appGalleryEnabled && live.appGalleryUrl) || LANDING_CONFIG.fallbackAppGalleryUrl || "", deepLinkScheme: "saad://" }; }  function showToast(message, type = "info", duration = 3400) { const region = document.getElementById("landing-toast-region"); if (!region) return; while (region.children.length >= 3) region.firstElementChild?.remove();  const iconMap = { success: "check-circle-2", warning: "alert-circle", danger: "alert-circle", info: "info" };  const el = document.createElement("div"); el.className = `toast-pill ${type}`;
   el.innerHTML = `<i data-lucide="${iconMap[type] || "info"}"></i><span>${escapeHtml(message)}</span>`;
   region.appendChild(el);
   refreshIcons(el);
@@ -405,16 +405,21 @@ class ZeroGravityEngine {
       };
 
       if (tiltMax > 0) {
+        let cachedRect = null;
+        el.addEventListener("pointerenter", () => {
+          if (!this.isReduced) cachedRect = el.getBoundingClientRect();
+        });
         el.addEventListener("pointermove", (e) => {
-          if (this.isReduced) return;
-          const rect = el.getBoundingClientRect();
-          const px = (e.clientX - rect.left) / rect.width;
-          const py = (e.clientY - rect.top) / rect.height;
+          if (this.isReduced || e.pointerType === "touch" || !cachedRect || !cachedRect.width) return;
+          const px = (e.clientX - cachedRect.left) / cachedRect.width;
+          const py = (e.clientY - cachedRect.top) / cachedRect.height;
           body.targetRy = (px - 0.5) * tiltMax * 2;
           body.targetRx = (0.5 - py) * tiltMax * 2;
-          el.style.setProperty("--mx", `${(px * 100).toFixed(1)}\%`); el.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
-        });
+          el.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+          el.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+        }, { passive: true });
         el.addEventListener("pointerleave", () => {
+          cachedRect = null;
           body.targetRx = 0;
           body.targetRy = 0;
         });
@@ -440,34 +445,28 @@ class ZeroGravityEngine {
       this.targetY = 0;
     });
 
-    // دعم مستشعر إمالة الجهاز (Accelerometer/Gyroscope) على الجوال
+    // مستشعر إمالة الجهاز اختياري فقط عند الضغط على الزر (لا اهتزاز تلقائي على الجوال)
     const tiltBtn = document.getElementById("btn-tilt-toggle");
-    if ("DeviceOrientationEvent" in window) {
-      const needsExplicitPermission = typeof DeviceOrientationEvent.requestPermission === "function";
+    if ("DeviceOrientationEvent" in window && typeof DeviceOrientationEvent.requestPermission === "function" && tiltBtn) {
       const onOrientation = (e) => {
         if (this.isReduced || e.gamma === null || e.beta === null) return;
         this.gyroEnabled = true;
         this.targetX = Math.max(-1, Math.min(1, e.gamma / 32));
         this.targetY = Math.max(-1, Math.min(1, (e.beta - 42) / 36));
       };
-
-      if (!needsExplicitPermission) {
-        window.addEventListener("deviceorientation", onOrientation, { passive: true });
-      } else if (tiltBtn) {
-        tiltBtn.classList.remove("hidden");
-        tiltBtn.addEventListener("click", async () => {
-          try {
-            const res = await DeviceOrientationEvent.requestPermission();
-            if (res === "granted") {
-              window.addEventListener("deviceorientation", onOrientation, { passive: true });
-              tiltBtn.classList.add("active");
-              showToast("تم تفعيل استجابة إمالة الجهاز.", "success", 2200);
-            }
-          } catch (_) {
-            showToast("تعذر تفعيل مستشعر الإمالة في هذا المتصفح.", "warning", 2400);
+      tiltBtn.classList.remove("hidden");
+      tiltBtn.addEventListener("click", async () => {
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === "granted") {
+            window.addEventListener("deviceorientation", onOrientation, { passive: true });
+            tiltBtn.classList.add("active");
+            showToast("تم تفعيل استجابة إمالة الجهاز.", "success", 2200);
           }
-        });
-      }
+        } catch (_) {
+          showToast("تعذر تفعيل مستشعر الإمالة في هذا المتصفح.", "warning", 2400);
+        }
+      });
     }
 
     this.reducedMotionQuery.addEventListener("change", (e) => {
@@ -591,7 +590,20 @@ function initInteractiveAppCube() {
       cube.style.transform = "rotateX(-12deg) rotateY(24deg)";
     }
   };
-  const startCubeLoop = () => { if (cubeRafId === null && heroVisible && !document.hidden) cubeRafId = requestAnimationFrame(tick); };
+  const startCubeLoop = () => {
+    if (window.innerWidth < 1024 || reduced.matches) {
+      cube.style.transform = "rotateX(-12deg) rotateY(24deg)";
+      return;
+    }
+    if (cubeRafId === null && heroVisible && !document.hidden) cubeRafId = requestAnimationFrame(tick);
+  };
+  reduced.addEventListener?.("change", () => {
+    if (reduced.matches) cube.style.transform = "rotateX(-12deg) rotateY(24deg)";
+    else startCubeLoop();
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth >= 1024 && heroVisible && !document.hidden && !reduced.matches) startCubeLoop();
+  }, { passive: true });
   const heroSection = document.getElementById("top");
   if (heroSection && "IntersectionObserver" in window) {
     new IntersectionObserver((entries) => {
@@ -656,16 +668,33 @@ function applyBrandingAndCopy() {
   const l = State.labels;
   const root = document.documentElement;
 
-  const primary = b.primaryColor || "#9E1B32";
-  const dark = b.primaryDark || "#7E1428";
+  const rawPrimary = b.primaryColor || "#C4324B";
+  const rawDark = b.primaryDark || "#A3243A";
+  const upP = String(rawPrimary).toUpperCase();
+  const upD = String(rawDark).toUpperCase();
+  const primary = (upP === "#C62828" || upP === "#9E1B32" || upP === "#9B1C1C") ? "#C4324B" : rawPrimary;
+  const dark = (upD === "#A51D24" || upD === "#7E1428" || upD === "#8E1414") ? "#A3243A" : rawDark;
   const isLightTheme = document.documentElement.dataset.sfqTheme === "light";
   if (isLightTheme) {
     root.style.setProperty("--brand-500", primary);
     root.style.setProperty("--brand-600", dark);
+    root.style.setProperty("--brand-soft", hexToRgba(primary, 0.10));
+    root.style.setProperty("--brand-glow", hexToRgba(primary, 0.24));
+    root.style.setProperty("--brand-border", hexToRgba(primary, 0.22));
+  } else {
+    for (const prop of ["--brand-500", "--brand-600", "--brand-soft", "--brand-glow", "--brand-border"]) {
+      root.style.removeProperty(prop);
+    }
   }
-  root.style.setProperty("--brand-soft", hexToRgba(primary, isLightTheme ? 0.09 : 0.14));
-  root.style.setProperty("--brand-glow", hexToRgba(primary, isLightTheme ? 0.24 : 0.30));
-  root.style.setProperty("--brand-border", hexToRgba(primary, isLightTheme ? 0.22 : 0.28));
+  const themeBtn = document.getElementById("btn-landing-theme");
+  if (themeBtn) {
+    const desiredIcon = isLightTheme ? "moon" : "sun";
+    themeBtn.setAttribute("aria-pressed", String(!isLightTheme));
+    themeBtn.setAttribute("aria-label", isLightTheme ? "التبديل إلى الوضع الداكن الدافئ" : "التبديل إلى الوضع الفاتح الورقي");
+    themeBtn.setAttribute("title", isLightTheme ? "الوضع الداكن الدافئ" : "الوضع الفاتح الورقي");
+    themeBtn.innerHTML = `<i data-lucide="${desiredIcon}"></i>`;
+    refreshIcons(themeBtn);
+  }
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isLightTheme ? primary : "#140E10");
 
   const appName = l.appName || "SAAD";
@@ -693,11 +722,15 @@ function applyBrandingAndCopy() {
     const logoImg = document.getElementById("brand-logo-img");
     const logoBadge = document.getElementById("brand-logo-badge");
     if (logoImg && logoBadge) {
-      logoImg.src = iconSrc;
+      logoImg.onerror = () => {
+        logoImg.classList.add("hidden");
+        logoBadge.classList.remove("hidden");
+      };
       logoImg.onload = () => {
         logoImg.classList.remove("hidden");
         logoBadge.classList.add("hidden");
       };
+      if (logoImg.getAttribute("src") !== iconSrc) logoImg.src = iconSrc;
     }
 
     const mobileCore = document.getElementById("mobile-app-emblem-core");
@@ -1120,10 +1153,14 @@ function bindGlobalEvents() {
   });
 
   const catalogSearchInput = document.getElementById("catalog-search-input");
+  let landingSearchTimer = null;
   catalogSearchInput?.addEventListener("input", (e) => {
     State.searchQuery = e.target.value || ""; State.visibleLimit = 24;
-    renderLiveCatalog();
-    renderLandingSuggestions();
+    clearTimeout(landingSearchTimer);
+    landingSearchTimer = setTimeout(() => {
+      renderLiveCatalog();
+      renderLandingSuggestions();
+    }, 120);
   });
   catalogSearchInput?.addEventListener("focus", renderLandingSuggestions);
   catalogSearchInput?.addEventListener("keydown", (e) => {
@@ -1157,6 +1194,9 @@ function bindGlobalEvents() {
     document.documentElement.dataset.sfqTheme = next;
     try { localStorage.setItem("saad_landing_theme_v1", next); } catch (_) {}
     const btn = e.currentTarget;
+    btn.setAttribute("aria-pressed", String(next === "dark"));
+    btn.setAttribute("aria-label", next === "light" ? "التبديل إلى الوضع الداكن الدافئ" : "التبديل إلى الوضع الفاتح الورقي");
+    btn.setAttribute("title", next === "light" ? "الوضع الداكن الدافئ" : "الوضع الفاتح الورقي");
     btn.innerHTML = `<i data-lucide="${next === "dark" ? "sun" : "moon"}"></i>`;
     refreshIcons(btn);
     applyBrandingAndCopy();
@@ -1178,7 +1218,7 @@ async function enforceLandingFeature() {
     const data = await res.json();
     if (data?.flags?.["app.landing"] === false) {
       document.title = "صفحة التطبيق غير متاحة مؤقتاً | دار صفقات كتابية";
-      document.body.innerHTML = '<main style="min-height:100dvh;display:grid;place-items:center;padding:24px;font-family:system-ui;text-align:center"><div><h1>صفحة التطبيق غير متاحة مؤقتاً</h1><p>أوقفتها إدارة الدار من لوحة التحكم.</p><a href="https://safaqatkitabiya.com/" style="display:inline-block;margin-top:16px;padding:12px 22px;border-radius:8px;background:#9E1B32;color:#FFF8F4;text-decoration:none;font-weight:700">العودة إلى المتجر</a></div></main>';
+      document.body.innerHTML = '<main style="min-height:100dvh;display:grid;place-items:center;padding:24px;font-family:system-ui;text-align:center"><div><h1>صفحة التطبيق غير متاحة مؤقتاً</h1><p>أوقفتها إدارة الدار من لوحة التحكم.</p><a href="https://safaqatkitabiya.com/" style="display:inline-block;margin-top:16px;padding:12px 22px;border-radius:16px;background:#C4324B;color:#FFF8F4;text-decoration:none;font-weight:700">العودة إلى المتجر</a></div></main>';
       return false;
     }
   } catch (_) {}
@@ -1186,12 +1226,13 @@ async function enforceLandingFeature() {
 }
 
 async function initLanding() {
-  if (!(await enforceLandingFeature())) return;
   refreshIcons(document);
   applyBrandingAndCopy();
   bindGlobalEvents();
   zgEngine = new ZeroGravityEngine();
   initInteractiveAppCube();
+  const allowed = await enforceLandingFeature();
+  if (!allowed) return;
   loadLiveStoreData();
   loadLivePackages();
 }

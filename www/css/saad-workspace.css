@@ -12,7 +12,7 @@
   position: relative;
   padding: 18px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, rgba(198, 40, 40, 0.08), rgba(255, 255, 255, 0.92) 55%, #FAF6EE);
+  background: linear-gradient(135deg, rgba(196, 50, 75, 0.08), rgba(255, 255, 255, 0.92) 55%, #FAF6EE);
   border: 1.5px dashed var(--crimson-border);
   display: flex;
   align-items: center;
@@ -24,7 +24,7 @@
 
 .library-import-banner.drag-over {
   border-color: var(--crimson-primary);
-  background: rgba(198, 40, 40, 0.12);
+  background: rgba(196, 50, 75, 0.12);
   transform: scale(1.01);
 }
 
@@ -276,7 +276,7 @@
 }
 
 .mark-archive-card.tone-amber { border-right-color: #E6A21E; }
-.mark-archive-card.tone-crimson { border-right-color: #9E1B32; }
+.mark-archive-card.tone-crimson { border-right-color: #C4324B; }
 .mark-archive-card.tone-emerald { border-right-color: #1F9D55; }
 .mark-archive-card.tone-sky { border-right-color: #2B7CD3; }
 .mark-archive-card.tone-audio { border-right-color: #7C3AED; }
@@ -343,7 +343,7 @@
 .local-studio-hero {
   padding: 20px 18px;
   border-radius: var(--radius-xl);
-  background: linear-gradient(160deg, rgba(198, 40, 40, 0.06), rgba(255, 255, 255, 0.96) 55%, #FAF6EE);
+  background: linear-gradient(160deg, rgba(196, 50, 75, 0.06), rgba(255, 255, 255, 0.96) 55%, #FAF6EE);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-sm);
   display: flex;
@@ -507,7 +507,7 @@
   margin-top: 6px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(198, 40, 40, 0.06);
+  background: rgba(196, 50, 75, 0.06);
   border-right: 3px solid var(--crimson-primary);
   display: flex;
   flex-direction: column;
@@ -567,7 +567,7 @@
 .profile-tile-card.is-active {
   border-color: var(--crimson-primary);
   background: linear-gradient(145deg, #FFFFFF, #FFF4F4);
-  box-shadow: 0 8px 22px rgba(198, 40, 40, 0.12);
+  box-shadow: 0 8px 22px rgba(196, 50, 75, 0.12);
 }
 
 .profile-tile-avatar {
@@ -635,7 +635,7 @@
 .reading-streak-banner {
   padding: 16px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #7E1428, #9E1B32);
+  background: linear-gradient(135deg, #A3243A, #C4324B);
   color: #FFFFFF;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -666,7 +666,7 @@
   display: flex;
 }
 
-.storage-seg-local { background: #9E1B32; }
+.storage-seg-local { background: #C4324B; }
 .storage-seg-cloud { background: #D97706; }
 .storage-seg-podcast { background: #2563EB; }
 

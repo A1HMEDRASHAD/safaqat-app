@@ -114,8 +114,8 @@ test("2C-2D: طبقة إعادة التصميم Garnet + داكن دافئ اف�
   assert.match(css, /#F5ECE6/);
   assert.match(css, /#FBF7F2/);
   assert.match(css, /#211417/);
-  assert.match(css, /#9E1B32/);
-  assert.match(css, /#E0586F/);
+  assert.match(css, /#C4324B/);
+  assert.match(css, /#EC6B7E/);
   assert.match(css, /html\[dir="ltr"\]\s*\{\s*direction:\s*ltr;/);
   assert.match(css, /max-inline-size:\s*38rem\s*!important/);
   assert.match(css, /backdrop-filter:\s*none\s*!important/);
@@ -164,6 +164,7 @@ test("2F: صفحة الهبوط — هوية SAAD داكنة افتراضية م
   const lCss = read("landing/landing-redesign.css");
   assert.match(lCss, /#140E10/);
   assert.match(lCss, /#FBF7F2/);
-  assert.match(lCss, /#9E1B32/);
+  assert.match(lCss, /#C4324B/);
+  assert.match(lCss, /border-radius:\s*9999px\s*!important/);
   assert.match(lCss, /backdrop-filter:\s*none\s*!important/);
 });

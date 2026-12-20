@@ -89,9 +89,10 @@ function applyAppThemeNow(theme) {
   document.documentElement.dataset.sfqTheme = next;
   try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (_) {}
   const meta = document.querySelector('meta[name="theme-color"]');
-  const color = next === "dark" ? "#140E10" : "#9E1B32";
+  const color = next === "dark" ? "#140E10" : "#C4324B";
   if (meta) meta.setAttribute("content", color);
   ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
+  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next } }));
   return next;
 }
 

@@ -15,7 +15,7 @@
     if (document.getElementById("saad-gate-banner")) return;
     var el = document.createElement("div");
     el.id = "saad-gate-banner"; el.setAttribute("role", "alert");
-    el.style.cssText = "position:fixed;inset-inline:16px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:9999;background:#9E1B32;color:#fff;padding:14px 18px;border-radius:20px;font:600 15px system-ui;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.25)";
+    el.style.cssText = "position:fixed;inset-inline:16px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:9999;background:#C4324B;color:#fff;padding:14px 18px;border-radius:20px;font:600 15px system-ui;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.25)";
     el.textContent = text;
     document.body.appendChild(el);
   }

@@ -8,10 +8,10 @@ const appTokensCss = readFileSync(new URL("../www/css/sfq-tokens.css", import.me
 
 test("tokens.json يحفظ توافق المرحلة 2 (v1.0.0) ويضيف قرارات المرحلة 1 (1.1.0)", () => {
   assert.equal(tokens.version, "1.0.0");
-  assert.equal(tokens.phase1Version, "1.1.0");
-  assert.equal(tokens.color.garnet500, "#9E1B32");
-  assert.equal(tokens.color.garnet600, "#7E1428");
-  assert.equal(tokens.color.garnet400, "#C13A52");
+  assert.equal(tokens.phase1Version, "1.2.0");
+  assert.equal(tokens.color.garnet500, "#C4324B");
+  assert.equal(tokens.color.garnet600, "#A3243A");
+  assert.equal(tokens.color.garnet400, "#D94F67");
   assert.equal(tokens.color.paper, "#FBF7F2");
   assert.equal(tokens.color.ink, "#211417");
   assert.equal(tokens.font.ui, "IBM Plex Sans Arabic");
@@ -32,15 +32,15 @@ test("tokens.json يحفظ توافق المرحلة 2 (v1.0.0) ويضيف قر�
   assert.deepEqual(tokens.redesign.reader.themes, ["paper", "white", "dark", "sepia"]);
   assert.equal(tokens.redesign.reader.maxWidthRem, 38);
   assert.deepEqual(tokens.redesign.radiusScalePx, {
-    media: 6, control: 8, card: 10, sheet: 16, floating: 16
+    media: 12, control: 16, card: 22, sheet: 28, floating: 26, pill: 9999
   });
 });
 
-test("sfq-tokens.css يعلن طبقات @layer وGarnet والداكن الدافئ بلا أحمر قديم أو خصائص فيزيائية", () => {
+test("sfq-tokens.css يعلن طبقات @layer وGarnet الأخف والداكن الدافئ بلا أحمر قديم أو خصائص فيزيائية", () => {
   assert.match(appTokensCss, /@layer sfq\.reset, sfq\.tokens, sfq\.base, sfq\.components, sfq\.surfaces, sfq\.utilities;/);
-  assert.match(appTokensCss, /--sfq-garnet-500:\s*#9E1B32;/);
-  assert.match(appTokensCss, /--sfq-garnet-600:\s*#7E1428;/);
-  assert.match(appTokensCss, /--sfq-garnet-400:\s*#C13A52;/);
+  assert.match(appTokensCss, /--sfq-garnet-500:\s*#C4324B;/);
+  assert.match(appTokensCss, /--sfq-garnet-600:\s*#A3243A;/);
+  assert.match(appTokensCss, /--sfq-garnet-400:\s*#D94F67;/);
   assert.match(appTokensCss, /--sfq-bg:\s*#FBF7F2;/);
   assert.match(appTokensCss, /--sfq-ink:\s*#211417;/);
   assert.match(appTokensCss, /data-sfq-surface="saad"\]:not\(\[data-sfq-theme="light"\]\)/);
