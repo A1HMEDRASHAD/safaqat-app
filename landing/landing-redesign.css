@@ -807,3 +807,31 @@ html[data-sfq-surface="landing"]:not([data-sfq-theme="light"]) .btn-crimson:hove
     height: 44px;
   }
 }
+
+/* تصميم Gemini Neon مرتفع: صفحة مساعد كاملة تحريرية */
+.sa-page-chat,.sa-panel.sa-chat-page{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif}
+.sa-page-chat .sa-messages,.sa-chat-page .sa-messages{padding:24px max(16px,calc((100% - 780px)/2)) 32px;gap:16px}
+.sa-page-chat .sa-msg-row,.sa-chat-page .sa-msg-row{max-width:100%;width:100%}
+.sa-page-chat .sa-msg-row.user,.sa-chat-page .sa-msg-row.user{align-items:flex-start}
+.sa-page-chat .sa-msg-row.user .sa-bubble,.sa-chat-page .sa-msg-row.user .sa-bubble{max-width:82%;background:var(--brand-soft,#F4E9EC)!important;color:inherit!important;border:1px solid var(--brand-border,rgba(196,50,75,.25));border-radius:18px;border-end-start-radius:6px;font-size:15px;line-height:1.75}
+.sa-page-chat .sa-msg-row.assistant .sa-bubble,.sa-chat-page .sa-msg-row.assistant .sa-bubble{max-width:100%;background:transparent;border:0;box-shadow:none;padding-inline:0;font-size:15px;line-height:1.75}
+.sa-page-chat .sa-book-card,.sa-chat-page .sa-book-card{width:min(100%,640px);border-radius:16px;padding:14px 16px}
+.sa-page-chat .sa-input-form,.sa-chat-page .sa-input-form{width:min(780px,calc(100% - 24px));margin:0 auto}
+.sa-page-chat .sa-input-field,.sa-chat-page .sa-input-field{min-height:52px;border-radius:20px;font-size:15px}
+.sa-page-chat .sa-send-btn,.sa-chat-page .sa-send-btn{width:44px;height:44px;flex:0 0 44px}
+.sa-maintenance{width:min(560px,calc(100% - 24px));margin:0 auto 10px;padding:20px;border:1.5px solid var(--brand-500,#C4324B);border-radius:22px;background:var(--sfq-surface,#fff);color:inherit;text-align:center}
+.sa-maintenance p{line-height:1.75;opacity:.8}
+.sa-countdown{font-family:ui-monospace,monospace;font-size:2rem;font-weight:800;color:var(--brand-600,#A3243A);direction:ltr}
+.sa-composer-note{text-align:center;font-size:.78rem;opacity:.75;margin:0;padding:0 16px calc(10px + env(safe-area-inset-bottom,0px))}
+.sa-panel.sa-chat-page{position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;max-height:none!important;border:0!important;border-radius:0!important;z-index:9995;display:grid!important;grid-template-columns:280px minmax(0,1fr);background:var(--sfq-bg,#FAF7F4);color:inherit}
+.sa-chat-sidebar{display:flex;flex-direction:column;gap:12px;padding:20px 16px;background:var(--sfq-surface-muted,#F3EDE7);border-inline-end:1px solid var(--sfq-border,#EAE1D9);overflow-y:auto}
+.sa-sidebar-brand b{display:block}.sa-sidebar-brand small{opacity:.75}
+.sa-sidebar-new,.sa-history-item{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid var(--brand-border,rgba(196,50,75,.3));background:var(--sfq-surface,#fff);color:inherit;font:inherit;font-weight:700;cursor:pointer;text-align:start}
+.sa-history-item.is-current{background:var(--brand-soft,rgba(196,50,75,.1));color:var(--brand-600,#A3243A)}
+.sa-sidebar-group{font-size:.8rem;font-weight:700;opacity:.75}
+.sa-sidebar-note{font-size:.82rem;line-height:1.7;opacity:.8}
+.sa-chat-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.sa-chat-page .sa-messages{flex:1;overflow-y:auto}
+.sa-sidebar-toggle{display:none}
+@media(max-width:900px){.sa-panel.sa-chat-page{grid-template-columns:minmax(0,1fr)}.sa-chat-sidebar{position:fixed;inset-block:0;inset-inline-start:0;width:min(86vw,320px);z-index:2;transform:translateX(105%);transition:transform .24s ease;box-shadow:0 24px 60px rgba(28,23,21,.25)}.sa-chat-page.sidebar-open .sa-chat-sidebar{transform:none}.sa-sidebar-toggle{display:inline-flex}}
+@media(prefers-reduced-motion:reduce){.sa-chat-sidebar{transition:none}}

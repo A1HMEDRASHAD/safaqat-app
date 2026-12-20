@@ -55,7 +55,7 @@
     persona: "mai", visual: "idle", open: false, busy: false,
     messages: [], books: null, quotes: [], quoteIdx: 0, quoteTimer: null, quotePaused: false,
     flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null,
-    pose: "reading", authed: null, authCheckedAt: 0, justOpened: false, draft: "", requestSeq: 0,
+    pose: "reading", maintenance: null, authed: null, authCheckedAt: 0, justOpened: false, draft: "", requestSeq: 0,
     /* التحكم بالمساعد كله من إعدادات الحساب فقط */
     prefs: { visible: true, motion: "live" }
   };
@@ -651,14 +651,20 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   ];
 
   var host = null;
+  function maintenanceActive() { if (!state.maintenance) return false; var r = state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (r && r <= Date.now()) { state.maintenance = null; return false; } return true; }
+  function countdownText() { var r = state.maintenance && state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (!r || r <= Date.now()) return ""; var sec = Math.ceil((r - Date.now()) / 1000); var h = Math.floor(sec / 3600); sec %= 3600; return [h, Math.floor(sec / 60), sec % 60].map(function (n) { return String(n).padStart(2, "0"); }).join(":"); }
+  function maintenanceHtml() { if (!maintenanceActive()) return ""; var cd = countdownText(); return '<div class="sa-maintenance" role="status"><b>المساعد تحت الصيانة مؤقتاً</b><p>لا أستطيع المساعدة الآن، لكن محادثتك وبطاقاتك السابقة مقروءة كما هي. سأعمل تلقائياً عند عودة الخدمة.</p>' + (cd ? '<div class="sa-countdown" id="sa-countdown" dir="ltr">' + cd + '</div><small>العودة المتوقعة عند انتهاء العدّاد.</small>' : '<small>لا نعرف موعد العودة بدقة بعد.</small>') + "</div>"; }
+  setInterval(function () { var el = document.getElementById("sa-countdown"); if (el && maintenanceActive()) el.textContent = countdownText(); }, 1000);
   function chatBodyHtml(m) {
     return '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
       '<button type="button" class="sa-scroll-bottom" id="sa-scroll-bottom" aria-label="النزول إلى آخر رسالة"><i data-lucide="chevron-down"></i></button>' +
 
-      '<form class="sa-input-form" id="sa-widget-form"><textarea id="sa-widget-input" class="sa-input-field" rows="1" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..." autocomplete="off" aria-label="اكتب رسالتك إلى ' + esc(m.name) + '">' + esc(state.draft || "") + "</textarea>" +
+      maintenanceHtml() +
+      '<form class="sa-input-form" id="sa-widget-form"><textarea id="sa-widget-input" class="sa-input-field" rows="1" ' + (maintenanceActive() ? 'disabled placeholder="المساعد تحت الصيانة — القراءة متاحة"' : 'placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..."') + ' autocomplete="off" aria-label="اكتب رسالتك إلى ' + esc(m.name) + '">' + esc(state.draft || "") + "</textarea>" +
       (state.busy
         ? '<button type="button" class="sa-send-btn is-stop" id="sa-stop-btn" aria-label="إيقاف الرد"><i data-lucide="square"></i></button>'
-        : '<button type="submit" class="sa-send-btn" aria-label="إرسال الرسالة"><i data-lucide="send"></i></button>') + "</form>";
+        : '<button type="submit" class="sa-send-btn" ' + (maintenanceActive() ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button>') + "</form>" +
+      '<p class="sa-composer-note">لن أنفّذ إجراءً حساساً إلا بعد موافقة صريحة منك، وضمن صلاحية هذا المكان.</p>';
   }
   function renderAssistantPage() {
     var page = document.getElementById("sa-assistant-page");
@@ -1112,7 +1118,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         }, 30000);
       }).then(function (r) {
         var replyText = r.json && (r.json.reply || r.json.text || r.json.message);
-        if (!r.ok && r.json && r.json.code === "AI_QUOTA") { var resetMs = r.json.resetAt ? Date.parse(r.json.resetAt) : 0; var mins = resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : 0; replyText = "أنا تحت الصيانة مؤقتاً الآن ولا أستطيع المساعدة في هذه اللحظة." + (mins ? " العودة المتوقعة بعد نحو " + mins + " دقيقة، وسأعمل تلقائياً عندها." : " لا أعرف موعد العودة بدقة بعد، جرّب بعد قليل وسأعمل تلقائياً متى عادت الخدمة."); r = { ok: true, json: r.json }; }
+        if (!r.ok && r.json && r.json.code === "AI_QUOTA") { state.maintenance = { resetAt: r.json.resetAt || null, retryAfterSeconds: r.json.retryAfterSeconds || null }; var resetMs = r.json.resetAt ? Date.parse(r.json.resetAt) : 0; var mins = resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : 0; replyText = "أنا تحت الصيانة مؤقتاً الآن ولا أستطيع المساعدة في هذه اللحظة." + (mins ? " العودة المتوقعة بعد نحو " + mins + " دقيقة، وسأعمل تلقائياً عندها." : " لا أعرف موعد العودة بدقة بعد، جرّب بعد قليل وسأعمل تلقائياً متى عادت الخدمة."); r = { ok: true, json: r.json }; }
         if (r.ok && replyText) {
           state.aiAvailable = true;
           var local = localReply(text);

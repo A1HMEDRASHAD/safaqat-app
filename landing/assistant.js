@@ -55,7 +55,7 @@
     persona: "mai", visual: "idle", open: false, busy: false,
     messages: [], books: null, quotes: [], quoteIdx: 0, quoteTimer: null, quotePaused: false,
     flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null,
-    pose: "reading", authed: null, authCheckedAt: 0, justOpened: false,
+    pose: "reading", maintenance: null, authed: null, authCheckedAt: 0, justOpened: false,
     /* التحكم بالمساعد كله من إعدادات الحساب فقط */
     prefs: { visible: true, motion: "live" }
   };
@@ -588,6 +588,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   ];
 
   var host = null;
+  function maintenanceActive() { if (!state.maintenance) return false; var r = state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (r && r <= Date.now()) { state.maintenance = null; return false; } return true; }
+  function countdownText() { var r = state.maintenance && state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (!r || r <= Date.now()) return ""; var sec = Math.ceil((r - Date.now()) / 1000); var h = Math.floor(sec / 3600); sec %= 3600; return [h, Math.floor(sec / 60), sec % 60].map(function (n) { return String(n).padStart(2, "0"); }).join(":"); }
+  function maintenanceHtml() { if (!maintenanceActive()) return ""; var cd = countdownText(); return '<div class="sa-maintenance" role="status"><b>المساعد تحت الصيانة مؤقتاً</b><p>لا أستطيع المساعدة الآن، لكن محادثتك السابقة مقروءة كما هي. سأعمل تلقائياً عند عودة الخدمة.</p>' + (cd ? '<div class="sa-countdown" id="sa-countdown" dir="ltr">' + cd + '</div><small>العودة المتوقعة عند انتهاء العدّاد.</small>' : '<small>لا نعرف موعد العودة بدقة بعد.</small>') + "</div>"; }
+  setInterval(function () { var el = document.getElementById("sa-countdown"); if (el && maintenanceActive()) el.textContent = countdownText(); }, 1000);
   function paint() {
     if (!host) return;
     if (!state.flags.mai || !state.prefs.visible) { state.open = false; host.style.display = "none"; return; }
@@ -600,24 +604,30 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     state.justOpened = false;
     host.innerHTML =
       (state.open ?
-        '<section id="sa-widget-panel" class="sa-panel' + (entering ? " is-entering" : "") + '" role="dialog" aria-label="نافذة المساعدة — ' + esc(m.name) + '">' +
+        '<section id="sa-widget-panel" class="sa-panel sa-panel-full sa-chat-page' + (entering ? " is-entering" : "") + '" role="dialog" aria-modal="true" aria-label="صفحة المساعد — ' + esc(m.name) + '">' +
+          '<aside class="sa-chat-sidebar" aria-label="سجل المحادثات"><div class="sa-sidebar-brand"><b>مساعد صفقات</b><small>وكيلك داخل الموقع</small></div><button type="button" class="sa-sidebar-new" id="sa-sidebar-new">محادثة جديدة</button><div class="sa-sidebar-group">اليوم</div><button type="button" class="sa-history-item is-current" id="sa-history-current"><span>محادثة حالية</span></button><p class="sa-sidebar-note">تقرأ محادثتك الحالية حتى أثناء صيانة المساعد.</p></aside><div class="sa-chat-main">' +
           '<div class="sa-panel-header">' + stageHtml() +
           '<div class="sa-panel-head-top"><div class="sa-persona-meta">' +
             "<div><h3>" + esc(m.name) + '</h3><span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></div></div>" +
-            '<div class="sa-panel-head-actions"><button type="button" class="sa-icon-btn" id="sa-btn-expand-chat" aria-label="فتح المحادثة صفحة كاملة"><i data-lucide="expand"></i></button><button type="button" class="sa-icon-btn" id="sa-btn-close-panel" aria-label="إغلاق نافذة المساعدة"><i data-lucide="x"></i></button></div></div>' +
+            '<div class="sa-panel-head-actions"><button type="button" class="sa-icon-btn sa-sidebar-toggle" id="sa-btn-sidebar" aria-label="إظهار سجل المحادثات" aria-expanded="false"><i data-lucide="panel-right"></i></button><button type="button" class="sa-icon-btn" id="sa-btn-close-panel" aria-label="إغلاق نافذة المساعدة"><i data-lucide="x"></i></button></div></div>' +
           "</div>" +
-          '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" + +
-          '<form class="sa-input-form" id="sa-widget-form"><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..." autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
-          '<button type="submit" class="sa-send-btn" ' + (state.busy ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
+          '<div class="sa-messages" id="sa-widget-messages" role="log" aria-live="polite">' + messagesHtml() + "</div>" +
+          maintenanceHtml() +
+          '<form class="sa-input-form" id="sa-widget-form"><input type="text" id="sa-widget-input" class="sa-input-field" ' + (maintenanceActive() ? 'disabled placeholder="المساعد تحت الصيانة — القراءة متاحة"' : 'placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..."') + ' autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
+          '<button type="submit" class="sa-send-btn" ' + (state.busy || maintenanceActive() ? "disabled" : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
+          '<p class="sa-composer-note">لن أنفّذ إجراءً حساساً إلا بعد موافقة صريحة منك.</p></div>' +
         "</section>" : "");
 
-    var expandBtn = host.querySelector("#sa-btn-expand-chat");
-    if (expandBtn) expandBtn.addEventListener("click", function () {
+    var sidebarBtn = host.querySelector("#sa-btn-sidebar");
+    if (sidebarBtn) sidebarBtn.addEventListener("click", function () {
       var panel = host.querySelector("#sa-widget-panel");
-      var full = panel && panel.classList.toggle("sa-panel-full");
-      expandBtn.innerHTML = '<i data-lucide="' + (full ? "shrink" : "expand") + '"></i>';
-      if (window.lucide) lucide.createIcons();
+      var open = panel && panel.classList.toggle("sidebar-open");
+      sidebarBtn.setAttribute("aria-expanded", String(Boolean(open)));
     });
+    var newBtn = host.querySelector("#sa-sidebar-new");
+    if (newBtn) newBtn.addEventListener("click", function () { state.messages = []; ensureGreeting(); paint(); });
+    var histBtn = host.querySelector("#sa-history-current");
+    if (histBtn) histBtn.addEventListener("click", function () { var panel = host.querySelector("#sa-widget-panel"); if (panel) panel.classList.remove("sidebar-open"); var i = host.querySelector("#sa-widget-input"); if (i) i.focus(); });
     var closeBtn = host.querySelector("#sa-btn-close-panel");
     if (closeBtn) closeBtn.addEventListener("click", function () { state.open = false; paint(); syncDock(); schedulePose(); });
     host.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
@@ -746,7 +756,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         body: JSON.stringify({ message: text, context: "الشخصية: " + state.persona + "، الوضع: " + MODE, messages: history, mode: MODE, surface: MODE, persona: state.persona })
       }, 30000).then(function (r) {
         var replyText = r.json && (r.json.reply || r.json.text || r.json.message);
-        if (!r.ok && r.json && r.json.code === "AI_QUOTA") { var resetMs = r.json.resetAt ? Date.parse(r.json.resetAt) : 0; var mins = resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : 0; replyText = "أنا تحت الصيانة مؤقتاً الآن ولا أستطيع المساعدة في هذه اللحظة." + (mins ? " العودة المتوقعة بعد نحو " + mins + " دقيقة، وسأعمل تلقائياً عندها." : " لا أعرف موعد العودة بدقة بعد، جرّب بعد قليل وسأعمل تلقائياً متى عادت الخدمة."); r = { ok: true, json: r.json }; }
+        if (!r.ok && r.json && r.json.code === "AI_QUOTA") { state.maintenance = { resetAt: r.json.resetAt || null, retryAfterSeconds: r.json.retryAfterSeconds || null }; var resetMs = r.json.resetAt ? Date.parse(r.json.resetAt) : 0; var mins = resetMs > Date.now() ? Math.max(1, Math.ceil((resetMs - Date.now()) / 60000)) : 0; replyText = "أنا تحت الصيانة مؤقتاً الآن ولا أستطيع المساعدة في هذه اللحظة." + (mins ? " العودة المتوقعة بعد نحو " + mins + " دقيقة، وسأعمل تلقائياً عندها." : " لا أعرف موعد العودة بدقة بعد، جرّب بعد قليل وسأعمل تلقائياً متى عادت الخدمة."); r = { ok: true, json: r.json }; }
         if (r.ok && replyText) {
           state.aiAvailable = true;
           var local = localReply(text);
