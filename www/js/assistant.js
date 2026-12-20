@@ -665,6 +665,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function renderAssistantPage() {
     var page = document.getElementById("sa-assistant-page");
     if (!page) return;
+    if (state.accessDenied) { page.innerHTML = ""; if (window.location.hash.indexOf("assistant") !== -1) window.location.hash = "#home"; return; }
     if (!state.flags.mai || !state.prefs.visible) {
       page.innerHTML = '<section class="sa-page-chat"><div class="sa-page-empty"><h2>المساعد مخفي حالياً</h2><p>يمكنك إعادة إظهاره من إعدادات حسابك، والتبديل بين مي وراوي من هناك فقط.</p><button type="button" id="sa-empty-settings">فتح الإعدادات</button></div></section>';
       var eb = page.querySelector("#sa-empty-settings");
@@ -1104,7 +1105,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (idToken) reqHeaders.Authorization = "Bearer " + idToken;
         return fetchJson(API + "/ai/chat", {
           method: "POST", headers: reqHeaders,
-          body: JSON.stringify({ message: text, context: "الشخصية: " + state.persona + "، الوضع: " + MODE + (window.SaadProfileBrain ? "؛ " + window.SaadProfileBrain.contextForAi() : ""), messages: history, mode: MODE, persona: state.persona })
+          body: JSON.stringify({ message: text, context: "الشخصية: " + state.persona + "، الوضع: " + MODE + (window.SaadProfileBrain ? "؛ " + window.SaadProfileBrain.contextForAi() : ""), messages: history, mode: MODE, surface: MODE, persona: state.persona })
         }, 30000);
       }).then(function (r) {
         var replyText = r.json && (r.json.reply || r.json.text || r.json.message);
@@ -1126,11 +1127,19 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     return fetchJson(API + "/features", null, 8000).then(function (r) {
       var f = (r.json && r.json.flags) || {};
       /* غياب المفتاح = مفعّل؛ الإيقاف فقط بقيمة false صريحة */
-      var mai = f["assistant.mai"] !== false;
+      var mai = f["assistant.mai"] !== false && f["assistant.surface." + MODE] !== false;
       var quotes = f["assistant.quotes"] !== false;
       var changed = mai !== state.flags.mai || quotes !== state.flags.quotes;
       state.flags.mai = mai; state.flags.quotes = quotes;
       if (changed) { if (!mai) state.open = false; applyQuotePlacement(); syncDock(); paint(); schedulePose(); }
+      if (mai) {
+        var tp = window.SaadGetAuthToken ? Promise.resolve(window.SaadGetAuthToken()).catch(function(){return "";}) : Promise.resolve("");
+        tp.then(function (tok) {
+          return fetch(API + "/assistant/access?surface=" + MODE, { credentials: "include", cache: "no-store", headers: tok ? { Authorization: "Bearer " + tok } : {} });
+        }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          if (d && d.allowed === false) { state.accessDenied = true; if (state.flags.mai) { state.flags.mai = false; state.open = false; syncDock(); paint(); } }
+        }).catch(function () {});
+      }
     }).catch(function () {});
   }
 
@@ -1245,6 +1254,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (window.location.hash.replace(/^#\/?/, "").split("?")[0] !== "settings") return;
     var stack = document.querySelector("#app-view .page-stack");
     if (!stack) return;
+    if (state.accessDenied || !state.flags.mai) { document.getElementById("sa-assistant-settings")?.remove(); return; }
     var key = state.persona + ":" + String(state.authed) + ":" + JSON.stringify(state.prefs);
     var existing = document.getElementById("sa-assistant-settings");
     if (existing && existing.dataset.key === key && existing.parentNode === stack) return;
