@@ -2405,3 +2405,50 @@ button.is-loading {
 .search-page-results,.search-results,.search-overlay-results{padding:16px;display:grid;gap:16px}
 .search-page-card{border:0;box-shadow:none;background:transparent;border-radius:0}
 .search-page-card img{aspect-ratio:2/3;object-fit:cover;border-radius:12px;width:100%}
+
+/* بحث الجوال أحمد 2026-12-20: احتواء RTL كامل داخل الشاشة — لا نص مقصوص ولا صفحة أوسع من الجهاز.
+   السبب: شبكة النتائج بلا minmax(0,1fr) فوسّعها صف الشرائح غير الملتف خارج الشاشة. */
+.search-page{width:100%;max-width:100%;height:auto;min-height:100dvh;max-height:none;overflow-x:clip;box-sizing:border-box}
+.search-page-card{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.search-page .search-overlay-bar,.search-page .search-page-bar,.search-page .search-bar-row{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-inline:max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-right,0px))}
+.search-page .search-back-btn{flex:0 0 44px}
+.search-page .search-field-shell{flex:1 1 auto;min-width:0}
+.search-page .search-overlay-input{min-width:0}
+.search-page .search-tools{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:10px 12px 12px;gap:8px}
+.search-page .search-filter-row,.search-page .search-subtools,.search-page .search-chips-scroll{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;padding:4px 2px;scroll-padding-inline:2px}
+.search-page .search-filter-chip,.search-page .search-recent-chip{min-height:36px;height:auto}
+.search-page .search-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;max-width:100%;min-width:0}
+.search-page .search-meta-primary{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.search-page .search-meta-actions{display:flex;flex:0 1 auto;flex-wrap:wrap;gap:8px;min-width:0;overflow:visible}
+.search-page .search-sort{min-width:0}
+.search-page .search-sort select{max-width:52vw}
+.search-page .search-result-count{white-space:normal}
+.search-page .search-overlay-results,.search-page .search-page-results,.search-page .search-results{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:16px 12px 24px}
+.search-page .search-empty-panel{width:100%;max-width:100%;min-width:0;gap:20px}
+.search-page .search-discover-intro,.search-page .search-discover-section,.search-page .search-section-head{min-width:0;max-width:100%}
+.search-page .search-discover-title{font-size:clamp(1.15rem,5.5vw,1.35rem);overflow-wrap:break-word}
+.search-page .search-hint-line{max-width:100%;overflow-wrap:break-word}
+.search-page .search-section-title{overflow-wrap:break-word}
+.search-page .search-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;max-width:100%}
+.search-page .search-quick-tile{min-width:0;width:100%;min-height:72px;padding:10px;gap:10px;box-sizing:border-box}
+.search-page .search-quick-icon{flex:0 0 36px;width:36px;height:36px}
+.search-page .search-quick-copy{min-width:0}
+.search-page .search-quick-copy strong,.search-page .search-quick-copy small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+.search-page .search-quick-copy strong{font-size:.86rem}
+.search-page .search-quick-copy small{font-size:.72rem}
+.search-page .search-chips-wrap{max-width:100%;min-width:0}
+.search-page .hashtag-btn{flex:0 0 auto;min-height:40px}
+.search-page .ss-books.ss-grid,.search-page .ss-authors.ss-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.search-page .ss-book-card,.search-page .ss-author-card,.search-page .smart-item{min-width:0;max-width:100%}
+.search-page .search-load-more-wrap{padding-inline:12px;max-width:100%;box-sizing:border-box}
+@media (max-width:360px){
+  .search-page .search-quick-tile{padding:9px;gap:8px}
+  .search-page .search-quick-icon{flex-basis:32px;width:32px;height:32px}
+  .search-page .search-sort select{max-width:46vw}
+}
+@media (min-width:761px){
+  .search-page .search-overlay-bar,.search-page .search-page-bar,.search-page .search-bar-row,.search-page .search-tools{padding-inline:max(16px,calc((100% - 1040px)/2))}
+  .search-page .search-overlay-results,.search-page .search-page-results,.search-page .search-results{padding-inline:max(16px,calc((100% - 1040px)/2))}
+  .search-page .search-quick-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+  .search-page .search-quick-tile{min-height:64px;padding:12px 14px}
+}
