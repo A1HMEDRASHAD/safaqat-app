@@ -153,38 +153,70 @@
 
   <!-- صفحة البحث الكاملة المستقلة (تُركَّب داخل منطقة العرض عند مسار search) -->
   <section id="search-page" class="search-page hidden" aria-label="صفحة البحث">
-    <div class="search-page-head"><div><h1>البحث</h1><p>ابحث في الكتب والمؤلفين والبودكاست ومكتبتك المحلية والمحفوظة من مكان واحد.</p></div>
-    <button id="btn-search-share" class="filter-chip" type="button"><i data-lucide="link-2"></i><span>نسخ رابط البحث</span></button></div>
+    <div class="search-page-head">
+      <div>
+        <h1>البحث</h1>
+        <p>ابحث في الكتب والمؤلفين والبودكاست ومكتبتك المحلية والمحفوظة من مكان واحد.</p>
+      </div>
+      <div class="search-page-actions">
+        <button id="btn-search-reset" class="filter-chip hidden" type="button">
+          <i data-lucide="rotate-ccw"></i><span>إعادة ضبط</span>
+        </button>
+        <button id="btn-search-share" class="filter-chip" type="button">
+          <i data-lucide="link-2"></i><span>نسخ رابط البحث</span>
+        </button>
+      </div>
+    </div>
     <div class="search-panel glass-surface search-page-card">
       <div class="search-bar-row">
-        <i data-lucide="search" class="search-leading-icon"></i>
+        <i data-lucide="search" class="search-leading-icon" aria-hidden="true"></i>
         <input
           type="search"
           id="smart-global-search"
           class="search-input"
           placeholder="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي..."
+          aria-label="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي"
+          enterkeyhint="search"
           autocomplete="off"
           dir="auto"
         />
-        <button type="button" id="btn-clear-search" class="search-icon-btn hidden" aria-label="مسح النص">
+        <button type="button" id="btn-clear-search" class="search-icon-btn hidden" aria-label="مسح النص" title="مسح النص">
           <i data-lucide="eraser"></i>
         </button>
-        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="رجوع">
+        <button type="button" id="btn-close-smart-search" class="search-icon-btn" aria-label="رجوع" title="رجوع">
           <i data-lucide="arrow-right"></i>
         </button>
       </div>
       <div class="search-tools" aria-label="أدوات البحث">
-        <div class="search-filter-row" role="group" aria-label="تصفية النتائج">
-          <button type="button" class="filter-chip search-filter-chip is-active" data-search-filter="all">الكل</button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="book">الكتب</button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="author">المؤلفون</button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="podcast">البودكاست</button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="local">مكتبتي</button>
+        <div class="search-filter-row" role="group" aria-label="تصفية النتائج حسب النوع">
+          <button type="button" class="filter-chip search-filter-chip is-active" data-search-filter="all" aria-pressed="true"><span>الكل</span></button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="book" aria-pressed="false"><span>الكتب</span></button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="author" aria-pressed="false"><span>المؤلفون</span></button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="podcast" aria-pressed="false"><span>البودكاست</span></button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="episode" aria-pressed="false"><span>الحلقات</span></button>
+          <button type="button" class="filter-chip search-filter-chip" data-search-filter="local" aria-pressed="false"><span>مكتبتي</span></button>
         </div>
-        <label class="search-sort">الترتيب <select id="search-sort" aria-label="ترتيب النتائج"><option value="relevance">الأكثر صلة</option><option value="title">أبجدياً</option></select></label>
-        <span id="search-result-count" class="search-result-count" role="status" aria-live="polite"></span>
+        <div class="search-meta-row">
+          <label class="search-sort" for="search-sort">
+            <span>الترتيب</span>
+            <select id="search-sort" aria-label="ترتيب النتائج">
+              <option value="relevance">الأكثر صلة</option>
+              <option value="popularity">الأكثر قراءة</option>
+              <option value="title">أبجدياً (أ-ي)</option>
+              <option value="title-desc">أبجدياً (ي-أ)</option>
+            </select>
+          </label>
+          <span id="search-result-count" class="search-result-count tabular-nums" role="status" aria-live="polite"></span>
+        </div>
+        <div id="search-subtools" class="search-subtools hidden" role="group" aria-label="تخصيص النتائج">
+          <button type="button" id="btn-search-free" class="filter-chip search-filter-chip" aria-pressed="false"><span>مجاني فقط</span></button>
+          <button type="button" id="btn-search-offline" class="filter-chip search-filter-chip" aria-pressed="false"><span>محفوظ أوفلاين</span></button>
+        </div>
       </div>
       <div id="smart-global-results" class="search-results"></div>
+      <div id="search-load-more-wrap" class="search-load-more-wrap hidden">
+        <button type="button" id="btn-search-load-more" class="filter-chip"><span>عرض المزيد</span></button>
+      </div>
     </div>
   </section>
 

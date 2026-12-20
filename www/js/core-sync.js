@@ -37,7 +37,7 @@ import {
   computeOfflineVerifyByMs,
   decideOfflineAccess
 } from "./sync-merge.js";
-import { addRecentSearch, normalizeRecentSearches } from "./search-engine.js";
+import { addRecentSearch, normalizeRecentSearches, normalizeSearchText } from "./search-engine.js";
 import { withRetry } from "./net-perf.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
@@ -1443,6 +1443,18 @@ export async function clearRecentSearches() {
   Store.recentSearches = [];
   emitStore("recent_searches_changed");
   await persistActiveProfileMeta({ recentSearches: [] });
+}
+
+export async function removeRecentSearch(rawQuery) {
+  const key = normalizeSearchText(rawQuery);
+  const next = Store.recentSearches.filter(
+    (entry) => normalizeSearchText(entry?.query ?? entry) !== key
+  );
+  if (next.length === Store.recentSearches.length) return Store.recentSearches;
+  Store.recentSearches = next;
+  emitStore("recent_searches_changed");
+  await persistActiveProfileMeta({ recentSearches: Store.recentSearches });
+  return Store.recentSearches;
 }
 
 /* ============================================================================

@@ -31,6 +31,7 @@ import {
   LocalVault,
   recordRecentSearch,
   clearRecentSearches,
+  removeRecentSearch,
   revalidateAllOfflineEntitlements
 } from "./core-sync.js";
 import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
@@ -105,6 +106,8 @@ const Engines = {
 const scrollPositions = new Map();
 let currentRouteKey = "discover";
 let currentRouteFull = "discover";
+let lastNonSearchRoute = "discover";
+let saadHistoryDepth = 0;
 let announcementDismissed = false;
 let appUnlocked = false;
 let localSearchIndexCache = [];
@@ -918,17 +921,125 @@ function updateConnectivityUI() {
 }
 
 /* ============================================================================
- * 8. البحث الذكي الشامل (يتجاوز الهمزات والتشكيل والتاء المربوطة)
+ * 8. صفحة البحث الكاملة المستقلة (يتجاوز الهمزات والتشكيل والتاء المربوطة)
  * ========================================================================== */
 
-let searchFilter = "all";
+const SAAD_SEARCH_STEP = 24;
+const VALID_SAAD_FILTERS = new Set(["all", "book", "author", "podcast", "episode", "local"]);
+const VALID_SAAD_SORTS = new Set(["relevance", "popularity", "title", "title-desc"]);
+
+const searchState = {
+  filter: "all",
+  sort: "relevance",
+  freeOnly: false,
+  offlineOnly: false,
+  limit: SAAD_SEARCH_STEP
+};
+
+function buildSaadSearchHash() {
+  const params = new URLSearchParams();
+  const q = els.searchInput?.value.trim() || "";
+  if (q) params.set("q", q);
+  if (searchState.filter !== "all") params.set("type", searchState.filter);
+  if (searchState.sort !== "relevance") params.set("sort", searchState.sort);
+  if (searchState.freeOnly) params.set("free", "1");
+  if (searchState.offlineOnly) params.set("offline", "1");
+  const qs = params.toString();
+  return qs ? `search?${qs}` : "search";
+}
+
+function syncSaadSearchUrl() {
+  if (parseRoute().page !== "search") return;
+  const full = buildSaadSearchHash();
+  const nextHash = `#${full}`;
+  if (window.location.hash !== nextHash) {
+    history.replaceState(null, "", nextHash);
+  }
+  currentRouteFull = full;
+}
+
+function isSaadSearchModified() {
+  return (
+    searchState.filter !== "all" ||
+    searchState.sort !== "relevance" ||
+    searchState.freeOnly ||
+    searchState.offlineOnly
+  );
+}
+
+function syncSaadSearchControlsUI(counts = null, showSubtools = false) {
+  const kids = isKidsModeActive();
+  const labels = {
+    all: "الكل",
+    book: "الكتب",
+    author: "المؤلفون",
+    podcast: "البودكاست",
+    episode: "الحلقات",
+    local: "مكتبتي"
+  };
+  if (kids && (searchState.filter === "author" || searchState.filter === "podcast" || searchState.filter === "episode")) {
+    searchState.filter = "all";
+  }
+  document.querySelectorAll("[data-search-filter]").forEach((btn) => {
+    const type = btn.getAttribute("data-search-filter");
+    const hidden = kids && (type === "author" || type === "podcast" || type === "episode");
+    btn.classList.toggle("hidden", hidden);
+    const active = type === searchState.filter;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    const count = counts && typeof counts[type] === "number" ? counts[type] : null;
+    const label = labels[type] || type;
+    btn.innerHTML = count !== null
+      ? `<span>${escapeHtml(label)}</span><span class="search-chip-count tabular-nums">${count}</span>`
+      : `<span>${escapeHtml(label)}</span>`;
+  });
+
+  const sortEl = document.getElementById("search-sort");
+  if (sortEl) sortEl.value = searchState.sort;
+
+  const freeBtn = document.getElementById("btn-search-free");
+  if (freeBtn) {
+    freeBtn.classList.toggle("is-active", searchState.freeOnly);
+    freeBtn.setAttribute("aria-pressed", String(searchState.freeOnly));
+  }
+  const offlineBtn = document.getElementById("btn-search-offline");
+  if (offlineBtn) {
+    offlineBtn.classList.toggle("is-active", searchState.offlineOnly);
+    offlineBtn.setAttribute("aria-pressed", String(searchState.offlineOnly));
+  }
+
+  document.getElementById("search-subtools")?.classList.toggle("hidden", !showSubtools);
+  document.getElementById("btn-search-reset")?.classList.toggle("hidden", !isSaadSearchModified());
+}
+
+function resetSaadSearchFilters() {
+  searchState.filter = "all";
+  searchState.sort = "relevance";
+  searchState.freeOnly = false;
+  searchState.offlineOnly = false;
+  searchState.limit = SAAD_SEARCH_STEP;
+  syncSaadSearchUrl();
+  renderSmartSearchResults();
+}
+
 function openSmartSearch() { haptic("light"); navigate("search"); }
 async function renderSearchPage(params) {
-  currentRouteKey = "search"; restoreMainDock("discover");
+  currentRouteKey = "search";
+  restoreMainDock("discover");
   els.appView.replaceChildren(els.searchPage);
   els.searchPage.classList.remove("hidden");
+
+  const nextFilter = params.get("type") || "all";
+  const nextSort = params.get("sort") || "relevance";
+  searchState.filter = VALID_SAAD_FILTERS.has(nextFilter) ? nextFilter : "all";
+  searchState.sort = VALID_SAAD_SORTS.has(nextSort) ? nextSort : "relevance";
+  searchState.freeOnly = params.get("free") === "1";
+  searchState.offlineOnly = params.get("offline") === "1";
+  searchState.limit = SAAD_SEARCH_STEP;
+
   els.searchInput.value = params.get("q") || "";
   els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
+  syncSaadSearchControlsUI();
 
   const [locals, offlineBooks, offlineEpisodes] = await Promise.all([
     LocalVault.listLocalBooks().catch(() => []),
@@ -938,14 +1049,25 @@ async function renderSearchPage(params) {
   localSearchIndexCache = locals;
   offlineSearchIndexCache = [...offlineBooks, ...offlineEpisodes];
   searchPoolCache = null;
-  renderSmartSearchResults();
-  requestAnimationFrame(() => els.searchInput.focus({ preventScroll: true }));
+  if (parseRoute().page === "search") {
+    renderSmartSearchResults();
+    requestAnimationFrame(() => els.searchInput.focus({ preventScroll: true }));
+  }
 }
-function closeSmartSearch() { goBack("discover"); }
+function closeSmartSearch() {
+  if (saadHistoryDepth > 0) {
+    saadHistoryDepth -= 1;
+    window.history.back();
+  } else {
+    navigate(lastNonSearchRoute || "discover", { replace: true });
+  }
+}
 
 function buildSearchPool() {
   if (searchPoolCache) return searchPoolCache;
   const pool = [];
+  const offlineBookIds = new Set(offlineSearchIndexCache.filter((x) => x.bookId).map((x) => String(x.bookId)));
+  const offlineEpIds = new Set(offlineSearchIndexCache.filter((x) => x.episodeId).map((x) => String(x.episodeId)));
   const push = (item) => {
     pool.push({
       ...item,
@@ -965,6 +1087,8 @@ function buildSearchPool() {
       thumb: getBookCoverUrl(b),
       tags: b.tags || [],
       suggestions: [b.title, b.authorName, b.category, b.branchName],
+      isFree: b.isFree === true,
+      isOffline: offlineBookIds.has(String(b.id)),
       round: false,
       popularity: Number(b.viewsCount || 0) + Number(b.readsCount || 0) * 3 + Number(b.favoritesCount || 0) * 5
     });
@@ -1012,6 +1136,7 @@ function buildSearchPool() {
         subtitle: `حلقة • ${ep.podcastTitle || ""}`,
         keywords: ep.description,
         thumb: ep.artwork || "",
+        isOffline: offlineEpIds.has(String(ep.id)),
         round: false,
         popularity: 5
       });
@@ -1026,6 +1151,7 @@ function buildSearchPool() {
         subtitle: `محفوظة أوفلاين • ${ep.podcastTitle || ""}`,
         keywords: "",
         thumb: ep.artwork || "",
+        isOffline: true,
         round: false,
         popularity: 5
       });
@@ -1043,6 +1169,8 @@ function buildSearchPool() {
       subtitle: `محفوظ أوفلاين • ${ob.authorName || ""}`,
       keywords: "",
       thumb: ob.coverUrl || "",
+      isFree: ob.isFree === true,
+      isOffline: true,
       round: false,
       popularity: 5
     });
@@ -1056,6 +1184,7 @@ function buildSearchPool() {
       subtitle: `مكتبتي المحلية • ${lb.authorName || lb.format?.toUpperCase() || ""}`,
       keywords: `${lb.category || ""} ${lb.series || ""} ${lb.fileName || ""}`,
       thumb: lb.coverDataUrl || "",
+      isOffline: true,
       round: false,
       popularity: 3
     });
@@ -1089,34 +1218,59 @@ window.SaadSetProfilePersona = async function (persona) {
 
 function renderSmartSearchResults() {
   const rawQuery = els.searchInput.value.trim();
-  els.btnClearSearch.classList.toggle("hidden", rawQuery.length === 0);
+  els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
+  const countEl = document.getElementById("search-result-count");
+  const loadMoreWrap = document.getElementById("search-load-more-wrap");
+  const loadMoreBtn = document.getElementById("btn-search-load-more");
 
   const normQ = normalizeSearchText(rawQuery);
-  if (normQ.length < 2) { const c = document.getElementById("search-result-count"); if (c) c.textContent = "";
+  if (normQ.length < 2) {
+    if (countEl) countEl.textContent = "";
+    loadMoreWrap?.classList.add("hidden");
+    syncSaadSearchControlsUI(null, false);
     const popularTags = Store.tagsIndex.slice(0, 10);
     const recents = Store.recentSearches || [];
+    const kids = isKidsModeActive();
     els.searchResults.innerHTML = `
-      <div style="padding:8px 4px;">
-        <p style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:10px;">
+      <div class="search-empty-panel">
+        <p style="font-size:0.86rem;color:var(--text-secondary);margin:0;line-height:1.7;">
           ابحث بالاسم أو الكاتب أو التصنيف — يتعرف البحث تلقائياً على اختلاف الهمزات والتشكيل والأخطاء الإملائية البسيطة.
         </p>
+        <div class="search-quick-row">
+          <button type="button" class="filter-chip" data-saad-quick="discover">
+            <i data-lucide="compass"></i><span>اكتشف</span>
+          </button>
+          <button type="button" class="filter-chip" data-saad-quick="library">
+            <i data-lucide="library"></i><span>مكتبتي</span>
+          </button>
+          ${!kids ? `
+            <button type="button" class="filter-chip" data-saad-quick="podcast">
+              <i data-lucide="headphones"></i><span>البودكاست</span>
+            </button>
+          ` : ""}
+        </div>
         ${
           recents.length
             ? `
-          <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div class="search-group-label">عمليات بحث أخيرة</div>
-            <button type="button" class="filter-chip" id="btn-clear-recent-searches">مسح الكل</button>
+          <div class="search-section-head">
+            <div class="search-group-label" style="margin:0;">عمليات بحث أخيرة</div>
+            <button type="button" class="filter-chip search-mini-btn" id="btn-clear-recent-searches">مسح الكل</button>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+          <div class="search-chips-wrap">
             ${recents
-              .map(
-                (r) => `
-              <button type="button" class="filter-chip" data-recent-search="${escapeHtml(r.query)}">
-                <i data-lucide="history"></i>
-                <span>${escapeHtml(r.query)}</span>
-              </button>
-            `
-              )
+              .map((r) => {
+                const rq = String(r?.query ?? r ?? "").trim();
+                return `
+              <span class="search-recent-chip">
+                <button type="button" class="search-recent-term" data-recent-search="${escapeHtml(rq)}">
+                  <i data-lucide="history" style="width:13px;height:13px;"></i>
+                  <span>${escapeHtml(rq)}</span>
+                </button>
+                <button type="button" class="search-recent-del" data-remove-recent="${escapeHtml(rq)}" aria-label="حذف ${escapeHtml(rq)} من السجل" title="حذف">
+                  <i data-lucide="x" style="width:13px;height:13px;"></i>
+                </button>
+              </span>`;
+              })
               .join("")}
           </div>
         `
@@ -1125,8 +1279,8 @@ function renderSmartSearchResults() {
         ${
           popularTags.length
             ? `
-          <div class="search-group-label" style="margin-top:14px;">وسوم رائجة</div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+          <div class="search-group-label" style="margin-top:4px;">وسوم رائجة</div>
+          <div class="search-chips-wrap">
             ${popularTags
               .map(
                 (t) => `
@@ -1144,12 +1298,25 @@ function renderSmartSearchResults() {
       </div>
     `;
     refreshIcons(els.searchResults);
+    els.searchResults.querySelectorAll("[data-saad-quick]").forEach((btn) => {
+      btn.addEventListener("click", () => navigate(btn.getAttribute("data-saad-quick")));
+    });
     els.searchResults.querySelectorAll("[data-search-tag], [data-recent-search]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        els.searchInput.value =
-          btn.getAttribute("data-search-tag") || btn.getAttribute("data-recent-search") || "";
+        const val = btn.getAttribute("data-search-tag") || btn.getAttribute("data-recent-search") || "";
+        els.searchInput.value = val;
+        searchState.limit = SAAD_SEARCH_STEP;
+        recordRecentSearch(val).catch(() => {});
+        syncSaadSearchUrl();
         renderSmartSearchResults();
         els.searchInput.focus();
+      });
+    });
+    els.searchResults.querySelectorAll("[data-remove-recent]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await removeRecentSearch(btn.getAttribute("data-remove-recent"));
+        renderSmartSearchResults();
       });
     });
     els.searchResults.querySelector("#btn-clear-recent-searches")?.addEventListener("click", async () => {
@@ -1160,14 +1327,46 @@ function renderSmartSearchResults() {
   }
 
   const pool = buildSearchPool();
-  let matched = rankSearchItems(pool, rawQuery, { limit: 60 });
-  if (searchFilter === "book" || searchFilter === "author") matched = matched.filter(({item}) => item.type === searchFilter);
-  else if (searchFilter === "podcast") matched = matched.filter(({item}) => item.type === "podcast" || item.type === "episode");
-  else if (searchFilter === "local") matched = matched.filter(({item}) => item.type === "local");
-  if (document.getElementById("search-sort")?.value === "title") matched = [...matched].sort((a,b) => String(a.item.title).localeCompare(String(b.item.title), "ar"));
-  matched = matched.slice(0, 30);
-  const countEl = document.getElementById("search-result-count");
-  if (countEl) countEl.textContent = `${matched.length} نتيجة`;
+  const rankedAll = rankSearchItems(pool, rawQuery, { limit: Math.max(pool.length, 500) }).filter(({ item }) => {
+    if (searchState.freeOnly && item.type === "book" && !item.isFree) return false;
+    if (searchState.offlineOnly && !item.isOffline) return false;
+    return true;
+  });
+
+  const counts = { all: rankedAll.length, book: 0, author: 0, podcast: 0, episode: 0, local: 0 };
+  for (const { item } of rankedAll) {
+    if (counts[item.type] !== undefined) counts[item.type] += 1;
+  }
+
+  let matched = searchState.filter === "all"
+    ? [...rankedAll]
+    : rankedAll.filter(({ item }) => item.type === searchState.filter);
+
+  if (searchState.sort === "title") {
+    matched.sort((a, b) => String(a.item.title).localeCompare(String(b.item.title), "ar"));
+  } else if (searchState.sort === "title-desc") {
+    matched.sort((a, b) => String(b.item.title).localeCompare(String(a.item.title), "ar"));
+  } else if (searchState.sort === "popularity") {
+    matched.sort((a, b) => Number(b.item.popularity || 0) - Number(a.item.popularity || 0) || b.score - a.score);
+  }
+
+  const showSubtools = rankedAll.some(({ item }) => item.type === "book" || item.isOffline) || searchState.freeOnly || searchState.offlineOnly;
+  syncSaadSearchControlsUI(counts, showSubtools);
+
+  const visibleMatched = matched.slice(0, searchState.limit);
+  if (countEl) {
+    countEl.textContent = matched.length > visibleMatched.length
+      ? `عرض ${visibleMatched.length} من ${matched.length} نتيجة`
+      : `${matched.length} نتيجة`;
+  }
+
+  const hasMore = matched.length > visibleMatched.length;
+  loadMoreWrap?.classList.toggle("hidden", !hasMore);
+  if (hasMore && loadMoreBtn) {
+    const rem = matched.length - visibleMatched.length;
+    loadMoreBtn.innerHTML = `<span>عرض المزيد (${Math.min(SAAD_SEARCH_STEP, rem)} من ${rem})</span>`;
+  }
+
   const suggestions = buildSmartSuggestions(pool, rawQuery, { limit: 7 });
 
   if (matched.length === 0 && suggestions.length === 0) {
@@ -1176,8 +1375,10 @@ function renderSmartSearchResults() {
         <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
         <h3 class="empty-state-title sfq-empty-state__title">لم نجد نتائج مطابقة</h3>
         <p class="empty-state-desc sfq-empty-state__desc">جرّب كلمة أخرى أو ابحث باسم الكاتب أو التصنيف.</p>
+        ${isSaadSearchModified() ? `<button type="button" class="filter-chip" id="btn-empty-reset-search" style="margin-top:10px;"><i data-lucide="rotate-ccw"></i><span>عرض كل النتائج</span></button>` : ""}
       </div>
     `;
+    els.searchResults.querySelector("#btn-empty-reset-search")?.addEventListener("click", resetSaadSearchFilters);
     refreshIcons(els.searchResults);
     return;
   }
@@ -1188,11 +1389,64 @@ function renderSmartSearchResults() {
     if (i < 0) return `<b>${escapeHtml(t)}</b>`;
     return `${escapeHtml(t.slice(0, i + rawQuery.length))}<b>${escapeHtml(t.slice(i + rawQuery.length))}</b>`;
   };
-  const byType = (type, n) => matched.filter(({ item }) => item.type === type).slice(0, n);
-  const authors = byType("author", 8);
-  const books = byType("book", 10);
-  const rest = matched.filter(({ item }) => item.type !== "author" && item.type !== "book").slice(0, 10);
-  const idxOf = (item) => matched.findIndex((m) => m.item === item);
+  const idxOf = (item) => visibleMatched.findIndex((m) => m.item === item);
+  const rowHtml = ({ item }) => `
+    <div class="smart-result-row ss-focusable" data-result-idx="${idxOf(item)}" role="button" tabindex="0">
+      ${item.thumb ? `<img class="smart-result-thumb ${item.round ? "round" : ""}" src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />`
+        : `<div class="smart-result-thumb ${item.round ? "round" : ""}">${escapeHtml((item.title || "ص").charAt(0))}</div>`}
+      <div class="smart-result-info">
+        <strong class="dir-auto">${escapeHtml(item.title)}</strong>
+        <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
+      </div>
+      <i data-lucide="arrow-up-left" style="width:16px;height:16px;color:var(--text-muted);"></i>
+    </div>`;
+
+  let bodyHtml = "";
+  if (matched.length === 0 && isSaadSearchModified()) {
+    bodyHtml = `
+      <div class="empty-state-card sfq-empty-state">
+        <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
+        <h3 class="empty-state-title sfq-empty-state__title">لا توجد نتائج بالتصفية الحالية</h3>
+        <p class="empty-state-desc sfq-empty-state__desc">جرّب إزالة بعض الفلاتر أو اختيار تبويب «الكل».</p>
+        <button type="button" class="filter-chip" id="btn-empty-reset-search" style="margin-top:10px;"><i data-lucide="rotate-ccw"></i><span>عرض كل النتائج</span></button>
+      </div>
+    `;
+  } else if (searchState.filter === "all" && searchState.sort === "relevance") {
+    const authors = visibleMatched.filter(({ item }) => item.type === "author");
+    const books = visibleMatched.filter(({ item }) => item.type === "book");
+    const rest = visibleMatched.filter(({ item }) => item.type !== "author" && item.type !== "book");
+    bodyHtml = `
+      ${authors.length ? `<div class="ss-group-label">المؤلفون</div><div class="ss-authors">${authors.map(({ item }) => `
+        <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
+          ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-author-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
+          <strong class="dir-auto">${escapeHtml(item.title)}</strong>
+          <small>مؤلف لدى الدار</small>
+        </button>`).join("")}</div>` : ""}
+      ${books.length ? `<div class="ss-group-label">الكتب</div><div class="ss-books">${books.map(({ item }) => `
+        <button type="button" class="ss-book-card ss-focusable" data-result-idx="${idxOf(item)}">
+          ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
+          <strong class="dir-auto">${escapeHtml(item.title)}</strong>
+          <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
+        </button>`).join("")}</div>` : ""}
+      ${rest.length ? `<div class="ss-group-label">نتائج أخرى</div>${rest.map(rowHtml).join("")}` : ""}
+    `;
+  } else if (searchState.filter === "author") {
+    bodyHtml = `<div class="ss-authors">${visibleMatched.map(({ item }) => `
+      <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
+        ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-author-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
+        <strong class="dir-auto">${escapeHtml(item.title)}</strong>
+        <small>مؤلف لدى الدار</small>
+      </button>`).join("")}</div>`;
+  } else if (searchState.filter === "book") {
+    bodyHtml = `<div class="ss-books">${visibleMatched.map(({ item }) => `
+      <button type="button" class="ss-book-card ss-focusable" data-result-idx="${idxOf(item)}">
+        ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
+        <strong class="dir-auto">${escapeHtml(item.title)}</strong>
+        <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
+      </button>`).join("")}</div>`;
+  } else {
+    bodyHtml = visibleMatched.map(rowHtml).join("");
+  }
 
   els.searchResults.innerHTML = `
     ${suggestions.length ? `<div class="ss-terms" role="listbox" aria-label="اقتراحات البحث">${suggestions.map((sg) => `
@@ -1201,45 +1455,32 @@ function renderSmartSearchResults() {
         <span class="ss-term-text dir-auto">${boldRest(sg.text)}</span>
         <span class="ss-term-kind">${sg.kind === "tag" ? "هاشتاق" : "اقتراح"}</span>
       </button>`).join("")}</div>` : ""}
-    ${authors.length ? `<div class="ss-group-label">المؤلفون</div><div class="ss-authors">${authors.map(({ item }) => `
-      <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
-        ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-author-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
-        <strong class="dir-auto">${escapeHtml(item.title)}</strong>
-        <small>مؤلف لدى الدار</small>
-      </button>`).join("")}</div>` : ""}
-    ${books.length ? `<div class="ss-group-label">الكتب</div><div class="ss-books">${books.map(({ item }) => `
-      <button type="button" class="ss-book-card ss-focusable" data-result-idx="${idxOf(item)}">
-        ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
-        <strong class="dir-auto">${escapeHtml(item.title)}</strong>
-        <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
-      </button>`).join("")}</div>` : ""}
-    ${rest.length ? `<div class="ss-group-label">نتائج أخرى</div>${rest.map(({ item }) => `
-      <div class="smart-result-row ss-focusable" data-result-idx="${idxOf(item)}" role="button" tabindex="0">
-        ${item.thumb ? `<img class="smart-result-thumb ${item.round ? "round" : ""}" src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />`
-          : `<div class="smart-result-thumb ${item.round ? "round" : ""}">${escapeHtml((item.title || "ص").charAt(0))}</div>`}
-        <div class="smart-result-info">
-          <strong class="dir-auto">${escapeHtml(item.title)}</strong>
-          <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
-        </div>
-        <i data-lucide="arrow-up-left" style="width:16px;height:16px;color:var(--text-muted);"></i>
-      </div>`).join("")}` : ""}
+    ${bodyHtml}
   `;
 
   refreshIcons(els.searchResults);
 
+  els.searchResults.querySelector("#btn-empty-reset-search")?.addEventListener("click", resetSaadSearchFilters);
   els.searchResults.querySelectorAll("[data-ss-term]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      els.searchInput.value = btn.getAttribute("data-ss-term") || "";
+      const val = btn.getAttribute("data-ss-term") || "";
+      els.searchInput.value = val;
+      searchState.limit = SAAD_SEARCH_STEP;
+      recordRecentSearch(val).catch(() => {});
+      syncSaadSearchUrl();
       renderSmartSearchResults();
       els.searchInput.focus();
     });
   });
   els.searchResults.querySelectorAll("[data-result-idx]").forEach((row) => {
-    row.addEventListener("click", () => {
-      const target = matched[Number(row.getAttribute("data-result-idx"))]?.item;
+    const go = () => {
+      const target = visibleMatched[Number(row.getAttribute("data-result-idx"))]?.item;
       recordRecentSearch(rawQuery).catch(() => {});
-      closeSmartSearch();
       if (target) navigate(target.route);
+    };
+    row.addEventListener("click", go);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
     });
   });
 }
@@ -1272,6 +1513,9 @@ export function navigate(route, { replace = false } = {}) {
     window.history.replaceState(null, "", nextHash);
     renderCurrentRoute({ restoreScroll: false });
   } else {
+    const curParsed = parseRoute();
+    if (curParsed.page !== "search") lastNonSearchRoute = curParsed.full || "discover";
+    saadHistoryDepth += 1;
     window.location.hash = nextHash;
   }
 }
@@ -1529,18 +1773,19 @@ function bindGlobalEvents() {
   els.btnOpenSearch?.addEventListener("click", openSmartSearch);
   els.btnCloseSearch?.addEventListener("click", closeSmartSearch);
   els.btnClearSearch?.addEventListener("click", () => {
+    clearTimeout(searchRenderTimer);
     els.searchInput.value = "";
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
     els.searchInput.focus();
     renderSmartSearchResults();
   });
+  document.getElementById("btn-search-reset")?.addEventListener("click", resetSaadSearchFilters);
   els.searchInput?.addEventListener("input", () => {
     clearTimeout(searchRenderTimer);
     searchRenderTimer = setTimeout(() => {
-      if (parseRoute().page === "search") {
-        const q = els.searchInput.value.trim();
-        history.replaceState(null, "", `#search${q ? `?q=${encodeURIComponent(q)}` : ""}`);
-        currentRouteFull = q ? `search?q=${encodeURIComponent(q)}` : "search";
-      }
+      searchState.limit = SAAD_SEARCH_STEP;
+      syncSaadSearchUrl();
       renderSmartSearchResults();
     }, 110);
   });
@@ -1554,21 +1799,54 @@ function bindGlobalEvents() {
       items.forEach((el) => el.classList.remove("ss-active"));
       items[next].classList.add("ss-active");
       items[next].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Escape" && els.searchInput.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimeout(searchRenderTimer);
+      els.searchInput.value = "";
+      searchState.limit = SAAD_SEARCH_STEP;
+      syncSaadSearchUrl();
+      renderSmartSearchResults();
     } else if (e.key === "Enter") {
       const active = els.searchResults.querySelector(".ss-focusable.ss-active");
       if (active) { e.preventDefault(); active.click(); return; }
+      clearTimeout(searchRenderTimer);
+      searchState.limit = SAAD_SEARCH_STEP;
       recordRecentSearch(els.searchInput.value).catch(() => {});
+      syncSaadSearchUrl();
       renderSmartSearchResults();
     }
   });
   document.querySelectorAll("[data-search-filter]").forEach((btn) => btn.addEventListener("click", () => {
-    searchFilter = btn.getAttribute("data-search-filter");
-    document.querySelectorAll("[data-search-filter]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    searchState.filter = btn.getAttribute("data-search-filter") || "all";
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
     renderSmartSearchResults();
   }));
-  document.getElementById("search-sort")?.addEventListener("change", renderSmartSearchResults);
+  document.getElementById("search-sort")?.addEventListener("change", (e) => {
+    searchState.sort = e.target.value || "relevance";
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
+    renderSmartSearchResults();
+  });
+  document.getElementById("btn-search-free")?.addEventListener("click", () => {
+    searchState.freeOnly = !searchState.freeOnly;
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
+    renderSmartSearchResults();
+  });
+  document.getElementById("btn-search-offline")?.addEventListener("click", () => {
+    searchState.offlineOnly = !searchState.offlineOnly;
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
+    renderSmartSearchResults();
+  });
+  document.getElementById("btn-search-load-more")?.addEventListener("click", () => {
+    searchState.limit += SAAD_SEARCH_STEP;
+    renderSmartSearchResults();
+  });
   document.getElementById("btn-search-share")?.addEventListener("click", async () => {
-    const url = `${location.origin}${location.pathname}#search${els.searchInput.value.trim() ? `?q=${encodeURIComponent(els.searchInput.value.trim())}` : ""}`;
+    const url = `${location.origin}${location.pathname}#${buildSaadSearchHash()}`;
     try { await navigator.clipboard.writeText(url); showToast("نُسخ رابط البحث.", "success"); } catch { showToast(url, "default"); }
   });
 
