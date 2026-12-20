@@ -45,6 +45,7 @@ import {
   verifiedBadgeHtml
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
+import { saadShareUrl } from "./deep-link-url.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -1423,7 +1424,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   };
 
   const shareCurrentBook = async () => {
-    const shareUrl = `${PUBLIC_SITE_URL}/?p=book&id=${encodeURIComponent(book.id)}`;
+    const shareUrl = saadShareUrl(`book/${encodeURIComponent(book.id)}`);
     const res = await ShareBridge.shareLink({
       title: book.title,
       text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:`,
@@ -2208,7 +2209,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
       : null;
 
   const shareAuthor = async () => {
-    const url = `${PUBLIC_SITE_URL}/?p=author&id=${encodeURIComponent(author.id)}`;
+    const url = saadShareUrl(`author/${encodeURIComponent(author.id)}`);
     const res = await ShareBridge.shareLink({
       title: author.name,
       text: `اكتشف أعمال ومقتطفات الكاتب ${author.name} في دار صفقات كتابية:`,

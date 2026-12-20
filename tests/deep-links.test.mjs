@@ -1,0 +1,5 @@
+import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
+import {saadShareUrl} from "../www/js/deep-link-url.js";
+test("share urls are canonical app deep links",()=>{assert.equal(saadShareUrl("podcast/1"),"https://app.safaqatkitabiya.com/podcast/1");assert.equal(saadShareUrl("/episode/e?podcast=p"),"https://app.safaqatkitabiya.com/episode/e?podcast=p");});
+test("podcast share never feed/audio url",()=>{const s=fs.readFileSync(new URL("../www/js/podcast-engine.js",import.meta.url),"utf8");assert.ok(s.includes("saadShareUrl(`podcast/"));assert.ok(s.includes("saadShareUrl(`episode/"));assert.ok(!s.includes("url: show.feedUrl"));assert.ok(!s.includes("url: ep.audioUrl"));});
+test("landing fallback priority play galaxy website",()=>{const s=fs.readFileSync(new URL("../landing/app.js",import.meta.url),"utf8");assert.ok(s.includes("l.googlePlayUrl||l.galaxyStoreUrl"));assert.ok(s.includes("incomingDeepRoute"));assert.ok(s.includes("S.browser_fallback_url=${encodeURIComponent(preferredDownloadUrl())}"));});

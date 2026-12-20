@@ -24,6 +24,7 @@ import {
   setPodcastInbox
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
+import { saadShareUrl } from "./deep-link-url.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
@@ -2679,7 +2680,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
           const res = await ShareBridge.shareLink({
             title: show.title,
             text: `استمع إلى بودكاست «${show.title}» عبر تطبيق SAAD`,
-            url: show.feedUrl || window.location.href
+            url: saadShareUrl(`podcast/${encodeURIComponent(show.id)}`)
           });
           if (res.method === "clipboard") ctx.showToast("تم نسخ رابط البودكاست.", "success");
         }
@@ -3701,7 +3702,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       const res = await ShareBridge.shareLink({
         title: ep.title,
         text: `استمع إلى «${ep.title}» من بودكاست ${ep.podcastTitle || ""}`,
-        url: ep.audioUrl || window.location.href
+        url: saadShareUrl(`episode/${encodeURIComponent(ep.id)}?podcast=${encodeURIComponent(ep.podcastId || "")}`)
       });
       if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الحلقة.", "success");
     });

@@ -20,6 +20,7 @@ const LANDING_CONFIG = {
   // روابط احتياطية ثابتة (تتغلّب عليها روابط لوحة التحكم settings/public.appLinks تلقائياً إن وُجدت)
   fallbackDirectApkUrl: (window.SAAD_LANDING_CONFIG&&window.SAAD_LANDING_CONFIG.download&&window.SAAD_LANDING_CONFIG.download.url)||"",
   fallbackGooglePlayUrl: "",
+  fallbackGalaxyStoreUrl: "",
   fallbackAppGalleryUrl: "",
   fallbackDeepLinkScheme: "saad://",
 
@@ -53,6 +54,8 @@ const State = {
       directApkEnabled: true,
       googlePlayUrl: LANDING_CONFIG.fallbackGooglePlayUrl,
       googlePlayEnabled: Boolean(LANDING_CONFIG.fallbackGooglePlayUrl),
+      galaxyStoreUrl: LANDING_CONFIG.fallbackGalaxyStoreUrl,
+      galaxyStoreEnabled: Boolean(LANDING_CONFIG.fallbackGalaxyStoreUrl),
       appGalleryUrl: LANDING_CONFIG.fallbackAppGalleryUrl,
       appGalleryEnabled: Boolean(LANDING_CONFIG.fallbackAppGalleryUrl),
       deepLinkScheme: LANDING_CONFIG.fallbackDeepLinkScheme,
@@ -187,7 +190,7 @@ function formatCurrency(amount, currency = State.settings.currency || "ج.م") {
 
 function hexToRgba(hex, alpha) {
   const clean = String(hex || "#C4324B").replace("#", "");
-  if (clean.length !== 6) return `rgba(196, 50, 75, ${alpha})`; const r = parseInt(clean.slice(0, 2), 16); const g = parseInt(clean.slice(2, 4), 16); const b = parseInt(clean.slice(4, 6), 16); return `rgba(${r}, ${g},${b}, ${alpha})`; }  function getStoreBaseUrl() { return String(State.settings.appLinks?.webBaseUrl || LANDING_CONFIG.storeWebUrl).replace(/\/+$/, ""); }  function getResolvedAppLinks() { const live = State.settings.appLinks || {}; return { directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl || live.directApkUrl || "", googlePlayUrl: (live.googlePlayEnabled && live.googlePlayUrl) || LANDING_CONFIG.fallbackGooglePlayUrl || "", appGalleryUrl: (live.appGalleryEnabled && live.appGalleryUrl) || LANDING_CONFIG.fallbackAppGalleryUrl || "", deepLinkScheme: "saad://" }; }  function showToast(message, type = "info", duration = 3400) { const region = document.getElementById("landing-toast-region"); if (!region) return; while (region.children.length >= 3) region.firstElementChild?.remove();  const iconMap = { success: "check-circle-2", warning: "alert-circle", danger: "alert-circle", info: "info" };  const el = document.createElement("div"); el.className = `toast-pill ${type}`;
+  if (clean.length !== 6) return `rgba(196, 50, 75, ${alpha})`; const r = parseInt(clean.slice(0, 2), 16); const g = parseInt(clean.slice(2, 4), 16); const b = parseInt(clean.slice(4, 6), 16); return `rgba(${r}, ${g},${b}, ${alpha})`; }  function getStoreBaseUrl() { return String(State.settings.appLinks?.webBaseUrl || LANDING_CONFIG.storeWebUrl).replace(/\/+$/, ""); }  function getResolvedAppLinks() { const live = State.settings.appLinks || {}; return { directApkUrl: LANDING_CONFIG.fallbackDirectApkUrl || live.directApkUrl || "", googlePlayUrl: (live.googlePlayEnabled && live.googlePlayUrl) || LANDING_CONFIG.fallbackGooglePlayUrl || "", galaxyStoreUrl: (live.galaxyStoreEnabled && live.galaxyStoreUrl) || LANDING_CONFIG.fallbackGalaxyStoreUrl || "", appGalleryUrl: (live.appGalleryEnabled && live.appGalleryUrl) || LANDING_CONFIG.fallbackAppGalleryUrl || "", deepLinkScheme: "saad://" }; }  function preferredDownloadUrl(){const l=getResolvedAppLinks();return l.googlePlayUrl||l.galaxyStoreUrl||l.appGalleryUrl||l.directApkUrl||getStoreBaseUrl();} function showToast(message, type = "info", duration = 3400) { const region = document.getElementById("landing-toast-region"); if (!region) return; while (region.children.length >= 3) region.firstElementChild?.remove();  const iconMap = { success: "check-circle-2", warning: "alert-circle", danger: "alert-circle", info: "info" };  const el = document.createElement("div"); el.className = `toast-pill ${type}`;
   el.innerHTML = `<i data-lucide="${iconMap[type] || "info"}"></i><span>${escapeHtml(message)}</span>`;
   region.appendChild(el);
   refreshIcons(el);
@@ -210,7 +213,7 @@ function openModal({ title, icon = "sparkles", bodyHtml = "" }) {
   if (!backdrop || !titleEl || !bodyEl) return;
 
   titleEl.textContent = title;
-  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${escapeHtml(icon)}"></i>`; bodyEl.innerHTML = bodyHtml;  backdrop.classList.remove("hidden"); document.body.classList.add("modal-open"); refreshIcons(backdrop); }  function closeModal() { const backdrop = document.getElementById("landing-modal-backdrop"); if (!backdrop) return; backdrop.classList.add("hidden"); document.body.classList.remove("modal-open"); const bodyEl = document.getElementById("landing-modal-body"); if (bodyEl) bodyEl.innerHTML = ""; }  function openDownloadOptionsModal(reasonText = "") { const links = getResolvedAppLinks(); const appName = State.labels.appName || "صاد"; const hasAny = Boolean(links.directApkUrl || links.googlePlayUrl || links.appGalleryUrl);  openModal({ title: `تحميل تطبيق «${appName}»`,
+  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${escapeHtml(icon)}"></i>`; bodyEl.innerHTML = bodyHtml;  backdrop.classList.remove("hidden"); document.body.classList.add("modal-open"); refreshIcons(backdrop); }  function closeModal() { const backdrop = document.getElementById("landing-modal-backdrop"); if (!backdrop) return; backdrop.classList.add("hidden"); document.body.classList.remove("modal-open"); const bodyEl = document.getElementById("landing-modal-body"); if (bodyEl) bodyEl.innerHTML = ""; }  function openDownloadOptionsModal(reasonText = "") { const links = getResolvedAppLinks(); const appName = State.labels.appName || "صاد"; const hasAny = Boolean(links.directApkUrl || links.googlePlayUrl || links.galaxyStoreUrl || links.appGalleryUrl);  openModal({ title: `تحميل تطبيق «${appName}»`,
     icon: "download",
     bodyHtml: `
       ${reasonText ? `<p style="color:var(--text-secondary);font-size:0.92rem;">${escapeHtml(reasonText)}</p>` : ""}
@@ -228,6 +231,7 @@ function openModal({ title, icon = "sparkles", bodyHtml = "" }) {
               <span>التثبيت من Google Play</span>
             </a>
           ` : ""}
+          ${links.galaxyStoreUrl ? `<a href="${escapeHtml(links.galaxyStoreUrl)}" target="_blank" rel="noopener" class="btn btn-glass-strong btn-lg"><i data-lucide="smartphone"></i><span>التثبيت من Galaxy Store</span></a>` : ""}
           ${links.appGalleryUrl ? `
             <a href="${escapeHtml(links.appGalleryUrl)}" target="_blank" rel="noopener" class="btn btn-glass btn-lg">
               <i data-lucide="store"></i>
@@ -252,6 +256,8 @@ function openModal({ title, icon = "sparkles", bodyHtml = "" }) {
 
 function handleDownloadApk() {
   const links = getResolvedAppLinks();
+  const preferred = links.googlePlayUrl || links.galaxyStoreUrl || links.appGalleryUrl;
+  if (preferred) { window.open(preferred, "_blank", "noopener"); return; }
   if (links.directApkUrl) {
     showToast("جاري بدء تحميل النسخة الرسمية APK...", "success", 2600);
     window.open(links.directApkUrl, "_blank", "noopener");
@@ -265,7 +271,7 @@ function handleOpenApp(deepPath = "home") {
   const cleanPath = String(deepPath || "home").replace(/^\/+/, "");
   const cleanScheme = String(links.deepLinkScheme || "saad://").replace(/\/+$/, "");
   const schemeName = cleanScheme.replace(/:.*/, "") || "saad";
-  const customSchemeUrl = `${cleanScheme}//${cleanPath}`; const isAndroid = /android/i.test(navigator.userAgent);  const startedAt = Date.now(); let appOpened = false;  const markOpened = () => { appOpened = true; }; window.addEventListener("blur", markOpened, { once: true }); document.addEventListener("visibilitychange", () => { if (document.hidden) appOpened = true; }, { once: true });  window.location.href = isAndroid ? `intent://${cleanPath}#Intent;scheme=${schemeName};package=${LANDING_CONFIG.androidPackageName};S.browser_fallback_url=${encodeURIComponent(location.href)};end` : customSchemeUrl;  setTimeout(() => { window.removeEventListener("blur", markOpened); if (!appOpened && Date.now() - startedAt < 2300) { const appName = State.labels.appName || "SAAD"; openModal({ title: `فتح تطبيق «${appName}»`,
+  const customSchemeUrl = `${cleanScheme}//${cleanPath}`; const isAndroid = /android/i.test(navigator.userAgent);  const startedAt = Date.now(); let appOpened = false;  const markOpened = () => { appOpened = true; }; window.addEventListener("blur", markOpened, { once: true }); document.addEventListener("visibilitychange", () => { if (document.hidden) appOpened = true; }, { once: true });  window.location.href = isAndroid ? `intent://${cleanPath}#Intent;scheme=${schemeName};package=${LANDING_CONFIG.androidPackageName};S.browser_fallback_url=${encodeURIComponent(preferredDownloadUrl())};end` : customSchemeUrl;  setTimeout(() => { window.removeEventListener("blur", markOpened); if (!appOpened && Date.now() - startedAt < 2300) { const appName = State.labels.appName || "SAAD"; openModal({ title: `فتح تطبيق «${appName}»`,
         icon: "smartphone",
         bodyHtml: `
           <p style="color:var(--text-secondary);font-size:0.92rem;line-height:1.75;">
@@ -1234,6 +1240,13 @@ async function enforceLandingFeature() {
   return true;
 }
 
+function incomingDeepRoute(){
+  const hash=location.hash.replace(/^#\/?/,"");
+  const path=location.pathname.replace(/^\/+|\/+$/g,"");
+  const q=new URLSearchParams(location.search); const p=(q.get("p")||"").toLowerCase(); const id=q.get("id")||"";
+  const route=hash||path||(p?(id?`${p}/${encodeURIComponent(id)}`:p):"");
+  return /^(book|author|podcast|episode|bundle|package|subscriptions|packages|discover|library|settings|my-works|assistant)(\/|$|\?)/i.test(route)?route+location.search:"";
+}
 async function initLanding() {
   refreshIcons(document);
   applyBrandingAndCopy();
@@ -1244,6 +1257,8 @@ async function initLanding() {
   if (!allowed) return;
   loadLiveStoreData();
   loadLivePackages();
+  const incoming = incomingDeepRoute();
+  if (incoming && /android/i.test(navigator.userAgent)) setTimeout(() => handleOpenApp(incoming), 350);
 }
 
 initLanding();
