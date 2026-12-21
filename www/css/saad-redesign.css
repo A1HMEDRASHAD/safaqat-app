@@ -2544,8 +2544,11 @@ button.is-loading {
 .set-cat-panel{display:flex;flex-direction:column;gap:10px;padding:10px 4px 4px}
 .set-cat-panel[hidden]{display:none}
 .set-cat-panel>.glass-card,.set-cat-panel>.settings-row{width:100%}
-.saad-lang-capsules{display:flex;gap:6px;flex-wrap:wrap}
-.saad-lang-capsules button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--sfq-border,#ddd);background:var(--sfq-surface,#fff);color:inherit;font:inherit;cursor:pointer}
+#saad-lang-row{flex-direction:column;align-items:stretch;gap:10px}
+#saad-lang-row .settings-row-text strong{white-space:nowrap}
+.saad-lang-capsules{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
+.saad-lang-capsules button{min-height:44px;padding:0 8px;white-space:nowrap;border-radius:999px;border:1px solid var(--sfq-border,#ddd);background:var(--sfq-surface,#fff);color:inherit;font:inherit;cursor:pointer}
+.stat-pill{white-space:nowrap;flex:none}
 .saad-lang-capsules button.active{background:var(--sfq-brand,#A3243A);color:#fff;border-color:transparent}
 @media (prefers-reduced-motion:reduce){.set-cat-chevron{transition:none}}
 .set-profile-note{font-size:.8rem;color:var(--text-secondary);padding:2px 6px;margin:0}

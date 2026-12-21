@@ -317,7 +317,7 @@ function pinPadHtml(id, { optional = false } = {}) {
   return `
     <div class="saad-pinpad" data-pinpad="${id}" dir="ltr">
       <div class="saad-pinpad-dots" role="status" aria-label="أرقام الرمز المدخلة">
-        ${Array.from({length:8},(_,i)=>`<span data-pin-dot="${i}"></span>`).join("")}
+        ${Array.from({length:4},(_,i)=>`<span data-pin-dot="${i}"></span>`).join("")}
       </div>
       <input type="hidden" id="${id}" value="" />
       <div class="saad-pinpad-grid">
@@ -337,14 +337,14 @@ function bindPinPad(slot, id, onChange) {
     onChange?.(input.value);
   };
   pad.querySelectorAll("[data-pin-key]").forEach(btn=>btn.addEventListener("click",()=>{
-    if (input.value.length>=8) return;
+    if (input.value.length>=4) return;
     input.value += btn.dataset.pinKey; haptic("light"); render();
   }));
   pad.querySelector("[data-pin-back]")?.addEventListener("click",()=>{ input.value=input.value.slice(0,-1); haptic("light"); render(); });
   pad.querySelector("[data-pin-clear]")?.addEventListener("click",()=>{ input.value=""; render(); });
   pad.tabIndex = 0;
   pad.addEventListener("keydown",(e)=>{
-    if (/^[0-9]$/.test(e.key) && input.value.length<8) { input.value+=e.key; render(); }
+    if (/^[0-9]$/.test(e.key) && input.value.length<4) { input.value+=e.key; render(); }
     else if (e.key==="Backspace") { input.value=input.value.slice(0,-1); render(); }
   });
   render();
@@ -370,7 +370,7 @@ function openPinRecoverySheet(targetProfile, ctx, onVerified) {
         </button>
       </div>
       <form id="form-pin-reset" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
-        <label class="field-label">الرمز الجديد (4 أرقام على الأقل)</label>
+        <label class="field-label">الرمز الجديد (4 أرقام فقط)</label>
         ${pinPadHtml("input-pin-reset")}
         <button type="submit" class="btn btn-primary btn-block" id="btn-pin-reset-save" disabled>
           <i data-lucide="check"></i><span>حفظ الرمز الجديد والدخول</span>
@@ -382,7 +382,7 @@ function openPinRecoverySheet(targetProfile, ctx, onVerified) {
   const showReset = () => {
     slot.querySelector("#pin-recovery-auth")?.classList.add("hidden");
     const form=slot.querySelector("#form-pin-reset"); form?.classList.remove("hidden");
-    bindPinPad(slot,"input-pin-reset",(v)=>{ const b=slot.querySelector("#btn-pin-reset-save"); if(b)b.disabled=v.length<4; });
+    bindPinPad(slot,"input-pin-reset",(v)=>{ const b=slot.querySelector("#btn-pin-reset-save"); if(b)b.disabled=v.length!==4; });
     ctx.refreshIcons?.(slot);
   };
   slot.querySelector("#btn-pin-recovery-bio")?.addEventListener("click", async(e)=>{
@@ -400,7 +400,7 @@ function openPinRecoverySheet(targetProfile, ctx, onVerified) {
   slot.querySelector("#form-pin-reset")?.addEventListener("submit", async(e)=>{
     e.preventDefault();
     const pin=slot.querySelector("#input-pin-reset").value;
-    if (pin.length<4) return;
+    if (pin.length!==4) return;
     const btn=slot.querySelector("#btn-pin-reset-save"); btn.disabled=true;
     try {
       await saveFamilyProfile({id:targetProfile.id,name:targetProfile.name,pin});
@@ -432,7 +432,7 @@ function openPinVerifySheet(targetProfile, ctx, onVerified) {
     `
   });
 
-  bindPinPad(slot, "input-verify-pin", (v)=>{ const b=slot?.querySelector("#btn-verify-pin"); if(b)b.disabled=v.length<4; });
+  bindPinPad(slot, "input-verify-pin", (v)=>{ const b=slot?.querySelector("#btn-verify-pin"); if(b)b.disabled=v.length!==4; });
   slot?.querySelector("#btn-forgot-pin")?.addEventListener("click",()=>openPinRecoverySheet(targetProfile,ctx,onVerified));
   slot?.querySelector("#form-verify-profile-pin")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -530,10 +530,10 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
 
         <div class="field-group">
           <label class="field-label" for="fp-pin">
-            ${hasPin ? "تغيير رمز PIN (اتركه فارغاً للإبقاء على الحالي)" : "رمز حماية PIN (اختياري — 4 أرقام أو أكثر)"}
+            ${hasPin ? "تغيير رمز PIN (اتركه فارغاً للإبقاء على الحالي)" : "رمز حماية PIN (اختياري — 4 أرقام فقط)"}
           </label>
           ${pinPadHtml("fp-pin", { optional: true })}
-          <small style="font-size:0.75rem;color:var(--text-muted);">${hasPin ? "اترك اللوحة فارغة للإبقاء على الرمز الحالي." : "اختر 4 أرقام على الأقل، أو اتركها فارغة بلا رمز."}</small>
+          <small style="font-size:0.75rem;color:var(--text-muted);">${hasPin ? "اترك اللوحة فارغة للإبقاء على الرمز الحالي." : "اختر 4 أرقام فقط، أو اتركها فارغة بلا رمز."}</small>
         </div>
 
         ${
@@ -594,7 +594,7 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
     const removePin = Boolean(slot.querySelector("#chk-fp-remove-pin")?.checked);
 
     if (rawPin && rawPin.length < 4) {
-      ctx.showToast("يرجى اختيار رمز PIN من 4 أرقام على الأقل.", "warning");
+      ctx.showToast("يرجى اختيار رمز PIN من 4 أرقام فقط.", "warning");
       return;
     }
 
@@ -1907,7 +1907,7 @@ async function loadSavedAddresses(container, ctx) {
   }
   if (!section.isConnected) return;
   const atMax = !canAddAddress(list);
-  section.innerHTML = `${head(`<span class="stat-pill neutral">${list.length} / ${MAX_ADDRESSES}</span>`)}
+  section.innerHTML = `${head(`<span class="stat-pill neutral" dir="ltr">${list.length} / ${MAX_ADDRESSES}</span>`)}
     <p style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
       محفوظة سحابياً في حسابك وحده، وتُختار بضغطة عند الطلب من المتجر. الافتراضي يُعبَّأ تلقائياً.
     </p>

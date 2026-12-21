@@ -1529,24 +1529,26 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
           <h1 class="dir-auto" style="font-size:1.28rem;">${ctx.escapeHtml(lb.title || cleanFileTitle(lb.fileName))}</h1>
           ${lb.authorName ? `<span style="font-size:0.9rem;color:var(--text-secondary);">${ctx.escapeHtml(lb.authorName)}</span>` : ""}
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="btn btn-primary" style="flex:1;" id="btn-studio-read-now">
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;width:100%;">
+            <button type="button" class="btn btn-primary btn-block" id="btn-studio-read-now">
               <i data-lucide="book-open"></i>
               <span>${pct > 0 && pct < 100 ? `أكمل القراءة (${pct}%)` : "فتح في القارئ"}</span>
             </button>
-            <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-studio-fav" aria-label="المفضلة">
-              <i data-lucide="heart"></i>
-            </button>
-            <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-studio-later" aria-label="القراءة لاحقاً">
-              <i data-lucide="bookmark"></i>
-            </button>
-            <button type="button" class="btn ${isBookFinished(lb.id) ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-studio-finished" ${isBookFinished(lb.id) ? "disabled" : ""}>
+            <button type="button" class="btn ${isBookFinished(lb.id) ? "btn-soft" : "btn-ghost"} btn-block" id="btn-studio-finished" ${isBookFinished(lb.id) ? "disabled" : ""}>
               <i data-lucide="book-open-check"></i>
               <span>${isBookFinished(lb.id) ? "تم إتمام قراءة هذا الكتاب" : "أتممت القراءة"}</span>
             </button>
-            <button type="button" class="icon-btn" id="btn-studio-share" aria-label="مشاركة بالبيانات المحدثة" title="مشاركة بالبيانات المحدثة">
-              <i data-lucide="share-2"></i>
-            </button>
+            <div style="display:flex;gap:8px;justify-content:center;">
+              <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-studio-fav" aria-label="المفضلة">
+                <i data-lucide="heart"></i>
+              </button>
+              <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-studio-later" aria-label="القراءة لاحقاً">
+                <i data-lucide="bookmark"></i>
+              </button>
+              <button type="button" class="icon-btn" id="btn-studio-share" aria-label="مشاركة بالبيانات المحدثة" title="مشاركة بالبيانات المحدثة">
+                <i data-lucide="share-2"></i>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -1591,12 +1593,12 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
             <textarea id="lm-notes" class="field-textarea" style="min-height:80px;" placeholder="أضف ملخصاً أو ملاحظة خاصة بك حول هذا الكتاب...">${ctx.escapeHtml(lb.notes || "")}</textarea>
           </div>
 
-          <div class="full-span" style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button type="submit" class="btn btn-primary" style="flex:1;" id="btn-save-local-meta">
+          <div class="full-span" style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px;">
+            <button type="submit" class="btn btn-primary" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-save-local-meta">
               <i data-lucide="save"></i>
               <span>حفظ التعديلات</span>
             </button>
-            <button type="button" class="btn btn-soft" id="btn-share-updated-file">
+            <button type="button" class="btn btn-soft" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-share-updated-file">
               <i data-lucide="share-2"></i>
               <span>مشاركة بالبيانات المحدّثة</span>
             </button>
