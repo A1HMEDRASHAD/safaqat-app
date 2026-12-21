@@ -255,8 +255,10 @@ function normalizeItunesShow(item) {
     author: String(item.artistName || "").trim(),
     artwork: String(item.artworkUrl600 || item.artworkUrl100 || "").trim(),
     feedUrl: String(item.feedUrl || "").trim(),
-    genre: String(item.primaryGenreName || (Array.isArray(item.genres) ? item.genres[0] : "") || "بودكاست").trim(),
-    trackCount: Number(item.trackCount || 0)
+    genre: String(item.primaryGenreName || (Array.isArray(item.genres) ? (item.genres[0]?.name || item.genres[0]) : "") || "بودكاست").trim(),
+    trackCount: Number(item.trackCount || 0),
+    releaseDateMs: Date.parse(item.releaseDate || "") || 0,
+    country: String(item.country || "").trim()
   };
   showCache.set(show.id, show);
   return show;
@@ -304,6 +306,51 @@ async function searchPodcastsLive(term, { country = "SA", limit = 20 } = {}) {
     clean,
     { limit }
   ).map(({ item }) => item);
+}
+
+/* بحث عالمي عميق لصفحة بحث SAAD: برامج وحلقات من دليل Apple Podcasts كاملاً،
+   لا اشتراكات المستخدم فقط. الحلقة تُخزّن في الكاش فيفتحها المشغّل مباشرة. */
+function normalizeItunesEpisode(item) {
+  if (!item?.trackId) return null;
+  const ep = {
+    id: `itunes-ep-${item.trackId}`,
+    podcastId: String(item.collectionId || ""),
+    podcastTitle: String(item.collectionName || "").trim(),
+    title: String(item.trackName || "حلقة").trim(),
+    author: String(item.artistName || "").trim(),
+    description: String(item.description || item.shortDescription || "").trim(),
+    artwork: String(item.artworkUrl600 || item.artworkUrl160 || item.artworkUrl100 || "").trim(),
+    audioUrl: String(item.episodeUrl || item.previewUrl || "").trim(),
+    feedUrl: String(item.feedUrl || "").trim(),
+    genre: String(item.genres?.[0]?.name || item.primaryGenreName || "").trim(),
+    durationSec: Math.round(Number(item.trackTimeMillis || 0) / 1000),
+    pubDateMs: Date.parse(item.releaseDate || "") || 0
+  };
+  if (!ep.audioUrl) return null;
+  episodeCache.set(ep.id, ep);
+  if (ep.podcastId && ep.feedUrl && !showCache.has(ep.podcastId)) {
+    showCache.set(ep.podcastId, { id: ep.podcastId, title: ep.podcastTitle, author: ep.author, artwork: ep.artwork, feedUrl: ep.feedUrl, genre: ep.genre || "بودكاست", trackCount: 0 });
+  }
+  return ep;
+}
+
+async function searchGlobalPodcasts(term, { limit = 18 } = {}) {
+  const clean = String(term || "").trim();
+  if (clean.length < 2) return { shows: [], episodes: [] };
+  const arabic = /[\u0600-\u06FF]/.test(clean);
+  const countries = arabic ? ["SA"] : ["US", "SA"];
+  const [showLists, epLists] = await Promise.all([
+    Promise.all(countries.map((country) => searchPodcastsLive(clean, { country, limit }).catch(() => []))),
+    Promise.all(countries.map(async (country) => {
+      const data = await fetchItunesEndpoint("search", { media: "podcast", entity: "podcastEpisode", country, limit: String(limit), term: clean }).catch(() => null);
+      return (Array.isArray(data?.results) ? data.results : []).map(normalizeItunesEpisode).filter(Boolean);
+    }))
+  ]);
+  const dedupe = (lists, key) => [...new Map(lists.flat().map((x) => [key(x), x])).values()];
+  return {
+    shows: dedupe(showLists, (x) => (x.feedUrl || x.id).toLowerCase()).slice(0, limit),
+    episodes: dedupe(epLists, (x) => x.id).slice(0, limit)
+  };
 }
 
 async function lookupPodcastById(podcastId) {
@@ -3939,6 +3986,8 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 }
 
 export const PodcastEngine = {
+  searchGlobal: searchGlobalPodcasts,
+  toggleSubscription: togglePodcastSubscription,
   renderPodcastHome,
   renderShowDetail,
   renderEpisodeDetail,

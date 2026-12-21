@@ -73,3 +73,8 @@ console.log("saad galaxy search OK");
 assert.ok(!/html\[data-sfq-surface="saad"\] body\.is-search-page \.search-page \.search-bar-row \{/.test(css), "sticky top-bar rule must exclude floating capsule");
 assert.match(css, /html\[data-sfq-surface="saad"\] body\.is-search-page \.search-page \.search-bar-row\.search-bottom-bar\{position:fixed!important/);
 assert.match(css, /search-bottom-bar\{[^}]*padding:0!important[^}]*background:transparent!important[^}]*border:0!important/);
+// حارس عمق البودكاست العالمي ومسافة بطاقات الاقتراح
+const podEngine = fs.readFileSync(new URL("../www/js/podcast-engine.js", import.meta.url), "utf8");
+assert.ok(podEngine.includes("searchGlobal: searchGlobalPodcasts") && podEngine.includes('entity: "podcastEpisode"'), "global podcast shows+episodes search exported");
+assert.ok(js.includes("globalPodSectionHtml") && js.includes("data-global-sub") && js.includes("data-global-play"), "full global podcast cards in search");
+assert.match(css, /\.search-page \.ss-terms\{gap:6px\}/);

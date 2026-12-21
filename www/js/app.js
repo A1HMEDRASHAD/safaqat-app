@@ -54,7 +54,7 @@ import {
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js?v=20261221dl1";
 import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
-import { PodcastEngine } from "./podcast-engine.js";
+import { PodcastEngine } from "./podcast-engine.js?v=20261221podsearch1";
 import { LibraryEngine } from "./library-engine.js";
 import { AuthorPortal } from "./author-portal.js?v=20261221r2";
 import { SettingsEngine } from "./settings-engine.js?v=20261221r2";
@@ -1499,6 +1499,135 @@ function bindSaadSearchIdleExtras() {
   });
 }
 
+/* بحث البودكاست العالمي: دليل Apple Podcasts كاملاً داخل بحث SAAD،
+   بطاقات برامج وحلقات كاملة كبطاقات الكتب، لا اشتراكات المستخدم فقط. */
+const globalPodSearch = { q: "", shows: [], episodes: [], loading: false, timer: 0, seq: 0 };
+function saadGlobalPodWanted(rawQuery) {
+  return rawQuery.trim().length >= 2 && !isKidsModeActive() && !searchState.freeOnly && !searchState.offlineOnly
+    && ["all", "podcast", "episode"].includes(searchState.filter)
+    && typeof Engines.podcast?.searchGlobal === "function";
+}
+function scheduleGlobalPodSearch(rawQuery) {
+  const q = rawQuery.trim();
+  if (!saadGlobalPodWanted(q) || globalPodSearch.q === q) return;
+  clearTimeout(globalPodSearch.timer);
+  globalPodSearch.timer = setTimeout(async () => {
+    const seq = ++globalPodSearch.seq;
+    globalPodSearch.loading = true;
+    try {
+      const res = await Engines.podcast.searchGlobal(q, { limit: 18 });
+      if (seq !== globalPodSearch.seq) return;
+      globalPodSearch.q = q;
+      globalPodSearch.shows = res.shows || [];
+      globalPodSearch.episodes = res.episodes || [];
+    } catch (_) {
+      if (seq !== globalPodSearch.seq) return;
+      globalPodSearch.q = q; globalPodSearch.shows = []; globalPodSearch.episodes = [];
+    } finally {
+      if (seq === globalPodSearch.seq) {
+        globalPodSearch.loading = false;
+        if (parseRoute().page === "search" && els.searchInput.value.trim() === q) renderSmartSearchResults();
+      }
+    }
+  }, 450);
+}
+function saadPodDate(ms) {
+  if (!ms) return "";
+  try { return new Date(ms).toLocaleDateString("ar", { year: "numeric", month: "short", day: "numeric" }); } catch (_) { return ""; }
+}
+function saadPodDuration(sec) {
+  const m = Math.round(Number(sec || 0) / 60);
+  if (!m) return "";
+  return m >= 60 ? `${Math.floor(m / 60)} س ${m % 60 ? `${m % 60} د` : ""}`.trim() : `${m} دقيقة`;
+}
+function globalPodLists(rawQuery, timeWindowMs) {
+  if (globalPodSearch.q !== rawQuery.trim() || !saadGlobalPodWanted(rawQuery)) return { shows: [], episodes: [], loading: globalPodSearch.loading };
+  const inTime = (ms) => !timeWindowMs || Number(ms || 0) >= Date.now() - timeWindowMs;
+  let shows = globalPodSearch.shows.filter((x) => inTime(x.releaseDateMs));
+  let episodes = globalPodSearch.episodes.filter((x) => inTime(x.pubDateMs));
+  if (searchState.sort === "newest") {
+    shows = [...shows].sort((a, b) => (b.releaseDateMs || 0) - (a.releaseDateMs || 0));
+    episodes = [...episodes].sort((a, b) => (b.pubDateMs || 0) - (a.pubDateMs || 0));
+  } else if (searchState.sort === "popularity") {
+    shows = [...shows].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0));
+  } else if (searchState.sort === "title" || searchState.sort === "title-desc") {
+    const dir = searchState.sort === "title" ? 1 : -1;
+    shows = [...shows].sort((a, b) => dir * String(a.title).localeCompare(String(b.title), "ar"));
+    episodes = [...episodes].sort((a, b) => dir * String(a.title).localeCompare(String(b.title), "ar"));
+  }
+  return { shows, episodes, loading: false };
+}
+function globalPodShowCardHtml(show) {
+  const isSub = Store.podcastSubscriptions.some((x) => String(x.id) === String(show.id));
+  const meta = [show.genre, show.trackCount ? `${show.trackCount} حلقة` : "", saadPodDate(show.releaseDateMs)].filter(Boolean).join(" • ");
+  return `
+    <article class="ss-pod-card ss-focusable" data-global-show="${escapeHtml(show.id)}" role="button" tabindex="0">
+      <span class="ss-pod-art">${show.artwork ? `<img src="${escapeHtml(show.artwork)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((show.title || "ب").charAt(0))}</span>`}
+        <button type="button" class="ss-pod-sub ${isSub ? "is-sub" : ""}" data-global-sub="${escapeHtml(show.id)}" aria-label="${isSub ? "مشترك" : "اشتراك"}"><i data-lucide="${isSub ? "check" : "plus"}"></i></button>
+      </span>
+      <strong class="dir-auto">${escapeHtml(show.title)}</strong>
+      <small class="dir-auto">${escapeHtml(show.author || "برنامج صوتي")}</small>
+      ${meta ? `<small class="ss-pod-meta dir-auto">${escapeHtml(meta)}</small>` : ""}
+      ${isSub ? `<span class="ss-pod-badge">مشترك</span>` : ""}
+    </article>`;
+}
+function globalPodEpisodeCardHtml(ep) {
+  const meta = [ep.podcastTitle, saadPodDate(ep.pubDateMs), saadPodDuration(ep.durationSec), ep.genre].filter(Boolean).join(" • ");
+  return `
+    <article class="ss-ep-card ss-focusable" data-global-ep="${escapeHtml(ep.id)}" role="button" tabindex="0">
+      ${ep.artwork ? `<img src="${escapeHtml(ep.artwork)}" alt="" loading="lazy" />` : `<span class="ss-ep-fallback">${escapeHtml((ep.title || "ح").charAt(0))}</span>`}
+      <span class="ss-ep-body">
+        <strong class="dir-auto">${escapeHtml(ep.title)}</strong>
+        <small class="dir-auto">${escapeHtml(meta)}</small>
+        ${ep.description ? `<small class="ss-ep-desc dir-auto">${escapeHtml(ep.description.slice(0, 140))}</small>` : ""}
+      </span>
+      <button type="button" class="ss-ep-play" data-global-play="${escapeHtml(ep.id)}" aria-label="تشغيل الحلقة"><i data-lucide="play"></i></button>
+    </article>`;
+}
+function globalPodSectionHtml(gp) {
+  if (gp.loading) return `<div class="ss-group-label">بودكاست عالمي</div><div class="ss-pod-loading"><i data-lucide="loader-2" class="pod-spin-icon"></i><span>نبحث في دليل البودكاست العالمي…</span></div>`;
+  const showShows = searchState.filter !== "episode" && gp.shows.length;
+  const showEps = searchState.filter !== "podcast" && gp.episodes.length;
+  if (!showShows && !showEps) return "";
+  return `
+    ${showShows ? `<div class="ss-group-label">بودكاست عالمي</div><div class="ss-books ss-grid ss-pod-grid">${gp.shows.map(globalPodShowCardHtml).join("")}</div>` : ""}
+    ${showEps ? `<div class="ss-group-label">حلقات من العالم</div><div class="ss-ep-list">${gp.episodes.map(globalPodEpisodeCardHtml).join("")}</div>` : ""}`;
+}
+function bindGlobalPodCards(gp, rawQuery) {
+  const showById = new Map(gp.shows.map((x) => [String(x.id), x]));
+  const epById = new Map(gp.episodes.map((x) => [String(x.id), x]));
+  els.searchResults.querySelectorAll("[data-global-show]").forEach((card) => {
+    const go = () => { recordRecentSearch(rawQuery).catch(() => {}); navigate(`podcast/${encodeURIComponent(card.getAttribute("data-global-show"))}`); };
+    card.addEventListener("click", (e) => { if (!e.target.closest("[data-global-sub]")) go(); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  els.searchResults.querySelectorAll("[data-global-sub]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const show = showById.get(btn.getAttribute("data-global-sub"));
+      if (!show || typeof Engines.podcast?.toggleSubscription !== "function") return;
+      btn.disabled = true;
+      try {
+        const added = await Engines.podcast.toggleSubscription(show);
+        showToast(added ? `تم الاشتراك في «${show.title}».` : `تم إلغاء الاشتراك في «${show.title}».`, "success", 2000);
+      } catch (_) { showToast("تعذر تحديث الاشتراك.", "danger", 2000); }
+      renderSmartSearchResults();
+    });
+  });
+  els.searchResults.querySelectorAll("[data-global-ep]").forEach((card) => {
+    const go = () => { recordRecentSearch(rawQuery).catch(() => {}); navigate(`episode/${encodeURIComponent(card.getAttribute("data-global-ep"))}`); };
+    card.addEventListener("click", (e) => { if (!e.target.closest("[data-global-play]")) go(); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  els.searchResults.querySelectorAll("[data-global-play]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const ep = epById.get(btn.getAttribute("data-global-play"));
+      if (ep) await Engines.podcast.player.playEpisode(ep, { ctx: getAppContext() });
+    });
+  });
+}
+
 function renderSmartSearchResults() {
   const typedQuery = els.searchInput.value.trim();
   const isTyping = typedQuery.length > 0;
@@ -1677,10 +1806,15 @@ function renderSmartSearchResults() {
     return true;
   });
 
+  scheduleGlobalPodSearch(rawQuery);
+  const gp = globalPodLists(rawQuery, timeWindowMs);
   const counts = { all: rankedAll.length, book: 0, author: 0, podcast: 0, episode: 0, local: 0 };
   for (const { item } of rankedAll) {
     if (counts[item.type] !== undefined) counts[item.type] += 1;
   }
+  counts.podcast += gp.shows.length;
+  counts.episode += gp.episodes.length;
+  counts.all += gp.shows.length + gp.episodes.length;
 
   let matched = searchState.filter === "all"
     ? [...rankedAll]
@@ -1700,10 +1834,11 @@ function renderSmartSearchResults() {
   syncSaadSearchControlsUI(counts, showSubtools);
 
   const visibleMatched = matched.slice(0, searchState.limit);
+  const globalCount = (searchState.filter === "podcast" ? gp.shows.length : searchState.filter === "episode" ? gp.episodes.length : searchState.filter === "all" ? gp.shows.length + gp.episodes.length : 0);
   if (countEl) {
     countEl.textContent = matched.length > visibleMatched.length
-      ? `عرض ${visibleMatched.length} من ${matched.length} نتيجة`
-      : `${matched.length} نتيجة`;
+      ? `عرض ${visibleMatched.length + globalCount} من ${matched.length + globalCount} نتيجة`
+      : `${matched.length + globalCount} نتيجة`;
   }
 
   const hasMore = matched.length > visibleMatched.length;
@@ -1715,7 +1850,7 @@ function renderSmartSearchResults() {
 
   const suggestions = isTyping ? buildSmartSuggestions(pool, rawQuery, { limit: 7 }) : [];
 
-  if (matched.length === 0 && suggestions.length === 0) {
+  if (matched.length === 0 && suggestions.length === 0 && !gp.shows.length && !gp.episodes.length && !gp.loading) {
     const emptyIdleRecents = showingLastResults && getSaadSearchSettings().showRecents ? Store.recentSearches || [] : [];
     els.searchResults.innerHTML = `
       ${showingLastResults ? `<div class="search-last-head"><strong>آخر نتائج بحث</strong><span class="search-last-term dir-auto">${escapeHtml(rawQuery)}</span></div>` : ""}
@@ -1766,7 +1901,7 @@ function renderSmartSearchResults() {
   } else if (searchState.filter === "all" && searchState.sort === "relevance") {
     const authors = visibleMatched.filter(({ item }) => item.type === "author");
     const books = visibleMatched.filter(({ item }) => item.type === "book");
-    const rest = visibleMatched.filter(({ item }) => item.type !== "author" && item.type !== "book");
+    const rest = visibleMatched.filter(({ item }) => !["author", "book", "podcast", "episode"].includes(item.type));
     bodyHtml = `
       ${authors.length ? `<div class="ss-group-label">المؤلفون</div><div class="ss-authors">${authors.map(({ item }) => `
         <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
@@ -1780,6 +1915,7 @@ function renderSmartSearchResults() {
           <strong class="dir-auto">${escapeHtml(item.title)}</strong>
           <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
         </button>`).join("")}</div>` : ""}
+      ${globalPodSectionHtml(gp)}
       ${rest.length ? `<div class="ss-group-label">نتائج أخرى</div>${rest.map(rowHtml).join("")}` : ""}
     `;
   } else if (searchState.filter === "author") {
@@ -1796,9 +1932,12 @@ function renderSmartSearchResults() {
         <strong class="dir-auto">${escapeHtml(item.title)}</strong>
         <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
       </button>`).join("")}</div>`;
+  } else if (searchState.filter === "podcast" || searchState.filter === "episode") {
+    bodyHtml = `${globalPodSectionHtml(gp)}${visibleMatched.length ? `<div class="ss-group-label">من اشتراكاتك ومحفوظاتك</div><div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>` : ""}`;
   } else {
-    bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>`;
+    bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>${searchState.filter === "all" ? globalPodSectionHtml(gp) : ""}`;
   }
+  if (!bodyHtml.trim() && gp.loading) bodyHtml = globalPodSectionHtml(gp);
 
   const idleSettings = getSaadSearchSettings();
   const idleRecents = showingLastResults && idleSettings.showRecents ? Store.recentSearches || [] : [];
@@ -1830,6 +1969,7 @@ function renderSmartSearchResults() {
       els.searchInput.focus();
     });
   });
+  bindGlobalPodCards(gp, rawQuery);
   els.searchResults.querySelectorAll("[data-result-idx]").forEach((row) => {
     const go = () => {
       const target = visibleMatched[Number(row.getAttribute("data-result-idx"))]?.item;
