@@ -51,10 +51,21 @@ assert.ok(!js.includes("getUserMedia"), "voice meter must not compete with recog
 assert.ok(html.includes('id="search-voice-lang-row"') && html.includes("لغة الكتابة بالصوت"));
 // ترتيب الصفحة: النتائج أولاً، الفلاتر تحت، والسجل آخر لوحة الفراغ
 assert.ok(html.indexOf('id="smart-global-results"') < html.indexOf('class="search-tools"'), "results before filters");
-assert.ok(js.indexOf('aria-label="وسوم رائجة"') < js.indexOf('aria-label="عمليات بحث أخيرة"'), "history last");
+assert.ok(js.indexOf('aria-label="وسوم رائجة"') < js.indexOf('aria-label="عمليات بحث أخيرة"', js.indexOf('aria-label="وسوم رائجة"')), "history last");
 // زجاج شفاف: كبسولات وشريط عائم بلا شريط خلفه
 assert.match(css, /\.search-bottom-bar \.search-field-shell\{background:rgba\(36,26,30,\.32\)!important;backdrop-filter:blur\(28px\)/);
 assert.match(css, /search-bottom-bar::before,body\.is-search-page \.search-page \.search-bar-row\.search-bottom-bar::after\{content:none!important/);
 assert.match(css, /\.search-voice-lang-chip\.is-active\{background:rgba\(196,50,75,\.55\)!important/);
 
 console.log("saad samsung search OK");
+
+// بحث جالكسي الذكي: توقف=آخر النتائج، كتابة=النتائج فقط، بلا فراغ تحت الشريط
+for (const keep of ["saad-last-search", "getSaadLastSearchQuery", "saveSaadLastSearchQuery",
+  "showingLastResults", "آخر نتائج بحث", "is-typing", "btn-search-filters-toggle", "tools-open"]) {
+  assert.ok(js.includes(keep) || html.includes(keep), `galaxy search ${keep}`);
+}
+assert.match(css, /\.search-page\.is-typing:not\(\.tools-open\) \.search-tools\{display:none!important\}/);
+assert.match(css, /body\.is-search-page \.search-page\{box-sizing:border-box;min-height:100dvh;padding-bottom:calc\(82px/);
+assert.match(css, /body\.is-search-page \.search-page-card\{min-height:0\}/);
+assert.ok(js.includes('document.activeElement === els.searchInput'), "kb lift resets when keyboard closed");
+console.log("saad galaxy search OK");

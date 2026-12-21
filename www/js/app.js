@@ -1413,15 +1413,111 @@ window.SaadSetProfilePersona = async function (persona) {
   }
 };
 
+
+/* بحث جالكسي الذكي: عند التوقف آخر نتائج بحث، وعند الكتابة النتائج فقط */
+const SAAD_LAST_SEARCH_KEY = "saad-last-search";
+function getSaadLastSearchQuery() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAAD_LAST_SEARCH_KEY) || "{}");
+    if (saved && typeof saved.q === "string" && saved.q.trim()) return saved.q.trim();
+  } catch (_) {}
+  const first = (Store.recentSearches || [])[0];
+  return String(first?.query ?? first ?? "").trim();
+}
+function saveSaadLastSearchQuery(q) {
+  try { localStorage.setItem(SAAD_LAST_SEARCH_KEY, JSON.stringify({ q, atMs: Date.now() })); } catch (_) {}
+}
+function saadSearchRecentsSectionHtml(recents) {
+  if (!recents.length) return "";
+  return `
+    <section class="search-discover-section search-idle-recents" aria-label="عمليات بحث أخيرة">
+      <div class="search-section-head">
+        <strong class="search-section-title">عمليات بحث أخيرة</strong>
+        <button type="button" class="filter-chip search-mini-btn search-clear-recents-btn" id="btn-clear-recent-searches">مسح الكل</button>
+      </div>
+      <div class="search-chips-wrap search-chips-scroll">
+        ${recents.map((r) => {
+          const rq = String(r?.query ?? r ?? "").trim();
+          return `
+          <span class="search-recent-chip">
+            <button type="button" class="search-recent-term" data-recent-search="${escapeHtml(rq)}">
+              <i data-lucide="history" style="width:14px;height:14px;"></i>
+              <span>${escapeHtml(rq)}</span>
+            </button>
+            <button type="button" class="search-recent-del" data-remove-recent="${escapeHtml(rq)}" aria-label="حذف ${escapeHtml(rq)} من السجل" title="حذف">
+              <i data-lucide="x" style="width:14px;height:14px;"></i>
+            </button>
+          </span>`;
+        }).join("")}
+      </div>
+    </section>`;
+}
+function bindSaadSearchIdleExtras() {
+  els.searchResults.querySelectorAll("[data-search-tag], [data-recent-search]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.getAttribute("data-search-tag") || btn.getAttribute("data-recent-search") || "";
+      els.searchInput.value = val;
+      searchState.limit = SAAD_SEARCH_STEP;
+      recordRecentSearch(val).catch(() => {});
+      syncSaadSearchUrl();
+      renderSmartSearchResults();
+      els.searchInput.focus();
+    });
+  });
+  els.searchResults.querySelectorAll("[data-remove-recent]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      btn.disabled = true;
+      try {
+        await removeRecentSearch(btn.getAttribute("data-remove-recent"));
+        showToast("تم حذف العنصر من سجل البحث.", "default", 2000);
+      } catch (_) {
+        showToast("تعذر حذف العنصر من سجل البحث.", "danger", 2000);
+      } finally { btn.disabled = false; }
+      renderSmartSearchResults();
+    });
+  });
+  els.searchResults.querySelector("#btn-clear-recent-searches")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const ok = await confirmAction({
+      title: "مسح سجل البحث",
+      message: "هل أنت متأكد من مسح كل عمليات البحث الأخيرة؟",
+      confirmLabel: "نعم، امسح الكل",
+      cancelLabel: "تراجع",
+      danger: true
+    });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await clearRecentSearches();
+      try { localStorage.removeItem(SAAD_LAST_SEARCH_KEY); } catch (_) {}
+      showToast("تم مسح سجل البحث.", "default", 2200);
+    } catch (_) {
+      showToast("تعذر مسح سجل البحث.", "danger", 2200);
+    } finally { btn.disabled = false; }
+    renderSmartSearchResults();
+  });
+}
+
 function renderSmartSearchResults() {
-  const rawQuery = els.searchInput.value.trim();
+  const typedQuery = els.searchInput.value.trim();
+  const isTyping = typedQuery.length > 0;
+  // عند التوقف (لا كتابة) تظهر آخر نتائج بحث؛ وعند بدء الكتابة تختفي
+  // النتائج السابقة والسجل وكل الأدوات، ولا يبقى إلا نتائج ما تبحث عنه.
+  const idleLastQuery = isTyping ? "" : getSaadLastSearchQuery();
+  const rawQuery = typedQuery || idleLastQuery;
+  const showingLastResults = !isTyping && rawQuery.length > 0;
+  els.searchPage.classList.toggle("is-typing", isTyping);
+  els.searchPage.classList.toggle("is-idle-last", showingLastResults);
+  if (!isTyping) els.searchPage.classList.remove("tools-open");
+  document.getElementById("btn-search-filters-toggle")?.classList.toggle("has-active-filters", isSaadSearchModified());
   els.btnClearSearch.classList.toggle("hidden", !els.searchInput.value);
   const countEl = document.getElementById("search-result-count");
   const loadMoreWrap = document.getElementById("search-load-more-wrap");
   const loadMoreBtn = document.getElementById("btn-search-load-more");
 
   const normQ = normalizeSearchText(rawQuery);
-  if (normQ.length < 2) {
+  if (normQ.length < 1) {
     if (countEl) countEl.textContent = "";
     loadMoreWrap?.classList.add("hidden");
     syncSaadSearchControlsUI(null, false);
@@ -1571,6 +1667,7 @@ function renderSmartSearchResults() {
     return;
   }
 
+  if (isTyping && normQ.length >= 2) saveSaadLastSearchQuery(rawQuery);
   const pool = buildSearchPool();
   const timeWindowMs = { today: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[searchState.time] || 0;
   const rankedAll = rankSearchItems(pool, rawQuery, { limit: Math.max(pool.length, 500) }).filter(({ item }) => {
@@ -1616,10 +1713,12 @@ function renderSmartSearchResults() {
     loadMoreBtn.innerHTML = `<span>عرض المزيد (${Math.min(SAAD_SEARCH_STEP, rem)} من ${rem})</span>`;
   }
 
-  const suggestions = buildSmartSuggestions(pool, rawQuery, { limit: 7 });
+  const suggestions = isTyping ? buildSmartSuggestions(pool, rawQuery, { limit: 7 }) : [];
 
   if (matched.length === 0 && suggestions.length === 0) {
+    const emptyIdleRecents = showingLastResults && getSaadSearchSettings().showRecents ? Store.recentSearches || [] : [];
     els.searchResults.innerHTML = `
+      ${showingLastResults ? `<div class="search-last-head"><strong>آخر نتائج بحث</strong><span class="search-last-term dir-auto">${escapeHtml(rawQuery)}</span></div>` : ""}
       <div class="empty-state-card sfq-empty-state" data-sfq-pilot="empty-state-task7">
         <div class="empty-state-icon sfq-empty-state__icon"><i data-lucide="search-x"></i></div>
         <h3 class="empty-state-title sfq-empty-state__title">لم نجد نتائج مطابقة</h3>
@@ -1627,6 +1726,10 @@ function renderSmartSearchResults() {
         ${isSaadSearchModified() ? `<button type="button" class="filter-chip" id="btn-empty-reset-search" style="margin-top:10px;"><i data-lucide="rotate-ccw"></i><span>عرض كل النتائج</span></button>` : ""}
       </div>
     `;
+    if (showingLastResults) {
+      els.searchResults.insertAdjacentHTML("beforeend", saadSearchRecentsSectionHtml(emptyIdleRecents));
+      bindSaadSearchIdleExtras();
+    }
     els.searchResults.querySelector("#btn-empty-reset-search")?.addEventListener("click", resetSaadSearchFilters);
     refreshIcons(els.searchResults);
     return;
@@ -1697,7 +1800,10 @@ function renderSmartSearchResults() {
     bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>`;
   }
 
+  const idleSettings = getSaadSearchSettings();
+  const idleRecents = showingLastResults && idleSettings.showRecents ? Store.recentSearches || [] : [];
   els.searchResults.innerHTML = `
+    ${showingLastResults ? `<div class="search-last-head"><strong>آخر نتائج بحث</strong><span class="search-last-term dir-auto">${escapeHtml(rawQuery)}</span></div>` : ""}
     ${suggestions.length ? `<div class="ss-terms" role="listbox" aria-label="اقتراحات البحث">${suggestions.map((sg) => `
       <button type="button" class="ss-term ss-focusable" data-ss-term="${escapeHtml(sg.text)}">
         <i data-lucide="${sg.kind === "tag" ? "hash" : "search"}"></i>
@@ -1705,9 +1811,11 @@ function renderSmartSearchResults() {
         <span class="ss-term-kind">${sg.kind === "tag" ? "هاشتاق" : "اقتراح"}</span>
       </button>`).join("")}</div>` : ""}
     ${bodyHtml}
+    ${showingLastResults ? saadSearchRecentsSectionHtml(idleRecents) : ""}
   `;
 
   bindHorizontalCapsuleDrag(els.searchResults);
+  if (showingLastResults) bindSaadSearchIdleExtras();
   refreshIcons(els.searchResults);
 
   els.searchResults.querySelector("#btn-empty-reset-search")?.addEventListener("click", resetSaadSearchFilters);
@@ -2431,11 +2539,21 @@ function bindGlobalEvents() {
   const syncSearchBottomBar = () => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const lift = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    const lift = document.activeElement === els.searchInput
+      ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
+      : 0;
     document.documentElement.style.setProperty("--search-kb-lift", `${Math.round(lift)}px`);
   };
   window.visualViewport?.addEventListener("resize", syncSearchBottomBar);
   window.visualViewport?.addEventListener("scroll", syncSearchBottomBar);
+  els.searchInput?.addEventListener("blur", () => {
+    document.documentElement.style.setProperty("--search-kb-lift", "0px");
+  });
+  els.searchInput?.addEventListener("focus", syncSearchBottomBar);
+  document.getElementById("btn-search-filters-toggle")?.addEventListener("click", (e) => {
+    const open = els.searchPage.classList.toggle("tools-open");
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+  });
   syncSearchBottomBar();
   document.getElementById("btn-search-load-more")?.addEventListener("click", () => {
     searchState.limit += SAAD_SEARCH_STEP;

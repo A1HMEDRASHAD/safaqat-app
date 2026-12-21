@@ -2704,3 +2704,23 @@ html[data-sfq-theme="light"] .search-bottom-bar .search-field-shell{background:r
 .search-voice-lang-setting{flex-wrap:wrap;cursor:default}
 .search-voice-lang-row{justify-content:flex-end}
 .search-voice-lang-chip{min-height:38px;padding-inline:14px;font-size:.85rem}
+
+/* بحث جالكسي الذكي 2026-12-21: توقف=آخر النتائج، كتابة=النتائج فقط، بلا فراغ تحت الشريط */
+.search-filters-toggle{display:none}
+.search-page.is-typing .search-filters-toggle{display:inline-flex;position:relative}
+.search-filters-toggle.has-active-filters::after{content:"";position:absolute;top:7px;inset-inline-end:9px;width:8px;height:8px;border-radius:50%;background:#C4324B}
+.search-page.is-typing:not(.tools-open) .search-tools{display:none!important}
+.search-last-head{display:flex;align-items:center;gap:10px;padding:6px 2px 2px;color:#F5ECE6}
+html[data-sfq-theme="light"] .search-last-head{color:#211417}
+.search-last-head strong{font-family:var(--font-display);font-size:1.02rem;font-weight:800}
+.search-last-term{padding:5px 13px;border-radius:9999px;font-size:.86rem;font-weight:700;background:rgba(196,50,75,.16);color:#EC6B7E;border:1px solid rgba(236,107,126,.35)}
+html[data-sfq-theme="light"] .search-last-term{color:#A3243A;border-color:rgba(196,50,75,.30)}
+.search-idle-recents{margin-top:22px;padding:16px;border-radius:24px;background:rgba(36,26,30,.34)!important;backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:1px solid rgba(245,236,230,.16)}
+html[data-sfq-theme="light"] .search-idle-recents{background:rgba(255,255,255,.34)!important;border-color:rgba(255,255,255,.65)}
+/* لا مساحة فارغة تحت الشريط العائم: خلوص واحد بقدر الشريط، والبطاقة لا تفيض عن الشاشة */
+body.is-search-page .search-page{box-sizing:border-box;min-height:100dvh;padding-bottom:calc(82px + var(--safe-bottom,0px))}
+body.is-search-page .search-page-card{min-height:0}
+.search-page .search-tools{padding-bottom:14px}
+body.is-search-page .search-results{padding-bottom:10px}
+.search-topbar .search-settings-btn{white-space:nowrap;padding-inline:13px}
+.search-topbar{gap:8px}
