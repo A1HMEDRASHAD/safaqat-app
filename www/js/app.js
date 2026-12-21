@@ -993,10 +993,16 @@ function applyAppChrome() {
   const siteName = Store.labels?.siteName || "دار صفقات كتابية للنشر والتوزيع";
   const year = new Date().getFullYear();
 
-  const logoSrc = getBrandLogoUrl();
+  const OFFICIAL_LOGO = "https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png";
   if (els.bannerLogoImg) {
     els.bannerLogoImg.alt = siteName;
-    bindImageWithFallback(els.bannerLogoImg, els.bannerLogoFallback, logoSrc);
+    els.bannerLogoImg.classList.remove("hidden");
+    els.bannerLogoImg.onerror = () => {
+      if (els.bannerLogoImg.getAttribute("src") !== OFFICIAL_LOGO) els.bannerLogoImg.src = OFFICIAL_LOGO;
+      els.bannerLogoImg.classList.remove("hidden");
+    };
+    const logoSrc = getBrandLogoUrl() || OFFICIAL_LOGO;
+    if (els.bannerLogoImg.getAttribute("src") !== logoSrc) els.bannerLogoImg.src = logoSrc;
   }
 
   const avatarSrc = getUserAvatarUrl();
