@@ -635,6 +635,7 @@ import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.FragmentActivity;
 
@@ -675,6 +676,21 @@ public class SaadNativePlugin extends Plugin {
     private static volatile String cloudShieldBookId = "";
     private java.util.function.Consumer<Integer> recordingCallback = null;
     public static boolean isCloudShieldActive() { return cloudShieldActive; }
+    /* Task 4 reader ergonomics desired-state (restored on resume, released on pause).
+       Only FLAG_KEEP_SCREEN_ON / brightness / immersive are touched here;
+       FLAG_SECURE (Task 3) is never cleared by this layer. */
+    private static volatile boolean volumeNavActive = false;
+    private static volatile boolean keepScreenOnDesired = false;
+    private static volatile boolean immersiveDesired = false;
+    private static volatile String brightnessMode = "system";
+    private static volatile float brightnessValue = 0.7f;
+    private static volatile long lastVolumeKeyMs = 0;
+    public static boolean isVolumeNavActive() { return volumeNavActive; }
+    public static boolean acceptVolumeKey() {
+        long now = System.currentTimeMillis();
+        if (now - lastVolumeKeyMs < 140) return false;
+        lastVolumeKeyMs = now; return true;
+    }
 
     @Override
     public void load() {
@@ -1055,6 +1071,7 @@ public class SaadNativePlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
+        applyErgonomicsOnResume();
         JSObject data = new JSObject();
         data.put("type", "appStateChanged");
         data.put("state", "resumed");
@@ -1077,6 +1094,7 @@ public class SaadNativePlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
+        releaseErgonomicsOnPause();
         cancelSpeechRecognitionLocked(true);
         JSObject data = new JSObject();
         data.put("type", "appStateChanged");
@@ -1223,6 +1241,91 @@ public class SaadNativePlugin extends Plugin {
             } catch (Exception e) {
                 call.reject("Failed to toggle FLAG_KEEP_SCREEN_ON: " + e.getMessage());
             }
+        });
+    }
+
+    /* Task 4: reader ergonomics (keep-on alias, volume nav, brightness,
+       immersive, display metrics). Window ops on UI thread only. */
+    @PluginMethod public void setKeepScreenOn(PluginCall call) {
+        keepScreenOnDesired = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        setKeepAwake(call);
+    }
+    @PluginMethod public void setVolumeKeyNavigation(PluginCall call) {
+        volumeNavActive = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        JSObject r = new JSObject(); r.put("enabled", volumeNavActive); call.resolve(r);
+    }
+    @PluginMethod public void setReaderBrightness(PluginCall call) {
+        brightnessMode = "custom".equals(call.getString("mode", "system")) ? "custom" : "system";
+        Double v = call.getDouble("value", 0.7);
+        brightnessValue = (float) Math.max(0.02, Math.min(1.0, v == null ? 0.7 : v));
+        Activity a = getActivity(); if (a == null) { call.reject("Activity unavailable"); return; }
+        a.runOnUiThread(() -> { applyBrightness(a);
+            JSObject r = new JSObject(); r.put("mode", brightnessMode); r.put("value", brightnessValue); call.resolve(r); });
+    }
+    @PluginMethod public void getReaderBrightness(PluginCall call) {
+        JSObject r = new JSObject(); r.put("mode", brightnessMode); r.put("value", brightnessValue); call.resolve(r);
+    }
+    private void applyBrightness(Activity a) {
+        WindowManager.LayoutParams lp = a.getWindow().getAttributes();
+        lp.screenBrightness = "custom".equals(brightnessMode) ? brightnessValue
+            : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        a.getWindow().setAttributes(lp);
+    }
+    @PluginMethod public void setImmersiveMode(PluginCall call) {
+        immersiveDesired = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        Activity a = getActivity(); if (a == null) { call.reject("Activity unavailable"); return; }
+        a.runOnUiThread(() -> { applyImmersive(a, immersiveDesired && !a.isInMultiWindowMode());
+            JSObject r = new JSObject(); r.put("enabled", immersiveDesired); call.resolve(r); });
+    }
+    private void applyImmersive(Activity a, boolean on) {
+        WindowInsetsControllerCompat c = new WindowInsetsControllerCompat(a.getWindow(), a.getWindow().getDecorView());
+        if (on) {
+            c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.hide(WindowInsetsCompat.Type.systemBars());
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars());
+            boolean dark = (a.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            c.setAppearanceLightStatusBars(!dark);
+            c.setAppearanceLightNavigationBars(!dark);
+        }
+    }
+    @PluginMethod public void getDisplayMetrics(PluginCall call) {
+        Activity a = getActivity(); JSObject r = new JSObject();
+        float density = getContext().getResources().getDisplayMetrics().density;
+        r.put("isInMultiWindow", a != null && a.isInMultiWindowMode());
+        r.put("widthDp", Math.round(getContext().getResources().getDisplayMetrics().widthPixels / density));
+        r.put("heightDp", Math.round(getContext().getResources().getDisplayMetrics().heightPixels / density));
+        r.put("orientation", getContext().getResources().getConfiguration().orientation
+            == Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
+        call.resolve(r);
+    }
+    @PluginMethod public void getReaderErgonomicsStatus(PluginCall call) {
+        Activity a = getActivity(); JSObject r = new JSObject();
+        r.put("keepScreenOn", a != null && (a.getWindow().getAttributes().flags
+            & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0);
+        r.put("volumeNavActive", volumeNavActive);
+        r.put("brightnessMode", brightnessMode); r.put("brightnessValue", brightnessValue);
+        r.put("immersiveActive", immersiveDesired);
+        r.put("isInMultiWindow", a != null && a.isInMultiWindowMode());
+        call.resolve(r);
+    }
+    private void releaseErgonomicsOnPause() {
+        Activity a = getActivity(); if (a == null) return;
+        a.runOnUiThread(() -> {
+            a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            WindowManager.LayoutParams lp = a.getWindow().getAttributes();
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+            a.getWindow().setAttributes(lp);
+            applyImmersive(a, false);
+        });
+    }
+    private void applyErgonomicsOnResume() {
+        Activity a = getActivity(); if (a == null) return;
+        a.runOnUiThread(() -> {
+            if (keepScreenOnDesired) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            applyBrightness(a);
+            if (immersiveDesired && !a.isInMultiWindowMode()) applyImmersive(a, true);
         });
     }
 
@@ -1619,6 +1722,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -1716,6 +1820,33 @@ public class MainActivity extends BridgeActivity {
         SaadNativePlugin.notifyNativeEvent(data);
     }
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (SaadNativePlugin.isVolumeNavActive()
+                && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && SaadNativePlugin.acceptVolumeKey()) {
+                JSObject data = new JSObject();
+                data.put("type", "readerVolumeKey");
+                data.put("direction", code == KeyEvent.KEYCODE_VOLUME_DOWN ? "down" : "up");
+                data.put("repeatCount", event.getRepeatCount());
+                SaadNativePlugin.notifyNativeEvent(data);
+            }
+            return true; // swallow DOWN+UP: no volume UI, no device volume change
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode, Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        float density = getResources().getDisplayMetrics().density;
+        JSObject data = new JSObject();
+        data.put("type", "multiWindowChanged");
+        data.put("isInMultiWindow", isInMultiWindowMode);
+        data.put("widthDp", Math.round(getResources().getDisplayMetrics().widthPixels / density));
+        data.put("heightDp", Math.round(getResources().getDisplayMetrics().heightPixels / density));
+        SaadNativePlugin.notifyNativeEvent(data);
+    }
     @Override public void onProvideAssistContent(AssistContent outContent) {
         if (SaadNativePlugin.isCloudShieldActive()) { outContent.setWebUri(null); outContent.setStructuredData(null); return; }
         super.onProvideAssistContent(outContent);
@@ -2212,6 +2343,8 @@ function patchAndroidManifest() {
     parts.add("locale");
     parts.add("layoutDirection");
     parts.add("uiMode");
+    for (const c of ["orientation","keyboardHidden","keyboard","screenSize",
+      "smallestScreenSize","fontScale","screenLayout","density"]) parts.add(c);
     return `android:configChanges="${[...parts].join("|")}"`;
   });
 
@@ -2219,6 +2352,9 @@ function patchAndroidManifest() {
     xml = xml.replace(/<application\b/, `<application android:enableOnBackInvokedCallback="true"`);
   }
   xml = xml.replace(/android:theme="@style\/AppTheme\.NoActionBar"/, 'android:theme="@style/Theme.Saad.Starting"');
+  if (!xml.includes("resizeableActivity")) {
+    xml = xml.replace(/(<activity[^>]*android:name="[^"]*MainActivity")/, '$1 android:resizeableActivity="true"');
+  }
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }

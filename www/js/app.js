@@ -56,7 +56,7 @@ import {
   getNativeBridge
 } from "./native-bridge.js";
 import { DiscoveryEngine } from "./discovery-engine.js?v=20261221dl1";
-import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
+import { ReaderEngine } from "./reader-engine.js?v=20261221task04";
 import { PodcastEngine } from "./podcast-engine.js?v=20261221podsearch1";
 import { LibraryEngine } from "./library-engine.js";
 import { AuthorPortal } from "./author-portal.js?v=20261221r2";

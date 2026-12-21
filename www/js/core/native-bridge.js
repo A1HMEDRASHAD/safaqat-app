@@ -136,6 +136,14 @@ export const NativeAndroidBridge = {
   async enableContentShield(bookId="") { const n=plugin(); return n?.enableContentShield ? n.enableContentShield({bookId}) : null; },
   async disableContentShield() { const n=plugin(); return n?.disableContentShield ? n.disableContentShield() : null; },
   async getContentShieldStatus() { const n=plugin(); return n?.getContentShieldStatus ? n.getContentShieldStatus() : {isCloudShieldActive:false,flagSecureApplied:false}; },
+  isNative() { return state.isNative; },
+  async setKeepScreenOn(enabled) { const n=plugin(); return n?.setKeepScreenOn ? n.setKeepScreenOn({enabled:Boolean(enabled)}) : null; },
+  async setVolumeKeyNavigation(enabled) { const n=plugin(); return n?.setVolumeKeyNavigation ? n.setVolumeKeyNavigation({enabled:Boolean(enabled)}) : null; },
+  async setReaderBrightness(mode, value) { const n=plugin(); return n?.setReaderBrightness ? n.setReaderBrightness({mode, value}) : null; },
+  async getReaderBrightness() { const n=plugin(); return n?.getReaderBrightness ? n.getReaderBrightness() : {mode:"system", value:1}; },
+  async setImmersiveMode(enabled) { const n=plugin(); return n?.setImmersiveMode ? n.setImmersiveMode({enabled:Boolean(enabled)}) : null; },
+  async getDisplayMetrics() { const n=plugin(); return n?.getDisplayMetrics ? n.getDisplayMetrics() : null; },
+  async getReaderErgonomicsStatus() { const n=plugin(); return n?.getReaderErgonomicsStatus ? n.getReaderErgonomicsStatus() : null; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -151,6 +159,7 @@ export const NativeAndroidBridge = {
       systemDark: state.systemDark,
       themeMode: (() => { try { return localStorage.getItem("saad_theme_v1") || "dark"; } catch (_) { return "dark"; } })(),
       hapticsEnabled: (() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })(),
+      readerErgonomics: (typeof window !== "undefined" && window.__SAAD_READER_ERGO__) || null,
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
       recentEvents: AppEventBus.recentEvents(),

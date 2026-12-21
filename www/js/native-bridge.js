@@ -178,6 +178,9 @@ export const ScreenControl = {
     const on = Boolean(enabled);
     const nb = getNativeBridge();
 
+    if (nb?.isNative && nb.SaadNative?.setKeepScreenOn) {
+      try { await nb.SaadNative.setKeepScreenOn({ enabled: on }); return true; } catch (_) {}
+    }
     if (nb?.isNative && nb.KeepAwake) {
       try {
         if (on) await nb.KeepAwake.keepAwake();
