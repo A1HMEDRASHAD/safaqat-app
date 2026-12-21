@@ -9,6 +9,7 @@
 import { AppEventBus, APP_EVENTS } from "../core/event-bus.js";
 import { NativeAndroidBridge } from "../core/native-bridge.js";
 import { isFeatureEnabled } from "../core/feature-flags.js";
+import { syncAutoCatalog, refreshCastState, castHealth } from "./auto-cast.js";
 
 export const MSG = {
   channel: "تشغيل البودكاست",
@@ -121,6 +122,7 @@ export const NativePodcastEngine = {
       if (!d) return;
       if (d.type === "podcastStateChanged") applyState(d.state || d);
       else if (d.type === "podcastProgressTick") applyState(d.state || d, { progressOnly: true });
+      else if (d.type === "castStateChanged") refreshCastState().catch(() => {});
     });
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
@@ -145,6 +147,7 @@ export const NativePodcastEngine = {
       autoPlay: true, playbackSpeed: player.getEffectiveSpeed?.() || 1
     });
     applyState(state);
+    syncAutoCatalog([episode]).catch(() => {});
     return state;
   },
   async play() { applyState(await NativeAndroidBridge.podcastPlay()); },
@@ -164,6 +167,7 @@ export const NativePodcastEngine = {
   health() {
     return {
       podcastEngine: isNativePodcast() ? "media3_native" : "web_audio",
+      autoCast: castHealth(),
       state: lastState
     };
   }

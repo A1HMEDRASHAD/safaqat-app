@@ -3594,6 +3594,14 @@
     "ui.3536": "Podcast playback",
     "ui.3537": "Rewind 15 seconds",
     "ui.3538": "Forward 15 seconds",
-    "ui.3539": "Could not play audio right now, check your connection and try again"
+    "ui.3539": "Could not play audio right now, check your connection and try again",
+    "بث إلى جهاز": "Cast to a device",
+    "جاري الاتصال…": "Connecting…",
+    "متصل بـ": "Connected to",
+    "قطع البث": "Stop casting",
+    "البث يتطلب إنترنت": "Casting needs an internet connection",
+    "لا توجد أجهزة بث قريبة": "No cast devices nearby",
+    "أحدث الحلقات": "Latest episodes",
+    "البرامج": "Shows"
   }
 }

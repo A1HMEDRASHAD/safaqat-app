@@ -28,6 +28,8 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -116,6 +118,109 @@ public class SaadMediaService extends Service {
 
     public static boolean isRunning() {
         return running;
+    }
+
+
+    /* Task 8: Android Auto browse tree (podcast only). The web layer syncs
+       known episodes (current + queue + history) into app-private prefs;
+       the car browses continue/latest/shows even with the app closed.
+       Cloud books never enter this catalog (Task 3 shield untouched). */
+    private static final String AUTO_PREFS = "saad_auto_catalog";
+    public static void saveAutoCatalog(Context ctx, String json) {
+        try { ctx.getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE)
+            .edit().putString("episodes", json == null ? "[]" : json).apply(); } catch (Exception ignored) {}
+    }
+    public static void mergeAutoEpisode(Context ctx, JSONObject ep) {
+        try {
+            JSONArray cur = loadAutoCatalog(ctx);
+            JSONArray out = new JSONArray();
+            out.put(ep);
+            for (int i = 0; i < cur.length() && out.length() < 60; i++) {
+                JSONObject o = cur.optJSONObject(i);
+                if (o != null && !ep.optString("id").equals(o.optString("id"))) out.put(o);
+            }
+            saveAutoCatalog(ctx, out.toString());
+        } catch (Exception ignored) {}
+    }
+    private static JSONArray loadAutoCatalog(Context ctx) {
+        try {
+            String raw = ctx.getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE).getString("episodes", "[]");
+            return new JSONArray(raw == null ? "[]" : raw);
+        } catch (Exception e) { return new JSONArray(); }
+    }
+    private MediaItem autoFolder(String id, int titleRes) {
+        return new MediaItem.Builder().setMediaId(id)
+            .setMediaMetadata(new MediaMetadata.Builder()
+                .setTitle(getString(titleRes)).setIsBrowsable(true).setIsPlayable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
+            .build();
+    }
+    private MediaItem autoEpisode(JSONObject o, boolean withUri) {
+        String cover = o.optString("coverUrl", "");
+        MediaMetadata meta = new MediaMetadata.Builder()
+            .setTitle(o.optString("title", ""))
+            .setArtist(o.optString("showTitle", ""))
+            .setAlbumTitle(o.optString("showTitle", ""))
+            .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
+            .setIsBrowsable(false).setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build();
+        MediaItem.Builder b = new MediaItem.Builder()
+            .setMediaId("ep:" + o.optString("id", "")).setMediaMetadata(meta);
+        String url = o.optString("audioUrl", "");
+        if (withUri && !url.isEmpty()) b.setUri(Uri.parse(url));
+        return b.build();
+    }
+    private List<MediaItem> autoChildren(String parentId) {
+        List<MediaItem> out = new ArrayList<>();
+        JSONArray eps = loadAutoCatalog(this);
+        if ("saad_root".equals(parentId)) {
+            boolean anyContinue = false;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o != null && o.optLong("positionMs", 0) > 5000) { anyContinue = true; break; }
+            }
+            if (anyContinue) out.add(autoFolder("saad_continue", R.string.saad_auto_continue));
+            out.add(autoFolder("saad_latest", R.string.saad_auto_latest));
+            out.add(autoFolder("saad_shows", R.string.saad_auto_shows));
+            return out;
+        }
+        if ("saad_shows".equals(parentId)) {
+            Map<String, JSONObject> shows = new LinkedHashMap<>();
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o == null) continue;
+                String show = o.optString("showTitle", "");
+                if (!show.isEmpty() && !shows.containsKey(show)) shows.put(show, o);
+            }
+            for (Map.Entry<String, JSONObject> e : shows.entrySet()) {
+                String cover = e.getValue().optString("coverUrl", "");
+                out.add(new MediaItem.Builder().setMediaId("show:" + e.getKey())
+                    .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.getKey())
+                        .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
+                        .setIsBrowsable(true).setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
+                    .build());
+            }
+            return out;
+        }
+        for (int i = 0; i < eps.length(); i++) {
+            JSONObject o = eps.optJSONObject(i);
+            if (o == null || o.optString("audioUrl", "").isEmpty()) continue;
+            if ("saad_continue".equals(parentId) && o.optLong("positionMs", 0) <= 5000) continue;
+            if (parentId.startsWith("show:")
+                    && !parentId.substring(5).equals(o.optString("showTitle", ""))) continue;
+            out.add(autoEpisode(o, false));
+        }
+        return out;
+    }
+    private JSONObject autoFind(String mediaId) {
+        String id = mediaId != null && mediaId.startsWith("ep:") ? mediaId.substring(3) : mediaId;
+        JSONArray eps = loadAutoCatalog(this);
+        for (int i = 0; i < eps.length(); i++) {
+            JSONObject o = eps.optJSONObject(i);
+            if (o != null && id != null && id.equals(o.optString("id", ""))) return o;
+        }
+        return null;
     }
 
     @Override
@@ -627,8 +732,10 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.CommandButton;
 import androidx.media3.session.DefaultMediaNotificationProvider;
+import androidx.media3.common.MediaItem;
+import androidx.media3.session.LibraryResult;
+import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
-import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionResult;
 
@@ -638,13 +745,19 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.safaqatkitabiya.saad.MainActivity;
 import com.safaqatkitabiya.saad.R;
 
-import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-public class SaadMediaSessionService extends MediaSessionService {
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class SaadMediaSessionService extends MediaLibraryService {
     public static final String CHANNEL_ID = "saad_podcast_playback";
     private static final String CMD_REWIND = "saad_rewind_15";
     private static final String CMD_FORWARD = "saad_forward_15";
-    private MediaSession mediaSession;
+    private MediaLibrarySession mediaSession;
     private ExoPlayer player;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static volatile long sleepDeadlineMs = 0L;
@@ -718,9 +831,59 @@ public class SaadMediaSessionService extends MediaSessionService {
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent sessionActivity = PendingIntent.getActivity(
             this, 7107, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        mediaSession = new MediaSession.Builder(this, player)
-            .setSessionActivity(sessionActivity)
-            .setCallback(new MediaSession.Callback() {
+        mediaSession = new MediaLibrarySession.Builder(this, player, new MediaLibrarySession.Callback() {
+                @Override
+                public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
+                        MediaLibrarySession session, MediaSession.ControllerInfo browser,
+                        @Nullable LibraryParams params) {
+                    MediaItem root = new MediaItem.Builder().setMediaId("saad_root")
+                        .setMediaMetadata(new MediaMetadata.Builder()
+                            .setTitle(getString(R.string.saad_auto_root))
+                            .setIsBrowsable(true).setIsPlayable(false)
+                            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
+                        .build();
+                    return Futures.immediateFuture(LibraryResult.ofItem(root, params));
+                }
+                @Override
+                public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetChildren(
+                        MediaLibrarySession session, MediaSession.ControllerInfo browser,
+                        String parentId, int page, int pageSize, @Nullable LibraryParams params) {
+                    return Futures.immediateFuture(
+                        LibraryResult.ofItemList(ImmutableList.copyOf(autoChildren(parentId)), params));
+                }
+                @Override
+                public ListenableFuture<LibraryResult<MediaItem>> onGetItem(
+                        MediaLibrarySession session, MediaSession.ControllerInfo browser, String mediaId) {
+                    JSONObject o = autoFind(mediaId);
+                    if (o == null) return Futures.immediateFuture(
+                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+                    return Futures.immediateFuture(LibraryResult.ofItem(autoEpisode(o, false), null));
+                }
+                @Override
+                public ListenableFuture<List<MediaItem>> onAddMediaItems(
+                        MediaSession session, MediaSession.ControllerInfo controller, List<MediaItem> items) {
+                    List<MediaItem> resolved = new ArrayList<>();
+                    for (MediaItem item : items) {
+                        JSONObject o = autoFind(item.mediaId);
+                        resolved.add(o != null ? autoEpisode(o, true) : item);
+                    }
+                    return Futures.immediateFuture(resolved);
+                }
+                @Override
+                public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(
+                        MediaSession session, MediaSession.ControllerInfo controller, boolean isForPlayback) {
+                    JSONArray eps = loadAutoCatalog(SaadMediaSessionService.this);
+                    for (int i = 0; i < eps.length(); i++) {
+                        JSONObject o = eps.optJSONObject(i);
+                        if (o != null && o.optLong("positionMs", 0) > 5000
+                                && !o.optString("audioUrl", "").isEmpty()) {
+                            return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(
+                                ImmutableList.of(autoEpisode(o, true)), 0, o.optLong("positionMs", 0)));
+                        }
+                    }
+                    return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(
+                        ImmutableList.of(), 0, 0L));
+                }
                 @Override
                 public ListenableFuture<SessionResult> onCustomCommand(
                         MediaSession session, MediaSession.ControllerInfo controller,
@@ -730,6 +893,7 @@ public class SaadMediaSessionService extends MediaSessionService {
                     return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
                 }
             })
+            .setSessionActivity(sessionActivity)
             .build();
         List<CommandButton> layout = ImmutableList.of(
             new CommandButton.Builder()
@@ -754,7 +918,7 @@ public class SaadMediaSessionService extends MediaSessionService {
 
     @Nullable
     @Override
-    public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
+    public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controllerInfo) {
         return mediaSession;
     }
 
@@ -776,6 +940,202 @@ public class SaadMediaSessionService extends MediaSessionService {
 `;
   fs.writeFileSync(path.join(mediaDir, "SaadMediaSessionService.java"), code, "utf8");
   console.log("[SAAD Android] Generated media/SaadMediaSessionService.java (Media3).");
+}
+
+
+/* Task 8: Google Cast (podcast only), fully guarded for devices without
+   Google Play Services (Huawei): every entry point checks availability
+   and try/catch, so the app/podcast/Android Auto work 100% and the Cast
+   button simply stays hidden. */
+function writeSaadCast() {
+  const mediaDir = path.join(JAVA_PKG_DIR, "media");
+  ensureDir(mediaDir);
+  const options = `package com.safaqatkitabiya.saad.media;
+
+import android.content.Context;
+
+import com.google.android.gms.cast.CastMediaControlIntent;
+import com.google.android.gms.cast.framework.CastOptions;
+import com.google.android.gms.cast.framework.OptionsProvider;
+import com.google.android.gms.cast.framework.SessionProvider;
+
+import java.util.List;
+
+public class SaadCastOptionsProvider implements OptionsProvider {
+    @Override
+    public CastOptions getCastOptions(Context context) {
+        return new CastOptions.Builder()
+            .setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+            .build();
+    }
+    @Override
+    public List<SessionProvider> getAdditionalSessionProviders(Context context) { return null; }
+}
+`;
+  fs.writeFileSync(path.join(mediaDir, "SaadCastOptionsProvider.java"), options, "utf8");
+  const code = `package com.safaqatkitabiya.saad.media;
+
+import android.app.Activity;
+import android.content.Context;
+import android.net.Uri;
+
+import androidx.mediarouter.media.MediaRouteSelector;
+import androidx.mediarouter.media.MediaRouter;
+
+import com.google.android.gms.cast.MediaInfo;
+import com.google.android.gms.cast.MediaLoadRequestData;
+import com.google.android.gms.cast.MediaMetadata;
+import com.google.android.gms.cast.framework.CastButtonFactory;
+import com.google.android.gms.cast.framework.CastContext;
+import com.google.android.gms.cast.framework.CastSession;
+import com.google.android.gms.cast.framework.SessionManager;
+import com.google.android.gms.cast.framework.SessionManagerListener;
+import com.google.android.gms.cast.framework.media.RemoteMediaClient;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.images.WebImage;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.List;
+
+public final class SaadCast {
+    public interface Listener { void onCastChanged(boolean connected, String deviceName); }
+    private static Listener listener;
+    private static boolean listenerAdded = false;
+    private SaadCast() {}
+
+    public static boolean available(Context ctx) {
+        try {
+            return GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(ctx) == ConnectionResult.SUCCESS;
+        } catch (Throwable t) { return false; }
+    }
+    private static CastContext context(Context ctx) {
+        if (!available(ctx)) return null;
+        try { return CastContext.getSharedInstance(ctx); } catch (Throwable t) { return null; }
+    }
+    public static void setListener(Context ctx, Listener l) {
+        listener = l;
+        CastContext cc = context(ctx);
+        if (cc == null || listenerAdded) return;
+        try {
+            cc.getSessionManager().addSessionManagerListener(new SessionManagerListener<CastSession>() {
+                @Override public void onSessionStarted(CastSession s, String id) { notifyChanged(true, deviceName(s)); }
+                @Override public void onSessionResumed(CastSession s, boolean was) { notifyChanged(true, deviceName(s)); }
+                @Override public void onSessionEnded(CastSession s, int err) { notifyChanged(false, ""); }
+                @Override public void onSessionStarting(CastSession s) {}
+                @Override public void onSessionStartFailed(CastSession s, int err) { notifyChanged(false, ""); }
+                @Override public void onSessionEnding(CastSession s) {}
+                @Override public void onSessionResuming(CastSession s, String id) {}
+                @Override public void onSessionResumeFailed(CastSession s, int err) {}
+                @Override public void onSessionSuspended(CastSession s, int reason) {}
+            }, CastSession.class);
+            listenerAdded = true;
+        } catch (Throwable ignored) {}
+    }
+    private static void notifyChanged(boolean connected, String name) {
+        Listener l = listener;
+        if (l != null) l.onCastChanged(connected, name == null ? "" : name);
+    }
+    private static String deviceName(CastSession s) {
+        try { return s.getCastDevice() != null ? s.getCastDevice().getFriendlyName() : ""; }
+        catch (Throwable t) { return ""; }
+    }
+    private static CastSession session(Context ctx) {
+        CastContext cc = context(ctx);
+        if (cc == null) return null;
+        try { return cc.getSessionManager().getCurrentCastSession(); } catch (Throwable t) { return null; }
+    }
+    public static boolean connected(Context ctx) {
+        CastSession s = session(ctx);
+        return s != null && s.isConnected();
+    }
+    public static String connectedDeviceName(Context ctx) {
+        CastSession s = session(ctx);
+        return s == null ? "" : deviceName(s);
+    }
+    private static RemoteMediaClient remote(Context ctx) {
+        CastSession s = session(ctx);
+        return s == null ? null : s.getRemoteMediaClient();
+    }
+    public static JSONArray routes(Activity act) {
+        JSONArray out = new JSONArray();
+        if (act == null || !available(act)) return out;
+        try {
+            MediaRouter router = MediaRouter.getInstance(act);
+            MediaRouteSelector selector = CastButtonFactory.getMediaRouteSelector(act);
+            List<MediaRouter.RouteInfo> list = router.getRoutes();
+            for (MediaRouter.RouteInfo r : list) {
+                if (r.isDefault() || !r.matchesSelector(selector)) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", r.getId());
+                o.put("name", r.getName());
+                o.put("selected", r.isSelected());
+                out.put(o);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+    public static boolean selectRoute(Activity act, String routeId) {
+        if (act == null || !available(act)) return false;
+        try {
+            MediaRouter router = MediaRouter.getInstance(act);
+            for (MediaRouter.RouteInfo r : router.getRoutes()) {
+                if (r.getId().equals(routeId)) { router.selectRoute(r); return true; }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+    public static void disconnect(Context ctx) {
+        CastContext cc = context(ctx);
+        if (cc == null) return;
+        try { cc.getSessionManager().endCurrentSession(true); } catch (Throwable ignored) {}
+    }
+    public static boolean load(Context ctx, String title, String show, String url,
+                               String cover, long positionMs, boolean autoPlay) {
+        RemoteMediaClient rc = remote(ctx);
+        if (rc == null || url == null || url.isEmpty() || url.startsWith("file:")) return false;
+        try {
+            MediaMetadata meta = new MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK);
+            meta.putString(MediaMetadata.KEY_TITLE, title == null ? "" : title);
+            meta.putString(MediaMetadata.KEY_ARTIST, show == null ? "" : show);
+            meta.putString(MediaMetadata.KEY_ALBUM_TITLE, show == null ? "" : show);
+            if (cover != null && !cover.isEmpty()) meta.addImage(new WebImage(Uri.parse(cover)));
+            MediaInfo info = new MediaInfo.Builder(url)
+                .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+                .setContentType("audio/mpeg")
+                .setMetadata(meta)
+                .build();
+            MediaLoadRequestData req = new MediaLoadRequestData.Builder()
+                .setMediaInfo(info)
+                .setAutoplay(autoPlay)
+                .setCurrentTime(Math.max(0L, positionMs))
+                .build();
+            rc.load(req);
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+    public static void play(Context ctx) { try { RemoteMediaClient r = remote(ctx); if (r != null) r.play(); } catch (Throwable ignored) {} }
+    public static void pause(Context ctx) { try { RemoteMediaClient r = remote(ctx); if (r != null) r.pause(); } catch (Throwable ignored) {} }
+    public static void seekTo(Context ctx, long ms) { try { RemoteMediaClient r = remote(ctx); if (r != null) r.seek(Math.max(0L, ms)); } catch (Throwable ignored) {} }
+    public static long positionMs(Context ctx) {
+        try { RemoteMediaClient r = remote(ctx); return r == null ? 0L : Math.max(0L, r.getApproximateStreamPosition()); }
+        catch (Throwable t) { return 0L; }
+    }
+    public static long durationMs(Context ctx) {
+        try { RemoteMediaClient r = remote(ctx); return r == null ? 0L : Math.max(0L, r.getStreamDuration()); }
+        catch (Throwable t) { return 0L; }
+    }
+    public static boolean isPlaying(Context ctx) {
+        try { RemoteMediaClient r = remote(ctx); return r != null && r.isPlaying(); }
+        catch (Throwable t) { return false; }
+    }
+}
+`;
+  fs.writeFileSync(path.join(mediaDir, "SaadCast.java"), code, "utf8");
+  console.log("[SAAD Android] Generated media/SaadCast.java + options provider (guarded, no-GMS safe).");
 }
 
 function writeSaadNativePlugin() {
@@ -843,6 +1203,7 @@ import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import com.safaqatkitabiya.saad.media.SaadCast;
 import com.safaqatkitabiya.saad.media.SaadMediaSessionService;
 
 import java.io.File;
@@ -1960,6 +2321,15 @@ public class SaadNativePlugin extends Plugin {
         r.put("sleepTimerRemainingMs", SaadMediaSessionService.sleepRemainingMs());
         r.put("sleepAtEndOfEpisode", SaadMediaSessionService.sleepAtEndOfEpisode());
         r.put("error", podcastError);
+        r.put("castAvailable", SaadCast.available(getContext()));
+        r.put("castConnected", SaadCast.connected(getContext()));
+        r.put("castDeviceName", SaadCast.connectedDeviceName(getContext()));
+        if (SaadCast.connected(getContext())) {
+            r.put("isPlaying", SaadCast.isPlaying(getContext()));
+            r.put("positionMs", SaadCast.positionMs(getContext()));
+            long castDur = SaadCast.durationMs(getContext());
+            if (castDur > 0) r.put("durationMs", castDur);
+        }
         return r;
     }
     private void emitPodcastState() {
@@ -2013,6 +2383,24 @@ public class SaadNativePlugin extends Plugin {
         }
         String id = call.getString("id", "");
         String url = call.getString("audioUrl", "");
+        try {
+            org.json.JSONObject ep = new org.json.JSONObject();
+            ep.put("id", id); ep.put("title", call.getString("title", ""));
+            ep.put("showTitle", call.getString("showTitle", ""));
+            ep.put("author", call.getString("author", ""));
+            ep.put("audioUrl", url); ep.put("coverUrl", call.getString("coverUrl", ""));
+            ep.put("positionMs", call.getLong("startPositionMs", 0L));
+            lastEpisodeJson = ep.toString();
+            if (!url.startsWith("file:")) SaadMediaSessionService.mergeAutoEpisode(getContext(), ep);
+        } catch (Exception ignored) {}
+        if (SaadCast.connected(getContext())
+                && SaadCast.load(getContext(), call.getString("title", ""), call.getString("showTitle", ""),
+                    url, call.getString("coverUrl", ""), call.getLong("startPositionMs", 0L),
+                    Boolean.TRUE.equals(call.getBoolean("autoPlay", true)))) {
+            if (podcastController != null) podcastController.pause();
+            call.resolve(podcastStateObject());
+            return;
+        }
         long startMs = call.getLong("startPositionMs", 0L);
         boolean autoPlay = Boolean.TRUE.equals(call.getBoolean("autoPlay", true));
         double speed = call.getDouble("playbackSpeed", 1.0);
@@ -2039,11 +2427,11 @@ public class SaadNativePlugin extends Plugin {
             emitPodcastState();
         });
     }
-    @PluginMethod public void podcastPlay(PluginCall call) { withPodcastController(call, c -> { c.play(); emitPodcastState(); }); }
-    @PluginMethod public void podcastPause(PluginCall call) { withPodcastController(call, c -> { c.pause(); emitPodcastState(); }); }
+    @PluginMethod public void podcastPlay(PluginCall call) { if (SaadCast.connected(getContext())) { SaadCast.play(getContext()); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.play(); emitPodcastState(); }); }
+    @PluginMethod public void podcastPause(PluginCall call) { if (SaadCast.connected(getContext())) { SaadCast.pause(getContext()); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.pause(); emitPodcastState(); }); }
     @PluginMethod public void podcastTogglePlay(PluginCall call) { withPodcastController(call, c -> { if (c.isPlaying()) c.pause(); else c.play(); emitPodcastState(); }); }
     @PluginMethod public void podcastStop(PluginCall call) { withPodcastController(call, c -> { c.stop(); c.clearMediaItems(); SaadMediaSessionService.applySleepTimer(0, false); emitPodcastState(); }); }
-    @PluginMethod public void podcastSeekTo(PluginCall call) { long ms = call.getLong("positionMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSeekTo(PluginCall call) { long ms = call.getLong("positionMs", 0L); if (SaadCast.connected(getContext())) { SaadCast.seekTo(getContext(), ms); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
     @PluginMethod public void podcastSkipBy(PluginCall call) { long ms = call.getLong("deltaMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
     @PluginMethod public void podcastSetSpeed(PluginCall call) { double sp = call.getDouble("speed", 1.0); withPodcastController(call, c -> c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, sp)))); }
     @PluginMethod public void podcastSetSleepTimer(PluginCall call) {
@@ -2051,6 +2439,65 @@ public class SaadNativePlugin extends Plugin {
         boolean end = Boolean.TRUE.equals(call.getBoolean("endOfEpisode", false));
         SaadMediaSessionService.applySleepTimer(mins, end);
         JSObject r = podcastStateObject(); call.resolve(r);
+    }
+    /* Task 8: Android Auto catalog sync + Google Cast (podcast only). */
+    private String lastEpisodeJson = "";
+    @PluginMethod public void podcastSyncAutoCatalog(PluginCall call) {
+        try {
+            org.json.JSONArray items = call.getArray("items") == null
+                ? new org.json.JSONArray() : new org.json.JSONArray(call.getArray("items").toString());
+            SaadMediaSessionService.saveAutoCatalog(getContext(), items.toString());
+            JSObject r = new JSObject(); r.put("synced", items.length()); call.resolve(r);
+        } catch (Exception e) { call.reject("catalog sync failed: " + e.getMessage()); }
+    }
+    @PluginMethod public void podcastCastStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("available", SaadCast.available(getContext()));
+        r.put("connected", SaadCast.connected(getContext()));
+        r.put("deviceName", SaadCast.connectedDeviceName(getContext()));
+        call.resolve(r);
+    }
+    @PluginMethod public void podcastCastRoutes(PluginCall call) {
+        JSObject r = new JSObject();
+        try { r.put("routes", new JSArray(SaadCast.routes(getActivity()).toString())); }
+        catch (Exception e) { r.put("routes", new JSArray()); }
+        r.put("available", SaadCast.available(getContext()));
+        call.resolve(r);
+    }
+    @PluginMethod public void podcastCastSelectRoute(PluginCall call) {
+        SaadCast.setListener(getContext(), (connected, name) -> {
+            JSObject d = new JSObject();
+            d.put("type", "castStateChanged"); d.put("connected", connected); d.put("deviceName", name);
+            notifyListeners("nativeEvent", d);
+            if (connected && !lastEpisodeJson.isEmpty()) {
+                try {
+                    org.json.JSONObject ep = new org.json.JSONObject(lastEpisodeJson);
+                    long pos = podcastController != null ? podcastController.getCurrentPosition() : ep.optLong("positionMs", 0);
+                    boolean wasPlaying = podcastController != null && podcastController.isPlaying();
+                    if (SaadCast.load(getContext(), ep.optString("title"), ep.optString("showTitle"),
+                            ep.optString("audioUrl"), ep.optString("coverUrl"), pos, wasPlaying)) {
+                        if (podcastController != null) podcastController.pause();
+                    }
+                } catch (Exception ignored) {}
+            } else if (!connected && podcastController != null) {
+                long pos = SaadCast.positionMs(getContext());
+                if (pos > 0) podcastController.seekTo(pos);
+            }
+            emitPodcastState();
+        });
+        boolean ok = SaadCast.selectRoute(getActivity(), call.getString("routeId", ""));
+        JSObject r = new JSObject(); r.put("selected", ok); call.resolve(r);
+    }
+    @PluginMethod public void podcastCastDisconnect(PluginCall call) {
+        long pos = SaadCast.positionMs(getContext());
+        boolean wasPlaying = SaadCast.isPlaying(getContext());
+        SaadCast.disconnect(getContext());
+        if (podcastController != null && pos > 0) {
+            podcastController.seekTo(pos);
+            if (wasPlaying) podcastController.play();
+        }
+        emitPodcastState();
+        call.resolve(podcastStateObject());
     }
     @PluginMethod public void podcastGetState(PluginCall call) {
         if (podcastController == null) { call.resolve(podcastStateObject()); return; }
@@ -2714,6 +3161,12 @@ function writeAndroidResources() {
     <cache-path name="share_cache" path="share/" />
 </paths>
 `, "utf8");
+  // Task 8: Android Auto media app descriptor (podcast browse tree)
+  fs.writeFileSync(path.join(xmlDir, "automotive_app_desc.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<automotiveApp>
+    <uses name="media"/>
+</automotiveApp>
+`, "utf8");
   // Task 6: static icon shortcuts (library + import local)
   fs.writeFileSync(path.join(xmlDir, "shortcuts.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
@@ -2749,19 +3202,19 @@ function writeAndroidResources() {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -2784,7 +3237,11 @@ function writeAndroidResources() {
       saad_podcast_rewind_15: strings.podcast_rewind_15,
       saad_podcast_forward_15: strings.podcast_forward_15,
       saad_podcast_sleep_timer: strings.podcast_sleep_timer,
-      saad_podcast_audio_error: strings.podcast_audio_error
+      saad_podcast_audio_error: strings.podcast_audio_error,
+      saad_auto_root: strings.auto_root, saad_auto_continue: strings.auto_continue,
+      saad_auto_latest: strings.auto_latest, saad_auto_shows: strings.auto_shows,
+      saad_cast_connecting: strings.cast_connecting, saad_cast_connected: strings.cast_connected,
+      saad_cast_needs_internet: strings.cast_needs_internet
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -2932,11 +3389,22 @@ function patchAndroidManifest() {
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
             </intent-filter>
         </service>
 `;
     xml = xml.replace("</application>", `${media3ServiceXml}    </application>`);
   }
+
+    if (!xml.includes("com.google.android.gms.car.application")) {
+      xml = xml.replace("</application>",
+        `        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />\n        <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME" android:value="com.safaqatkitabiya.saad.media.SaadCastOptionsProvider" />\n    </application>`);
+    }
+    // upgrade already-patched manifests from Task 7 with the library action
+    if (!xml.includes("androidx.media3.session.MediaLibraryService")) {
+      xml = xml.replace('<action android:name="androidx.media3.session.MediaSessionService" />',
+        '<action android:name="androidx.media3.session.MediaSessionService" />\n                <action android:name="androidx.media3.session.MediaLibraryService" />');
+    }
 
   if (!xml.includes("<!-- SAAD_CUSTOM_INTENT_FILTERS -->")) {
     const intentFilters = `
@@ -3126,6 +3594,10 @@ function patchGradleFiles() {
     `implementation "androidx.media3:media3-exoplayer:1.8.0"`,
     `implementation "androidx.media3:media3-session:1.8.0"`,
     `implementation "androidx.media3:media3-common:1.8.0"`,
+    `implementation "androidx.mediarouter:mediarouter:1.7.0"`,
+    `implementation "com.google.android.gms:play-services-cast-framework:22.0.0"`,
+    `implementation "com.google.android.gms:play-services-base:18.5.0"`,
+
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`
   ];
@@ -3184,6 +3656,10 @@ function patchGradleFiles() {
     "-keep class **.SaadNative* { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadMediaSessionService { *; }",
     "-keep class androidx.media3.** { *; }",
+    "-keep class com.safaqatkitabiya.saad.media.SaadCast { *; }",
+    "-keep class com.safaqatkitabiya.saad.media.SaadCastOptionsProvider { *; }",
+    "-keep class androidx.mediarouter.** { *; }",
+    "-dontwarn androidx.mediarouter.**",
     "-dontwarn androidx.media3.**",
     "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
     "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
@@ -3242,6 +3718,7 @@ function main() {
 
   writeSaadMediaService();
   writeSaadMediaSessionService();
+  writeSaadCast();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();

@@ -3594,6 +3594,14 @@
     "ui.3536": "Podcast oynatma",
     "ui.3537": "15 saniye geri sar",
     "ui.3538": "15 saniye ileri sar",
-    "ui.3539": "Ses şu anda oynatılamadı, bağlantınızı kontrol edip tekrar deneyin"
+    "ui.3539": "Ses şu anda oynatılamadı, bağlantınızı kontrol edip tekrar deneyin",
+    "بث إلى جهاز": "Cihaza yayınla",
+    "جاري الاتصال…": "Bağlanıyor…",
+    "متصل بـ": "Bağlı:",
+    "قطع البث": "Yayını durdur",
+    "البث يتطلب إنترنت": "Yayın internet gerektirir",
+    "لا توجد أجهزة بث قريبة": "Yakında yayın cihazı yok",
+    "أحدث الحلقات": "Son bölümler",
+    "البرامج": "Programlar"
   }
 }

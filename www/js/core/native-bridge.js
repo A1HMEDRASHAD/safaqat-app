@@ -162,6 +162,11 @@ export const NativeAndroidBridge = {
   async podcastSetSleepTimer(minutes, endOfEpisode) { const n=plugin(); return n?.podcastSetSleepTimer ? n.podcastSetSleepTimer({minutes, endOfEpisode:Boolean(endOfEpisode)}) : null; },
   async podcastGetState() { const n=plugin(); return n?.podcastGetState ? n.podcastGetState() : null; },
   async podcastWriteOfflineChunk(opts={}) { const n=plugin(); return n?.podcastWriteOfflineChunk ? n.podcastWriteOfflineChunk(opts) : null; },
+  async podcastSyncAutoCatalog(items=[]) { const n=plugin(); return n?.podcastSyncAutoCatalog ? n.podcastSyncAutoCatalog({items}) : null; },
+  async podcastCastStatus() { const n=plugin(); return n?.podcastCastStatus ? n.podcastCastStatus() : {available:false,connected:false,deviceName:""}; },
+  async podcastCastRoutes() { const n=plugin(); return n?.podcastCastRoutes ? n.podcastCastRoutes() : {available:false,routes:[]}; },
+  async podcastCastSelectRoute(routeId) { const n=plugin(); return n?.podcastCastSelectRoute ? n.podcastCastSelectRoute({routeId}) : null; },
+  async podcastCastDisconnect() { const n=plugin(); return n?.podcastCastDisconnect ? n.podcastCastDisconnect() : null; },
   async getFileGatewaysStatus() { const n=plugin(); return n?.getFileGatewaysStatus ? n.getFileGatewaysStatus() : {fileGatewaysReady:false,fileProviderConfigured:false,localBooksCount:0}; },
   health() {
     return {
@@ -181,6 +186,7 @@ export const NativeAndroidBridge = {
       readerErgonomics: (typeof window !== "undefined" && window.__SAAD_READER_ERGO__) || null,
       fileGateways: (typeof window !== "undefined" && window.__SAAD_FILE_GATEWAYS__) || null,
       appLinksShortcuts: (typeof window !== "undefined" && window.__SAAD_SHORTCUTS__) || null,
+      autoCast: (typeof window !== "undefined" && window.__SAAD_AUTO_CAST__) || null,
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),

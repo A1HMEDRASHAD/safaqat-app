@@ -25,6 +25,7 @@ import {
 } from "./core-sync.js";
 import { haptic, ShareBridge, NotificationsBridge, isNativeApp } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
+import { openCastPicker, revealCastButton } from "./modules/auto-cast.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
@@ -3492,6 +3493,10 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
               <i data-lucide="bookmark-plus"></i>
               <span>حفظ اللحظة</span>
             </button>
+            <button type="button" class="pod-tool-pill hidden" id="btn-ep-cast">
+              <i data-lucide="cast"></i>
+              <span>بث إلى جهاز</span>
+            </button>
             <button type="button" class="pod-tool-pill" id="btn-ep-audio-prefs">
               <i data-lucide="sliders-horizontal"></i>
               <span>إعدادات القفز</span>
@@ -3891,6 +3896,11 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 
     container.querySelector("#btn-ep-sleep")?.addEventListener("click", () => {
       PodcastPlayer.openSleepTimerSubSheet();
+    });
+
+    revealCastButton(container).catch(() => {});
+    container.querySelector("#btn-ep-cast")?.addEventListener("click", () => {
+      openCastPicker(ctx).catch(() => {});
     });
 
     container.querySelector("#btn-ep-audio-prefs")?.addEventListener("click", () => {
