@@ -624,6 +624,8 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -632,6 +634,7 @@ import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.FragmentActivity;
 
 import com.getcapacitor.JSArray;
@@ -727,6 +730,47 @@ public class SaadNativePlugin extends Plugin {
         }
     }
 
+
+    /* Task 2/12 native feel: haptics, system bars, splash ready, exit. */
+    public static void notifyNativeEvent(JSObject data) {
+        SaadNativePlugin inst = activeInstance;
+        if (inst != null) inst.notifyListeners("nativeEvent", data);
+    }
+    @PluginMethod
+    public void notifyAppReady(PluginCall call) { MainActivity.markAppReady(); call.resolve(); }
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        Activity a = getActivity();
+        if (a != null) a.runOnUiThread(() -> a.moveTaskToBack(true));
+        call.resolve();
+    }
+    @PluginMethod
+    public void triggerHaptic(PluginCall call) {
+        String style = call.getString("style", "selection");
+        Activity a = getActivity();
+        if (a == null) { call.resolve(); return; }
+        int enabled = Settings.System.getInt(a.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
+        if (enabled == 0) { call.resolve(); return; }
+        int constant;
+        if ("success".equals(style)) constant = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+        else if ("warning".equals(style)) constant = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+        else if ("impact_light".equals(style)) constant = HapticFeedbackConstants.VIRTUAL_KEY;
+        else constant = HapticFeedbackConstants.CLOCK_TICK;
+        View decor = a.getWindow().getDecorView();
+        a.runOnUiThread(() -> decor.performHapticFeedback(constant));
+        call.resolve();
+    }
+    @PluginMethod
+    public void setSystemBarsAppearance(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("isDarkTheme", true));
+        Activity a = getActivity();
+        if (a != null) a.runOnUiThread(() -> {
+            WindowInsetsControllerCompat c = new WindowInsetsControllerCompat(a.getWindow(), a.getWindow().getDecorView());
+            c.setAppearanceLightStatusBars(!dark);
+            c.setAppearanceLightNavigationBars(!dark);
+        });
+        call.resolve();
+    }
 
     /* Native voice search. Android WebView has no reliable
        webkitSpeechRecognition and RECORD_AUDIO was not declared, so the
@@ -1549,6 +1593,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -1558,7 +1603,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.Insets;
+import androidx.core.splashscreen.SplashScreen;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -1568,9 +1621,15 @@ public class MainActivity extends BridgeActivity {
     private static final String CRASH_PREFS = "saad_crash_diag";
     private static final String KEY_LAST_CRASH = "last_crash_trace";
     private static boolean crashHandlerInstalled = false;
+    private static volatile boolean appReady = false;
+    private static volatile long splashStartMs = 0;
+    public static void markAppReady() { appReady = true; }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        splashStartMs = System.currentTimeMillis();
+        SplashScreen splash = SplashScreen.installSplashScreen(this);
+        splash.setKeepOnScreenCondition(() -> !appReady && System.currentTimeMillis() - splashStartMs < 1800);
         installCrashRecorder();
 
         SharedPreferences prefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE);
@@ -1588,12 +1647,51 @@ public class MainActivity extends BridgeActivity {
         try {
             registerPlugin(SaadNativePlugin.class);
             super.onCreate(savedInstanceState);
+            setupNativeFeel();
             SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true);
         } catch (Throwable t) {
             String trace = stackTraceToString(t);
             Log.e("SAAD_CRASH", trace);
             showCrashDiagnostics(trace);
         }
+    }
+
+    private void setupNativeFeel() {
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        ViewCompat.setOnApplyWindowInsetsListener(getWindow().getDecorView(), (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            float density = getResources().getDisplayMetrics().density;
+            JSObject data = new JSObject();
+            data.put("type", "windowInsetsChanged");
+            data.put("top", bars.top / density);
+            data.put("bottom", bars.bottom / density);
+            data.put("left", bars.left / density);
+            data.put("right", bars.right / density);
+            data.put("ime", ime.bottom / density);
+            SaadNativePlugin.notifyNativeEvent(data);
+            return windowInsets;
+        });
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                JSObject data = new JSObject();
+                data.put("type", "backPressed");
+                SaadNativePlugin.notifyNativeEvent(data);
+            }
+        });
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean dark = (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        JSObject data = new JSObject();
+        data.put("type", "systemThemeChanged");
+        data.put("isDarkModeSystem", dark);
+        SaadNativePlugin.notifyNativeEvent(data);
     }
 
     @Override
@@ -1897,6 +1995,21 @@ function writeAndroidResources() {
     }
   }
 
+  // Task 2/12 SplashScreen API theme (light warm paper / dark warm)
+  const splashStyle = (bg) => `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Saad.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">${bg}</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>
+`;
+  fs.writeFileSync(path.join(valuesDir, "styles_splash.xml"), splashStyle("#FBF3EC"), "utf8");
+  const nightDir = path.join(RES_DIR, "values-night");
+  ensureDir(nightDir);
+  fs.writeFileSync(path.join(nightDir, "styles_splash.xml"), splashStyle("#140E10"), "utf8");
+
   console.log("[SAAD Android] Configured colors.xml, styles.xml, and notification/media vector icons.");
 }
 
@@ -2068,9 +2181,14 @@ function patchAndroidManifest() {
     const parts = new Set(v.split("|").map((x) => x.trim()).filter(Boolean));
     parts.add("locale");
     parts.add("layoutDirection");
+    parts.add("uiMode");
     return `android:configChanges="${[...parts].join("|")}"`;
   });
 
+  if (!xml.includes("enableOnBackInvokedCallback")) {
+    xml = xml.replace(/<application\b/, `<application android:enableOnBackInvokedCallback="true"`);
+  }
+  xml = xml.replace(/android:theme="@style\/AppTheme\.NoActionBar"/, 'android:theme="@style/Theme.Saad.Starting"');
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
@@ -2129,6 +2247,8 @@ function patchGradleFiles() {
   const extraDeps = [
     `implementation "androidx.appcompat:appcompat:1.7.0"`,
     `implementation "androidx.biometric:biometric:1.1.0"`,
+    `implementation "androidx.core:core-splashscreen:1.0.1"`,
+    `implementation "androidx.core:core:1.13.1"`,
     `implementation "androidx.media:media:1.7.0"`,
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`

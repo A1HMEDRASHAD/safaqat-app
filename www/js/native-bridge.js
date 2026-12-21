@@ -61,7 +61,13 @@ export function getPlatform() {
  * ========================================================================== */
 
 export function haptic(type = "light") {
+  try { if (localStorage.getItem("saad_haptics_v1") === "off") return; } catch (_) {}
   const nb = getNativeBridge();
+  if (nb?.isNative && nb.SaadNative?.triggerHaptic) {
+    const style = type === "success" ? "success" : type === "warning" || type === "error" || type === "danger" ? "warning" : type === "selection" ? "selection" : "impact_light";
+    nb.SaadNative.triggerHaptic({ style }).catch(() => {});
+    return;
+  }
 
   if (nb?.isNative && nb.Haptics) {
     try {

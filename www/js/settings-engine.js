@@ -92,22 +92,23 @@ function clearPinLockState(profileId) {
 function getCurrentAppTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "auto" || saved === "light" || saved === "dark") return saved;
   } catch (_) {}
   return Store.prefs.appTheme === "light" ? "light" : "dark";
 }
 
 function applyAppThemeNow(theme) {
-  const next = theme === "light" ? "light" : "dark";
+  const mode = theme === "auto" ? "auto" : theme === "light" ? "light" : "dark";
+  const next = mode === "auto" ? (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light") : mode;
   document.documentElement.dataset.sfqSurface = "saad";
   document.documentElement.dataset.sfqTheme = next;
-  try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (_) {}
+  try { localStorage.setItem(THEME_STORAGE_KEY, mode); } catch (_) {}
   const meta = document.querySelector('meta[name="theme-color"]');
   const color = next === "dark" ? "#140E10" : "#C4324B";
   if (meta) meta.setAttribute("content", color);
   ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
-  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next } }));
-  return next;
+  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next, mode } }));
+  return mode;
 }
 
 /* ============================================================================
@@ -1197,16 +1198,24 @@ export async function renderSettings(container, ctx) {
           </div>
         </div>
         <div class="sfq-theme-switcher" role="radiogroup" aria-label="مظهر التطبيق">
+          <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "auto" ? "active" : ""}" data-app-theme="auto" role="radio" aria-checked="${getCurrentAppTheme() === "auto"}">
+            <i data-lucide="contrast"></i>
+            <span>تلقائي (حسب النظام)</span>
+          </button>
           <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "dark" ? "active" : ""}" data-app-theme="dark" role="radio" aria-checked="${getCurrentAppTheme() === "dark"}">
             <i data-lucide="moon"></i>
-            <span>داكن دافئ</span>
+            <span>ليلي دافئ</span>
           </button>
           <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "light" ? "active" : ""}" data-app-theme="light" role="radio" aria-checked="${getCurrentAppTheme() === "light"}">
             <i data-lucide="sun"></i>
-            <span>ورقي فاتح</span>
+            <span>نهاري دافئ</span>
           </button>
         </div>
         <small style="font-size:0.76rem;color:var(--text-muted);">الوضع الداكن الدافئ هو الافتراضي لراحة العين، ويمكنك التبديل للورق الفاتح في أي وقت.</small>
+        <div class="reader-control-row" style="background:var(--bg-paper);">
+          <div><div class="reader-control-label">الاهتزاز اللمسي</div></div>
+          <button type="button" class="saad-switch ${(() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })() ? "on" : ""}" id="sw-set-haptics" role="switch" aria-checked="${(() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })()}"></button>
+        </div>
       </section>
 
       <!-- الأمان وتجربة الاستخدام -->
@@ -1460,6 +1469,12 @@ export async function renderSettings(container, ctx) {
       await updatePreferences({ appTheme: nextTheme }).catch(() => {});
       haptic("light");
     });
+  });
+  container.querySelector("#sw-set-haptics")?.addEventListener("click", (e) => {
+    const on = e.currentTarget.classList.toggle("on");
+    e.currentTarget.setAttribute("aria-checked", String(on));
+    try { localStorage.setItem("saad_haptics_v1", on ? "on" : "off"); } catch (_) {}
+    if (on) haptic("selection");
   });
   container.querySelector("#btn-set-login")?.addEventListener("click", () => ctx.promptLogin());
   container.querySelector("#btn-set-edit-account")?.addEventListener("click", () => {

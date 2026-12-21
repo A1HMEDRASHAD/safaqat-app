@@ -9,8 +9,25 @@ const state = {
   isNative: false,
   bridgeAlive: false,
   environment: null,
-  online: typeof navigator !== "undefined" ? navigator.onLine !== false : true
+  online: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+  insets: null,
+  systemDark: null,
+  hapticsEnabled: true
 };
+
+export function applyWindowInsets(data) {
+  if (!data || typeof document === "undefined") return null;
+  const num = (v) => Math.max(0, Number(v) || 0);
+  const insets = { top: num(data.top), bottom: num(data.bottom), left: num(data.left), right: num(data.right), ime: num(data.ime) };
+  state.insets = insets;
+  const root = document.documentElement.style;
+  root.setProperty("--saad-inset-top", insets.top + "px");
+  root.setProperty("--saad-inset-bottom", insets.bottom + "px");
+  root.setProperty("--saad-inset-left", insets.left + "px");
+  root.setProperty("--saad-inset-right", insets.right + "px");
+  root.setProperty("--saad-ime-height", insets.ime + "px");
+  return insets;
+}
 
 function plugin() {
   try {
@@ -48,7 +65,11 @@ export const NativeAndroidBridge = {
     if (native) {
       try {
         await native.addListener?.("nativeEvent", (data) => {
-          AppEventBus.emit(APP_EVENTS.NATIVE_EVENT_RECEIVED, data || {});
+          const d = data || {};
+          AppEventBus.emit(APP_EVENTS.NATIVE_EVENT_RECEIVED, d);
+          if (d.type === "windowInsetsChanged") { applyWindowInsets(d); AppEventBus.emit(APP_EVENTS.WINDOW_INSETS_CHANGED, state.insets); }
+          if (d.type === "systemThemeChanged") { state.systemDark = Boolean(d.isDarkModeSystem); AppEventBus.emit(APP_EVENTS.SYSTEM_THEME_CHANGED, { isDark: state.systemDark }); }
+          if (d.type === "backPressed") AppEventBus.emit(APP_EVENTS.BACK_PRESSED, d);
         });
       } catch (_) {}
       try {
@@ -90,6 +111,28 @@ export const NativeAndroidBridge = {
       return Boolean(ret?.opened);
     } catch (_) { return false; }
   },
+  async triggerHaptic(style = "selection") {
+    try { state.hapticsEnabled = localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) {}
+    if (!state.hapticsEnabled) return false;
+    const native = plugin();
+    if (!state.isNative || !native?.triggerHaptic) return false;
+    try { await native.triggerHaptic({ style }); return true; } catch (_) { return false; }
+  },
+  async setSystemBarsAppearance(isDarkTheme) {
+    const native = plugin();
+    if (!state.isNative || !native?.setSystemBarsAppearance) return false;
+    try { await native.setSystemBarsAppearance({ isDarkTheme: Boolean(isDarkTheme) }); return true; } catch (_) { return false; }
+  },
+  async notifyAppReady() {
+    const native = plugin();
+    if (!state.isNative || !native?.notifyAppReady) return false;
+    try { await native.notifyAppReady(); return true; } catch (_) { return false; }
+  },
+  async exitApp() {
+    const native = plugin();
+    if (!state.isNative || !native?.exitApp) return false;
+    try { await native.exitApp(); return true; } catch (_) { return false; }
+  },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -99,6 +142,12 @@ export const NativeAndroidBridge = {
       deviceModel: state.environment?.model ?? null,
       environment: state.environment,
       coreEnabled: isFeatureEnabled("task01CoreBridge"),
+      nativeFeelEnabled: isFeatureEnabled("FEATURE_NATIVE_FEEL"),
+      edgeToEdge: Boolean(state.insets),
+      windowInsets: state.insets,
+      systemDark: state.systemDark,
+      themeMode: (() => { try { return localStorage.getItem("saad_theme_v1") || "dark"; } catch (_) { return "dark"; } })(),
+      hapticsEnabled: (() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })(),
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
       recentEvents: AppEventBus.recentEvents(),

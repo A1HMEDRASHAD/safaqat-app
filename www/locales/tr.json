@@ -3564,6 +3564,11 @@
   "قبل الحذف": "silmeden önce",
   "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً": "Hesabınızı kalıcı olarak silmeyi onaylamak için parmak iziniz veya yüzünüzle doğrulayın",
   "يلزم تأكيد هويتك من جديد ثم إعادة محاولة الحذف": "Lütfen kimliğinizi yeniden doğrulayın, ardından silmeyi tekrar deneyin",
-  "إحصائياتي": "İstatistiklerim"
+  "إحصائياتي": "İstatistiklerim",
+  "task02.press_again_exit": "Çıkmak için tekrar basın",
+  "task02.haptics": "Dokunsal geri bildirim",
+  "task02.theme_auto": "Otomatik (sistem)",
+  "task02.theme_light": "Sıcak açık",
+  "task02.theme_dark": "Sıcak koyu"
  }
 }

@@ -1,5 +1,6 @@
 import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
+import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
   auth,
@@ -847,7 +848,8 @@ function initAppTheme() {
   let theme = "dark";
   try {
     const saved = localStorage.getItem("saad_theme_v1");
-    if (saved === "light" || saved === "dark") theme = saved;
+    if (saved === "auto") theme = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+    else if (saved === "light" || saved === "dark") theme = saved;
     else if (Store.prefs?.appTheme === "light") theme = "light";
   } catch (_) {}
   document.documentElement.dataset.sfqSurface = "saad";
@@ -3000,4 +3002,12 @@ async function bootstrap() {
 }
 
 NativeAndroidBridge.init().then(() => I18nEngine.init()).catch(() => {});
-bootstrap().then(() => AppEventBus.emit(APP_EVENTS.APP_READY, {})).catch(() => {});
+initNavigationBack({ navigate, goBack, parseRoute, showToast, closeSheet, exitApp: () => NativeAndroidBridge.exitApp() });
+AppEventBus.on(APP_EVENTS.SYSTEM_THEME_CHANGED, ({ isDark }) => {
+  try { if (localStorage.getItem("saad_theme_v1") !== "auto") return; } catch (_) { return; }
+  const next = isDark ? "dark" : "light";
+  document.documentElement.dataset.sfqTheme = next;
+  syncSaadThemeButton(next);
+  NativeAndroidBridge.setSystemBarsAppearance(isDark);
+});
+bootstrap().then(() => { AppEventBus.emit(APP_EVENTS.APP_READY, {}); NativeAndroidBridge.notifyAppReady(); NativeAndroidBridge.setSystemBarsAppearance(document.documentElement.dataset.sfqTheme !== "light"); }).catch(() => NativeAndroidBridge.notifyAppReady());

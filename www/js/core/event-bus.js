@@ -13,7 +13,10 @@ export const APP_EVENTS = Object.freeze({
   CONNECTIVITY_CHANGED: "connectivity:changed",
   NATIVE_BRIDGE_READY: "native:bridge-ready",
   NATIVE_EVENT_RECEIVED: "native:event",
-  LOCALE_CHANGED: "locale:changed"
+  LOCALE_CHANGED: "locale:changed",
+  BACK_PRESSED: "navigation:back-pressed",
+  WINDOW_INSETS_CHANGED: "native:window-insets",
+  SYSTEM_THEME_CHANGED: "native:system-theme"
 });
 
 const listeners = new Map(); // eventName -> Set<{handler, once}>

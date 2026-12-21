@@ -65,8 +65,13 @@
   --header-height: 64px;
   --dock-height: 64px;
   /* أندرويد (Capacitor SystemBars) يحقن --safe-area-inset-* لأن env() صفر في WebView؛ الويب/iOS يسقطان إلى env() */
-  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
-  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --saad-inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --saad-inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --saad-inset-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --saad-inset-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --saad-ime-height: 0px;
+  --safe-top: var(--saad-inset-top);
+  --safe-bottom: var(--saad-inset-bottom);
   --container-max: 980px;
 
   /* منحنيات الفيزياء الزنبركية التفاعلية */

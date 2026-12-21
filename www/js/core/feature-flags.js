@@ -3,7 +3,8 @@
 
 export const FEATURE_FLAGS = Object.freeze({
   task01CoreBridge: true,
-  task02: false,
+  task02: true,
+  FEATURE_NATIVE_FEEL: true,
   task03: false,
   task04: false,
   task05: false,
