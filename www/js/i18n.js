@@ -2,7 +2,7 @@
    Source of truth: www/locales/ar.json + en.json + tr.json.
    Runtime dictionary: www/js/locales-en.js (generated, offline).
    Mode "system" follows the device language (Android per-app locale via
-   SaadNative, navigator.language on web); routing ar/tr/es/fr/zh, else en.
+   SaadNative, navigator.language on web); routing ar/tr, else en.
    Only completed languages are selectable. Live cloud/user content
    (book text, titles, quotes, chat) is exempt — see SKIP. */
 (function(){
@@ -18,9 +18,6 @@ function route(tag){
   var t=String(tag||"").toLowerCase();
   if(t.indexOf("ar")===0)return"ar";
   if(t.indexOf("tr")===0)return"tr";
-  if(t.indexOf("es")===0)return"es";
-  if(t.indexOf("fr")===0)return"fr";
-  if(t.indexOf("zh")===0)return"zh-CN";
   return"en";
 }
 function mode(){

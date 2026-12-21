@@ -5,15 +5,15 @@ import { routeSystemLocale, COMPLETED_LOCALES, SUPPORTED_LOCALES } from "../www/
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-test("system locale routing: ar/tr/es/fr/zh, else English", () => {
+test("system locale routing: ar/tr, else English (3 approved languages)", () => {
   assert.equal(routeSystemLocale("ar-YE"), "ar");
   assert.equal(routeSystemLocale("tr-TR"), "tr");
-  assert.equal(routeSystemLocale("es-MX"), "es");
-  assert.equal(routeSystemLocale("fr-FR"), "fr");
-  assert.equal(routeSystemLocale("zh-Hans-CN"), "zh-CN");
+  assert.equal(routeSystemLocale("es-MX"), "en");
+  assert.equal(routeSystemLocale("fr-FR"), "en");
+  assert.equal(routeSystemLocale("zh-Hans-CN"), "en");
   assert.equal(routeSystemLocale("de-DE"), "en");
   assert.equal(routeSystemLocale(""), "en");
-  assert.deepEqual([...SUPPORTED_LOCALES], ["ar", "en", "tr", "es", "fr", "zh-CN"]);
+  assert.deepEqual([...SUPPORTED_LOCALES], ["ar", "en", "tr"]);
   assert.deepEqual([...COMPLETED_LOCALES], ["ar", "en", "tr"], "step 2: ar+en+tr");
 });
 
@@ -31,7 +31,7 @@ test("Android per-app language integration is real, in the generator", () => {
     'parts.add("locale")', 'parts.add("layoutDirection")',
     '"localeChanged"',
   ]) assert.ok(cfg.includes(needle), needle);
-  for (const loc of ["ar", "en", "tr", "es", "fr", "zh-CN"])
+  for (const loc of ["ar", "en", "tr"])
     assert.ok(cfg.includes(`<locale android:name="${loc}" />`), loc);
 });
 

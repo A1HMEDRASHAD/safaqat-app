@@ -1628,7 +1628,7 @@ function writeAndroidResources() {
   }
 
 
-  // Android per-app language resources (6 locales; UI completion is staged)
+  // Android per-app language resources (approved scope: ar/en/tr only)
   const xmlDir = path.join(RES_DIR, "xml");
   ensureDir(xmlDir);
   fs.writeFileSync(path.join(xmlDir, "locales_config.xml"), `<?xml version="1.0" encoding="utf-8"?>
@@ -1636,20 +1636,17 @@ function writeAndroidResources() {
     <locale android:name="ar" />
     <locale android:name="en" />
     <locale android:name="tr" />
-    <locale android:name="es" />
-    <locale android:name="fr" />
-    <locale android:name="zh-CN" />
 </locale-config>
 `, "utf8");
   const localeStrings = {
     "values": { language: "Interface language", system: "Automatic (device language)" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)" },
     "values-en": { language: "Interface language", system: "Automatic (device language)" },
-    "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)" },
-    "values-es": { language: "Idioma de la interfaz", system: "Automático (idioma del dispositivo)" },
-    "values-fr": { language: "Langue de l'interface", system: "Automatique (langue de l'appareil)" },
-    "values-zh-rCN": { language: "界面语言", system: "自动（设备语言）" }
+    "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)" }
   };
+  for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
+    fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
+  }
   for (const [dir, strings] of Object.entries(localeStrings)) {
     const d = path.join(RES_DIR, dir);
     ensureDir(d);
@@ -1924,6 +1921,42 @@ function patchGradleFiles() {
       `$1\n            if (System.getenv("SAAD_KEYSTORE_PATH")) {\n                signingConfig signingConfigs.release\n            }`
     );
   }
+
+  // --- Production size (release): dead-weight only, zero visual/feature loss ---
+  // Strip +75 hidden library languages; approved scope ar/en/tr.
+  if (!gradle.includes("resourceConfigurations")) {
+    gradle = gradle.replace(/(defaultConfig\s*\{)/,
+      `$1\n        resourceConfigurations += ["ar", "en", "tr"]\n        ndk { abiFilters 'arm64-v8a' }`);
+  }
+  // R8 + resource shrinking on release (ProGuard keeps below protect plugins).
+  if (/minifyEnabled\s+false/.test(gradle)) {
+    gradle = gradle.replace(/minifyEnabled\s+false/,
+      "minifyEnabled true\n            shrinkResources true\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'");
+  } else if (!gradle.includes("shrinkResources")) {
+    gradle = gradle.replace(/(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+      `$1\n            minifyEnabled true\n            shrinkResources true\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'`);
+  }
+  if (!gradle.includes("META-INF/LICENSE")) {
+    gradle = gradle.replace(/(android\s*\{)/,
+      `$1\n    packaging { resources { excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.kotlin_module', 'DebugProbesKt.bin'] } }`);
+  }
+  fs.writeFileSync(path.join(APP_DIR, "proguard-rules.pro"), [
+    "# SAAD release keeps — plugins are reached reflectively from the WebView.",
+    "-keep class com.safaqatkitabiya.saad.** { *; }",
+    "-keep class **.SaadNative* { *; }",
+    "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
+    "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
+    "-keep class com.getcapacitor.** { *; }",
+    "-keep interface com.getcapacitor.** { *; }",
+    "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }",
+    "-keep class com.google.firebase.** { *; }",
+    "-keep class com.google.android.gms.** { *; }",
+    "-keep class com.google.android.play.** { *; }",
+    "-dontwarn com.google.firebase.**",
+    "-dontwarn com.google.android.gms.**",
+    "-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*",
+    ""
+  ].join("\n"), "utf8");
 
   fs.writeFileSync(appGradlePath, gradle, "utf8");
   console.log("[SAAD Android] Patched variables.gradle (minSdk>=24, compile/targetSdk 36) & build.gradle (+androidx.media).");

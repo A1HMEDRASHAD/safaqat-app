@@ -29,6 +29,7 @@ function copyDirRecursive(src, dest, { skipDirs = new Set() } = {}) {
     if (entry.isDirectory()) {
       copyDirRecursive(srcPath, destPath);
     } else if (entry.isFile()) {
+      if (/\.(map|md)$/i.test(entry.name)) continue; // dev-only dead weight
       fs.copyFileSync(srcPath, destPath);
     }
   }
@@ -131,7 +132,11 @@ async function bundleLocalVendors() {
       loader: "js"
     },
     bundle: true,
-    minify: true,
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
+    keepNames: true,
+    charset: "utf8",
     format: "esm",
     platform: "browser",
     target: ["chrome100", "es2020"],
@@ -228,7 +233,11 @@ import "./www/js/app.js";
       loader: "js"
     },
     bundle: true,
-    minify: true,
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
+    keepNames: true,
+    charset: "utf8",
     sourcemap: false,
     format: "esm",
     platform: "browser",
@@ -248,7 +257,11 @@ import "./www/js/app.js";
   await esbuild.build({
     entryPoints: [path.join(WWW_DIR, "js", "totp-ui.js")],
     bundle: true,
-    minify: true,
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
+    keepNames: true,
+    charset: "utf8",
     sourcemap: false,
     format: "esm",
     platform: "browser",
@@ -312,6 +325,16 @@ function buildNativeIndexHtml() {
   console.log("[SAAD Build] Generated local-first dist-native/index.html.");
 }
 
+async function minifyDistCss() {
+  const cssDir = path.join(DIST_DIR, "css");
+  if (!fs.existsSync(cssDir)) return;
+  for (const f of fs.readdirSync(cssDir).filter((n) => n.endsWith(".css"))) {
+    const src = fs.readFileSync(path.join(cssDir, f), "utf8");
+    const out = await esbuild.transform(src, { loader: "css", minify: true });
+    fs.writeFileSync(path.join(cssDir, f), out.code, "utf8");
+  }
+}
+
 async function main() {
   if (!fs.existsSync(WWW_DIR)) {
     throw new Error(`Source directory not found: ${WWW_DIR}`);
@@ -320,7 +343,7 @@ async function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   ensureDir(DIST_DIR);
 
-  copyDirRecursive(WWW_DIR, DIST_DIR, { skipDirs: new Set(["js"]) });
+  copyDirRecursive(WWW_DIR, DIST_DIR, { skipDirs: new Set(["js", "locales"]) });
   // السكربتات المستقلة المحمّلة من www/index.html: تُنسخ كما هي إلى dist-native/js
   // (landing/ خارج www أصلاً فلا تدخل APK؛ webDir=dist-native)
   ensureDir(path.join(DIST_DIR, "js"));
@@ -338,11 +361,17 @@ async function main() {
     if (!fs.existsSync(src)) {
       throw new Error(`Missing required standalone script: ${src}`);
     }
-    fs.copyFileSync(src, path.join(DIST_DIR, "js", scriptName));
+    const code = fs.readFileSync(src, "utf8");
+    const out = await esbuild.transform(code, {
+      loader: "js", minifyWhitespace: true, minifySyntax: true,
+      minifyIdentifiers: false, keepNames: true, charset: "utf8", target: ["chrome100", "es2020"]
+    });
+    fs.writeFileSync(path.join(DIST_DIR, "js", scriptName), out.code, "utf8");
   }
   const copiedHtml = path.join(DIST_DIR, "index.html");
   if (fs.existsSync(copiedHtml)) fs.rmSync(copiedHtml);
 
+  await minifyDistCss();
   bundleLocalFonts();
   await bundleLocalVendors();
   await bundleAppJavaScript();

@@ -3,7 +3,9 @@
    source of truth; www/js/locales-en.js is the generated runtime copy).
    Mode "system" follows the device: Android per-app locale via
    NativeAndroidBridge.getAppLocale(), navigator.language on the web.
-   Routing: ar*->ar, tr*->tr, es*->es, fr*->fr, zh*->zh-CN, else en.
+   Routing: ar*->ar, tr*->tr, any other device language -> en.
+   Approved scope: ar/en/tr only; adding a future language = one entry
+   in LOCALE_META + one dictionary, no engine rewrite.
    Only completed languages are selectable (step 2: ar, en, tr); a system
    language that is not completed yet falls back to English until its
    step is approved. Live cloud/user content is never machine-translated. */
@@ -11,15 +13,12 @@
 import { AppEventBus, APP_EVENTS } from "./event-bus.js";
 import { NativeAndroidBridge } from "./native-bridge.js";
 
-export const SUPPORTED_LOCALES = Object.freeze(["ar", "en", "tr", "es", "fr", "zh-CN"]);
+export const SUPPORTED_LOCALES = Object.freeze(["ar", "en", "tr"]);
 export const COMPLETED_LOCALES = Object.freeze(["ar", "en", "tr"]);
 export const LOCALE_META = Object.freeze({
   ar: { label: "العربية", sub: "Arabic", dir: "rtl", intl: "ar-EG" },
   en: { label: "English", sub: "الإنجليزية", dir: "ltr", intl: "en-US" },
   tr: { label: "Türkçe", sub: "التركية", dir: "ltr", intl: "tr-TR" },
-  es: { label: "Español", sub: "الإسبانية", dir: "ltr", intl: "es-ES" },
-  fr: { label: "Français", sub: "الفرنسية", dir: "ltr", intl: "fr-FR" },
-  "zh-CN": { label: "简体中文", sub: "الصينية المبسطة", dir: "ltr", intl: "zh-CN" }
 });
 
 const MODE_KEY = "saad-lang-mode";
@@ -29,9 +28,6 @@ export function routeSystemLocale(tag) {
   const t = String(tag || "").toLowerCase();
   if (t.startsWith("ar")) return "ar";
   if (t.startsWith("tr")) return "tr";
-  if (t.startsWith("es")) return "es";
-  if (t.startsWith("fr")) return "fr";
-  if (t.startsWith("zh")) return "zh-CN";
   return "en";
 }
 
