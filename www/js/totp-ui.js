@@ -95,7 +95,7 @@ async function panel(){
 }
 function boot(){
   const b=el(`<button aria-label="الإعدادات والأمان" title="الإعدادات والأمان" style="position:fixed;inset-inline-end:14px;bottom:92px;z-index:9990;height:46px;padding:0 18px;border-radius:999px;border:0;background:#A3243A;color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>الإعدادات والأمان</button>`);
-  b.onclick=panel;document.body.appendChild(b);
+  b.onclick=panel;window.SaadSecurityPanel=panel;b.id='saad-security-fab';document.body.appendChild(b);setInterval(()=>{b.style.display=localStorage.getItem('saad_profile_role')&&localStorage.getItem('saad_profile_role')!=='owner'?'none':''},1000);
   let last="";setInterval(()=>{const uid=auth.currentUser?.uid||"";if(uid&&uid!==last){last=uid;gate()}if(!uid)last=""},2500);
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();

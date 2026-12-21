@@ -193,25 +193,19 @@ function buildLangPicker(full){
 }
 function syncLangPicker(){var w=document.querySelector(".saad-lang-picker");if(w&&w._sync)w._sync()}
 function injectSwitcher(){
-  ensureLangStyles();
   if(location.hash.indexOf("settings")<0)return;
-  var existing=document.getElementById("saad-lang-row");
-  if(existing){
-    syncLangPicker();
-    var lab=existing.querySelector("[data-i18n-lang-label]");
-    if(lab&&lab.textContent!==langLabelText())lab.textContent=langLabelText();
-    var sub=existing.querySelector("[data-i18n-lang-sub]");
-    if(sub&&sub.textContent!==langSubText())sub.textContent=langSubText();
-    return;
-  }
-  var list=document.querySelector(".settings-list");if(!list)return;
-  var row=document.createElement("div");row.className="settings-row saad-lang-row";row.id="saad-lang-row";
-  row.innerHTML='<div class="saad-lang-head"><span class="settings-row-icon"><i data-lucide="languages"></i></span>'+
-    '<div class="settings-row-text"><strong data-i18n-lang-label></strong><small data-i18n-lang-sub></small></div></div>';
-  row.querySelector("[data-i18n-lang-label]").textContent=langLabelText();
-  row.querySelector("[data-i18n-lang-sub]").textContent=langSubText();
-  row.appendChild(buildLangPicker(true));
-  list.prepend(row);
+  if(document.getElementById("saad-lang-row"))return;
+  var slot=document.getElementById("set-lang-slot");
+  var list=slot||document.querySelector(".settings-list");if(!list)return;
+  var row=document.createElement("div");row.className="settings-row";row.id="saad-lang-row";
+  row.innerHTML='<div class="settings-row-main"><span class="settings-row-icon"><i data-lucide="languages"></i></span>'+
+    '<div class="settings-row-text"><strong data-i18n-lang-label></strong></div></div>'+
+    '<div class="saad-lang-capsules" role="radiogroup" aria-label="Interface language">'+
+    [["ar","العربية"],["en","English"],["tr","Türkçe"]].map(function(o){
+      return '<button type="button" role="radio" data-lang-opt="'+o[0]+'" aria-checked="'+(lang()===o[0])+'" class="'+(lang()===o[0]?"active":"")+'">'+o[1]+"</button>";}).join("")+"</div>";
+  if(slot)slot.appendChild(row);else list.prepend(row);
+  row.querySelector("[data-i18n-lang-label]").textContent=(DICT[lang()]||{})["لغة الواجهة"]||"لغة الواجهة";
+  row.querySelectorAll("[data-lang-opt]").forEach(function(b){b.addEventListener("click",function(){setLang(b.dataset.langOpt)})});
   if(window.lucide)lucide.createIcons();
 }
 

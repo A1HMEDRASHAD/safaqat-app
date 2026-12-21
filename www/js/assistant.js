@@ -1456,7 +1456,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (state.accessDenied || !state.flags.mai) { document.getElementById("sa-assistant-settings")?.remove(); return; }
     var key = state.persona + ":" + String(state.authed) + ":" + JSON.stringify(state.prefs);
     var existing = document.getElementById("sa-assistant-settings");
-    if (existing && existing.dataset.key === key && existing.parentNode === stack) return;
+    var slotEl = document.getElementById("set-assistant-slot");
+    if (existing && existing.dataset.key === key && (existing.parentNode === stack || (slotEl && slotEl.contains(existing)))) return;
     var guest = state.authed !== true;
     var card = document.createElement("section");
     card.id = "sa-assistant-settings";
@@ -1477,9 +1478,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل صورة الشخصية من الشريط السفلي فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, guest) +
       switchRow("motion", "الوضعيات الحية", "داخل المحادثة فقط: قراءة وقهوة وسماعة وترحيب، ونصف الجسم العلوي غالباً. إيقافها يعني ثباتاً تاماً بلا حركة.", state.prefs.motion === "live", guest);
     if (existing) existing.remove();
-    var accountCard = stack.querySelector(".glass-card");
-    if (accountCard && accountCard.nextSibling) stack.insertBefore(card, accountCard.nextSibling);
-    else stack.appendChild(card);
+    var slotTarget = document.getElementById("set-assistant-slot");
+    if (slotTarget) slotTarget.appendChild(card);
+    else if (document.querySelector("[data-profile-role]")) return; // فئة المساعد غير متاحة لهذا الملف
+    else { var accountCard = stack.querySelector(".glass-card");
+      if (accountCard && accountCard.nextSibling) stack.insertBefore(card, accountCard.nextSibling);
+      else stack.appendChild(card); }
     card.querySelectorAll("[data-sa-set-persona]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         if (state.authed !== true) { openLoginGate(); return; }
