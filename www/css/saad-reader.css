@@ -1204,3 +1204,15 @@ mark.saad-search-hit {
 .reader-root.reader-protected .reader-reflow-page img {
   pointer-events: none;
 }
+
+/*reader-no-red-screen: خلفية قراءة هادئة دائماً، لا شاشة حمراء عند فتح كتاب*/
+.reader-root{background:#FBF7F2!important;color:#211417!important}
+.reader-root[data-theme="pure"]{background:#FFFFFF!important;color:#1C1917!important}
+.reader-root[data-theme="sepia"]{background:#F3E9D2!important;color:#3A2A1A!important}
+.reader-root[data-theme="amoled"]{background:#140E10!important;color:#F5ECE6!important}
+.reader-loading-overlay{background:inherit!important;color:inherit!important}
+html[data-sfq-theme="dark"] .reader-root:not([data-theme="pure"]):not([data-theme="sepia"]){background:#140E10!important;color:#F5ECE6!important}
+/*author-follow-neutral*/
+#btn-author-follow{width:100%;min-height:48px;border-radius:999px;background:#211417!important;color:#FFF8F4!important;border:1px solid #211417!important;font-weight:800;justify-content:center;margin-top:14px}
+html[data-sfq-theme="dark"] #btn-author-follow{background:#F5ECE6!important;color:#211417!important;border-color:#F5ECE6!important}
+#btn-author-follow.is-following{background:transparent!important;color:inherit!important;border-color:currentColor!important}

@@ -786,7 +786,7 @@ function applyReaderTypographyVars() {
       ? Number(p.readerFontSize || 19)
       : Math.round(Number(p.readerFontSize || 19) * session.zoomScale);
 
-  root.setAttribute("data-theme", p.readerTheme || "warm");
+  root.setAttribute("data-theme", ["warm","pure","sepia","amoled"].includes(p.readerTheme) ? p.readerTheme : (document.documentElement.dataset.sfqTheme==="dark"?"amoled":"warm"));
   root.style.setProperty("--reader-font", `"${p.readerFont || "IBM Plex Sans Arabic"}", "IBM Plex Sans Arabic", sans-serif`);
   root.style.setProperty("--reader-font-size", `${effectiveFontSize}px`);
   root.style.setProperty("--reader-line-height", String(Number(p.readerLineHeight || 1.9)));

@@ -2241,7 +2241,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
       icon: isFollowing ? "user-check" : "user-plus",
       label: isFollowing ? "متابع" : "متابعة الكاتب",
       showLabel: true,
-      tone: isFollowing ? "dark" : "primary",
+      tone: "dark",
       onClick: handleToggleFollow
     },
     { id: "share", icon: "share-2", label: "مشاركة", onClick: shareAuthor }
@@ -2267,11 +2267,6 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
                   : `<span>${ctx.escapeHtml(author.name.charAt(0))}</span>`
               }
             </div>
-
-            <button type="button" class="btn ${isFollowing ? "btn-ghost" : "btn-primary"} btn-sm" id="btn-author-follow">
-              <i data-lucide="${isFollowing ? "user-check" : "user-plus"}"></i>
-              <span>${isFollowing ? "تتابع المؤلف" : "متابعة المؤلف"}</span>
-            </button>
           </div>
 
           <div style="margin-top:12px;">
@@ -2280,6 +2275,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
               ${isStrictlyVerifiedAuthor(author) ? verifiedBadgeHtml() : ""}
             </h1>
 
+            <button type="button" class="btn btn-sm ${isFollowing ? "is-following" : ""}" id="btn-author-follow"><i data-lucide="${isFollowing ? "user-check" : "user-plus"}"></i><span>${isFollowing ? "تتابع المؤلف" : "متابعة المؤلف"}</span></button>
             <div class="author-stats-pills">
               <span class="stat-pill">${authorBooks.length} إصدار</span>
               <span class="stat-pill neutral">${Number(author.followersCount || 0)} متابع</span>

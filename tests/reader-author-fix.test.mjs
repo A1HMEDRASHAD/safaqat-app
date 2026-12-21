@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert";import fs from "node:fs";const r=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
+test("reader no red screen, theme validated",()=>{const c=r("www/css/saad-reader.css");assert.ok(c.includes("reader-no-red-screen"));assert.ok(c.includes("#FBF7F2"));assert.ok(r("www/js/reader-engine.js").includes('"amoled"'));});
+test("author follow neutral capsule below name",()=>{const j=r("www/js/discovery-engine.js");assert.ok(j.indexOf("btn-author-follow")>j.indexOf("author-stats-pills")-200);assert.ok(!j.includes('btn-primary\" btn-sm\" id=\"btn-author-follow\"'));const c=r("www/css/saad-reader.css");assert.ok(c.includes("#btn-author-follow"));assert.ok(c.includes('data-sfq-theme="dark"'));});
