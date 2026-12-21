@@ -1423,8 +1423,8 @@ html[data-sfq-theme="light"] .search-page {
   border: none !important;
   box-shadow: none !important;
 }
-.search-page .search-bar-row,
-html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row {
+.search-page .search-bar-row:not(.search-bottom-bar),
+html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row:not(.search-bottom-bar) {
   position: sticky;
   top: 0;
   z-index: 30;
@@ -1441,7 +1441,7 @@ html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row {
   padding: max(10px, var(--safe-top, 0px)) max(16px, calc((100% - 1040px) / 2)) 10px;
   min-height: 68px;
 }
-html[data-sfq-surface="saad"][data-sfq-theme="light"] body.is-search-page .search-page .search-bar-row {
+html[data-sfq-surface="saad"][data-sfq-theme="light"] body.is-search-page .search-page .search-bar-row:not(.search-bottom-bar) {
   background: #FBF7F2 !important;
   border-bottom-color: rgba(33, 20, 23, 0.10) !important;
 }
@@ -2276,8 +2276,8 @@ html[data-sfq-theme="light"] .search-load-more-wrap .filter-chip {
     width: 100%;
     justify-content: space-between;
   }
-  .search-page .search-bar-row,
-  html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row {
+  .search-page .search-bar-row:not(.search-bottom-bar),
+  html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row:not(.search-bottom-bar) {
     padding-inline: 12px;
     gap: 8px;
   }
@@ -2724,3 +2724,14 @@ body.is-search-page .search-page-card{min-height:0}
 body.is-search-page .search-results{padding-bottom:10px}
 .search-topbar .search-settings-btn{white-space:nowrap;padding-inline:13px}
 .search-topbar{gap:8px}
+
+/* كبسولة بحث عائمة منفصلة 2026-12-21: لا شريط خلفها نهائياً.
+   السبب الجذري: قاعدة الشريط العلوي القديمة html[data-sfq-surface] أعلى خصوصية
+   من إلغاءات الشريط السفلي، ففرضت عليه sticky وخلفية معتمة وحداً سفلياً
+   وحشوة بعرض الشاشة. استُبعدت الكبسولة منها أعلاه، وهذا الحارس الأخير
+   بخصوصية أعلى يثبّت العوم والزجاج الشفاف في كل الحالات. */
+html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row.search-bottom-bar{position:fixed!important;top:auto!important;bottom:calc(12px + var(--safe-bottom,0px) + var(--search-kb-lift,0px))!important;inset-inline:12px!important;z-index:70;width:auto!important;max-width:720px;margin:0 auto!important;padding:0!important;min-height:0!important;background:transparent!important;background-color:transparent!important;border:0!important;border-radius:9999px;box-shadow:none!important;outline:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row.search-bottom-bar::before,html[data-sfq-surface="saad"] body.is-search-page .search-page .search-bar-row.search-bottom-bar::after{content:none!important;display:none!important;background:none!important;border:0!important;box-shadow:none!important}
+html[data-sfq-surface="saad"] body.is-search-page .search-bottom-bar .search-field-shell{width:100%;height:auto;min-height:58px;border-radius:9999px;background:rgba(36,26,30,.32)!important;backdrop-filter:blur(28px) saturate(190%);-webkit-backdrop-filter:blur(28px) saturate(190%);border:1px solid rgba(245,236,230,.28)!important;box-shadow:0 10px 30px rgba(0,0,0,.20)}
+html[data-sfq-surface="saad"][data-sfq-theme="light"] body.is-search-page .search-bottom-bar .search-field-shell{background:rgba(255,255,255,.36)!important;border-color:rgba(255,255,255,.72)!important;box-shadow:0 10px 30px rgba(33,20,23,.12)}
+body.is-search-page #morphing-dock,body.is-search-page #app-footer,body.is-search-page .saad-header{display:none!important}

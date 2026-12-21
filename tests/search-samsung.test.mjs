@@ -69,3 +69,7 @@ assert.match(css, /body\.is-search-page \.search-page\{box-sizing:border-box;min
 assert.match(css, /body\.is-search-page \.search-page-card\{min-height:0\}/);
 assert.ok(js.includes('document.activeElement === els.searchInput'), "kb lift resets when keyboard closed");
 console.log("saad galaxy search OK");
+// حارس الكبسولة العائمة: قاعدة الشريط العلوي القديمة أعلى خصوصية، فلا تشمل الكبسولة
+assert.ok(!/html\[data-sfq-surface="saad"\] body\.is-search-page \.search-page \.search-bar-row \{/.test(css), "sticky top-bar rule must exclude floating capsule");
+assert.match(css, /html\[data-sfq-surface="saad"\] body\.is-search-page \.search-page \.search-bar-row\.search-bottom-bar\{position:fixed!important/);
+assert.match(css, /search-bottom-bar\{[^}]*padding:0!important[^}]*background:transparent!important[^}]*border:0!important/);
