@@ -600,29 +600,52 @@ export function hideDock() {
  * 4. تسجيل الدخول الحقيقي (Google الأصلي + البريد الإلكتروني) والصفحات الرسمية
  * ========================================================================== */
 
+let pendingLoginReason = "";
+let loginReturnRoute = "discover";
+
 export function promptLogin(reason = "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.") {
-  const bodySlot = openSheet({
-    title: "الدخول إلى حسابك",
-    icon: "user-round",
-    bodyHtml: `
-      <p style="font-size:0.9rem;color:var(--text-secondary);line-height:1.7;">${escapeHtml(reason)}</p>
-      <button type="button" id="btn-auth-google" class="btn btn-primary btn-lg btn-block">
+  pendingLoginReason = reason;
+  const cur = parseRoute();
+  if (cur.page !== "login") loginReturnRoute = cur.full || "discover";
+  navigate("login");
+}
+
+function finishLogin() {
+  const back = loginReturnRoute && loginReturnRoute !== "login" ? loginReturnRoute : "discover";
+  pendingLoginReason = "";
+  navigate(back, { replace: true });
+}
+
+export function renderLoginPage(container) {
+  const reason = pendingLoginReason || "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.";
+  container.innerHTML = `
+    <section class="auth-page" data-auth-page="1">
+      <header class="auth-page-head">
+        <button type="button" class="auth-back-btn" id="btn-auth-back" aria-label="رجوع">
+          <i data-lucide="arrow-right"></i>
+        </button>
+        <span class="auth-page-icon"><i data-lucide="user-round"></i></span>
+        <h1 class="auth-page-title">الدخول إلى حسابك</h1>
+        <p class="auth-page-reason">${escapeHtml(reason)}</p>
+      </header>
+
+      <button type="button" id="btn-auth-google" class="btn btn-primary btn-lg btn-block auth-google-btn">
         <i data-lucide="log-in"></i>
         <span>المتابعة عبر حساب Google</span>
       </button>
 
-      <div style="display:flex;align-items:center;gap:10px;margin:4px 0;color:var(--text-muted);font-size:0.8rem;">
-        <span style="flex:1;height:1px;background:var(--border-hairline);"></span>
+      <div class="auth-divider">
+        <span class="auth-divider-line"></span>
         <span>أو عبر البريد الإلكتروني</span>
-        <span style="flex:1;height:1px;background:var(--border-hairline);"></span>
+        <span class="auth-divider-line"></span>
       </div>
 
-      <div class="chips-scroll is-centered-safe" style="padding:0;">
-        <button type="button" class="filter-chip active" data-auth-mode="login">تسجيل الدخول</button>
-        <button type="button" class="filter-chip" data-auth-mode="register">حساب جديد</button>
+      <div class="auth-mode-switch" role="tablist">
+        <button type="button" class="auth-mode-btn active" data-auth-mode="login">تسجيل الدخول</button>
+        <button type="button" class="auth-mode-btn" data-auth-mode="register">حساب جديد</button>
       </div>
 
-      <form id="form-email-auth" style="display:flex;flex-direction:column;gap:12px;">
+      <form id="form-email-auth" class="auth-form">
         <div class="field-group hidden" id="auth-name-wrap">
           <label class="field-label" for="auth-name">الاسم</label>
           <input type="text" id="auth-name" class="field-input" placeholder="اكتب اسمك الكامل" autocomplete="name" />
@@ -635,41 +658,43 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
           <label class="field-label" for="auth-pass">كلمة المرور</label>
           <input type="password" id="auth-pass" class="field-input" placeholder="••••••••" dir="ltr" required minlength="6" autocomplete="current-password" />
         </div>
-        <button type="submit" id="btn-auth-email-submit" class="btn btn-dark btn-block">
+        <button type="submit" id="btn-auth-email-submit" class="btn btn-block auth-submit-btn">
           <i data-lucide="arrow-left"></i>
           <span>دخول بالبريد</span>
         </button>
-        <button type="button" id="btn-auth-reset" class="footer-link-btn" style="align-self:center;">
+        <button type="button" id="btn-auth-reset" class="footer-link-btn auth-reset-btn">
           نسيت كلمة المرور؟
         </button>
       </form>
-    `
-  });
-
-  if (!bodySlot) return;
+    </section>
+  `;
+  refreshIcons(container);
 
   let mode = "login";
-  const nameWrap = bodySlot.querySelector("#auth-name-wrap");
-  const submitBtn = bodySlot.querySelector("#btn-auth-email-submit");
-  const resetBtn = bodySlot.querySelector("#btn-auth-reset");
+  const nameWrap = container.querySelector("#auth-name-wrap");
+  const submitBtn = container.querySelector("#btn-auth-email-submit");
+  const resetBtn = container.querySelector("#btn-auth-reset");
 
-  bodySlot.querySelectorAll("[data-auth-mode]").forEach((chip) => {
+  container.querySelector("#btn-auth-back")?.addEventListener("click", () => goBack("discover"));
+
+  container.querySelectorAll("[data-auth-mode]").forEach((chip) => {
     chip.addEventListener("click", () => {
       mode = chip.getAttribute("data-auth-mode");
-      bodySlot.querySelectorAll("[data-auth-mode]").forEach((c) => c.classList.toggle("active", c === chip));
+      container.querySelectorAll("[data-auth-mode]").forEach((c) => c.classList.toggle("active", c === chip));
       nameWrap.classList.toggle("hidden", mode !== "register");
       resetBtn.classList.toggle("hidden", mode === "register");
       submitBtn.querySelector("span").textContent = mode === "register" ? "إنشاء الحساب" : "دخول بالبريد";
+      container.querySelector("#auth-pass")?.setAttribute("autocomplete", mode === "register" ? "new-password" : "current-password");
     });
   });
 
-  bodySlot.querySelector("#btn-auth-google")?.addEventListener("click", (e) => {
+  container.querySelector("#btn-auth-google")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
     runButtonAction(btn, async () => {
       try {
         await loginWithGoogle();
-        closeSheet();
         showToast("حيّاك الله! تم تسجيل الدخول بنجاح.", "success");
+        finishLogin();
         return true;
       } catch (err) {
         if (err?.code !== "auth/popup-closed-by-user") {
@@ -680,11 +705,11 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
     }, { loadingText: "جارٍ الدخول..." });
   });
 
-  bodySlot.querySelector("#form-email-auth")?.addEventListener("submit", (e) => {
+  container.querySelector("#form-email-auth")?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const email = bodySlot.querySelector("#auth-email").value.trim();
-    const pass = bodySlot.querySelector("#auth-pass").value;
-    const name = bodySlot.querySelector("#auth-name").value.trim();
+    const email = container.querySelector("#auth-email").value.trim();
+    const pass = container.querySelector("#auth-pass").value;
+    const name = container.querySelector("#auth-name").value.trim();
     runButtonAction(submitBtn, async () => {
       try {
         if (mode === "register") {
@@ -694,7 +719,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
           await loginWithEmail(email, pass);
           showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
         }
-        closeSheet();
+        finishLogin();
         return true;
       } catch (err) {
         const code = err?.code || "";
@@ -713,7 +738,7 @@ export function promptLogin(reason = "سجّل دخولك لمزامنة قرا�
   });
 
   resetBtn?.addEventListener("click", () => {
-    const email = bodySlot.querySelector("#auth-email").value.trim();
+    const email = container.querySelector("#auth-email").value.trim();
     if (!email) {
       showToast("اكتب بريدك الإلكتروني أولاً لإرسال رابط الاستعادة.", "warning");
       return;
@@ -2198,6 +2223,14 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   } else if (page === "my-works") {
     currentRouteKey = "settings";
     await Engines.author.renderAuthorPortal(container, ctx);
+  } else if (page === "login") {
+    currentRouteKey = "settings";
+    setContextualDock([
+      { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
+      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
+    ]);
+    renderLoginPage(container);
   } else if (page === "security") {
     currentRouteKey = "settings";
     setContextualDock([

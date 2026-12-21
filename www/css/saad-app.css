@@ -2257,3 +2257,67 @@ button[aria-pressed="true"] svg{fill:currentColor}
 .dl-progress-fill{height:100%;width:0;border-radius:99px;background:var(--brand-500,#c4324b);transition:width .25s ease}
 .btn.is-downloading{background-image:linear-gradient(to left,color-mix(in srgb,var(--brand-500,#c4324b) 22%,transparent) var(--dl-pct,0%),transparent var(--dl-pct,0%))}
 @media (prefers-reduced-motion:reduce){button.is-pressed{animation:none}.dl-progress-fill{transition:none}}
+
+/* صفحة تسجيل الدخول الأصيلة — جزء من التطبيق لا نافذة منبثقة */
+.auth-page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(10px + var(--safe-top, 0px)) 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  color: var(--sfq-ink, var(--text-primary));
+}
+.auth-page-head { position: relative; text-align: center; padding-top: 8px; }
+.auth-back-btn {
+  position: absolute; inset-inline-start: 0; top: 0;
+  width: 44px; height: 44px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--sfq-surface-raised, var(--bg-surface-solid));
+  color: var(--sfq-ink, var(--text-primary));
+  border: 1px solid var(--border-hairline);
+  cursor: pointer;
+}
+.auth-page-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 64px; height: 64px; border-radius: 20px; margin-bottom: 14px;
+  background: var(--crimson-soft); color: var(--crimson-primary);
+  border: 1px solid var(--crimson-border);
+}
+.auth-page-icon svg { width: 30px; height: 30px; }
+.auth-page-title { font-size: 1.55rem; font-weight: 800; margin: 0 0 10px; color: var(--sfq-ink, var(--text-primary)); }
+.auth-page-reason { font-size: 0.95rem; line-height: 1.85; color: var(--text-secondary); margin: 0; }
+.auth-google-btn { min-height: 58px; font-size: 1.02rem; border-radius: 18px; }
+.auth-divider { display: flex; align-items: center; gap: 14px; color: var(--text-muted); font-size: 0.85rem; }
+.auth-divider-line { flex: 1; height: 1px; background: var(--border-hairline); }
+.auth-mode-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  padding: 6px; border-radius: 999px;
+  background: var(--sfq-surface-raised, var(--bg-surface-solid));
+  border: 1px solid var(--border-hairline);
+}
+.auth-mode-btn {
+  min-height: 50px; border-radius: 999px; border: 1px solid transparent;
+  background: transparent; color: var(--text-secondary);
+  font-size: 0.98rem; font-weight: 700; cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.auth-mode-btn.active {
+  background: linear-gradient(135deg, var(--crimson-primary), var(--crimson-deep));
+  color: var(--text-inverse); box-shadow: var(--shadow-crimson);
+}
+.auth-form { display: flex; flex-direction: column; gap: 18px; }
+.auth-form .field-group { display: flex; flex-direction: column; gap: 8px; }
+.auth-form .field-input {
+  min-height: 56px; padding: 14px 18px; border-radius: 16px; font-size: 1rem;
+  background: var(--sfq-surface-raised, var(--bg-paper));
+  color: var(--sfq-ink, var(--text-primary));
+}
+.auth-form .field-input:focus { background: var(--sfq-surface-raised, var(--bg-paper)); }
+.auth-submit-btn {
+  min-height: 58px; border-radius: 18px; font-size: 1.02rem; font-weight: 800;
+  background: var(--sfq-surface-raised, var(--bg-surface-solid));
+  color: var(--sfq-ink, var(--text-primary));
+  border: 1px solid var(--border-strong);
+}
+.auth-reset-btn { align-self: center; min-height: 44px; padding: 8px 18px; }
