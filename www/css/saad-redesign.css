@@ -2833,3 +2833,105 @@ div.stat-pill.reading-missing-pill{display:flex;width:100%}
     background:var(--sfq-brand-strong)!important;color:#FFF8F4!important;
   }
 }
+
+/* ============================================================================
+ * حارس تباين القارئ (2026-12-21): لوحات القارئ تتبع ثيم القراءة وحده،
+ * لا ثيم التطبيق؛ فلا بطاقة سوداء بخط أسود ولا حمراء/بيضاء بنص من لونها.
+ * ========================================================================== */
+.field-input:focus,.field-textarea:focus,.field-select:focus{
+  background:var(--sfq-bg-alt);color:var(--sfq-ink);
+}
+:where(.btn-primary,.btn-dark,.filter-chip.active,.filter-chip[aria-selected="true"],.filter-chip[aria-pressed="true"])
+  :where(span,strong,small,svg,i){color:#FFF8F4!important}
+
+.reader-root{
+  --reader-control-bg:#F4ECE4;
+  --reader-accent-strong:#8F1D31;
+  --reader-switch-off:#8A7A72;
+  color:var(--reader-fg);
+}
+.reader-root[data-theme="warm"]{--reader-muted:#5E4A4F;--reader-control-bg:#F4ECE4;--reader-accent-strong:#8F1D31}
+.reader-root[data-theme="pure"]{--reader-muted:#55504C;--reader-control-bg:#F1EFEA;--reader-accent-strong:#8F1D31}
+.reader-root[data-theme="sepia"]{--reader-muted:#63452B;--reader-control-bg:#EADFC8;--reader-accent-strong:#7C1D2E}
+.reader-root[data-theme="amoled"]{--reader-muted:#C9B3B8;--reader-control-bg:#2B1E24;--reader-accent-strong:#FF9AAD;--reader-switch-off:#6B565E}
+
+.reader-root :where(.reader-topbar,.reader-bottombar,.reader-panel,.reader-welcome-capsule,.reader-preview-gate-card,.reader-loading-overlay){
+  background:var(--reader-panel)!important;color:var(--reader-fg)!important;border-color:var(--reader-border)!important;
+}
+.reader-root :where(.reader-loading-title,.reader-panel-head h3,.reader-topbar-title,.field-label,.reader-control-label,.reader-stepper strong){
+  color:var(--reader-fg)!important;
+}
+.reader-root :where(.reader-loading-status,.reader-topbar-chapter,.reader-scrubber-meta,.reader-slim-footer,.reader-page-placeholder,.reader-control-row small,.reader-panel-body>p){
+  color:var(--reader-muted)!important;opacity:1;
+}
+.reader-root :where(.reader-control-row,.sound-mixer-card,.sound-tile,.tool-tile,.toc-item-btn,.search-hit-btn,.radar-chip-row,.review-composer,.reader-chapter-divider,.reader-page-slot){
+  background:var(--reader-control-bg)!important;color:var(--reader-fg)!important;border:1px solid var(--reader-border)!important;
+}
+.reader-root :where(.reader-control-row,.sound-mixer-card,.sound-tile,.tool-tile,.toc-item-btn,.search-hit-btn,.radar-chip-row)
+  :where(span,strong,small,svg,i){color:inherit}
+.reader-root :where(.sound-mixer-card.active,.sound-tile.active,.tool-tile.active,.reader-tier-btn.active,.reader-chrome-btn.active,.toc-item-btn.current){
+  background:var(--reader-accent-soft)!important;color:var(--reader-fg)!important;border-color:var(--reader-accent)!important;
+}
+.reader-root :where(.sound-mixer-card.active,.sound-tile.active,.tool-tile.active,.reader-tier-btn.active,.reader-chrome-btn.active,.toc-item-btn.current)
+  :where(svg,i){color:var(--reader-accent-strong)!important}
+.reader-root :where(.reader-chrome-btn,.reader-tier-btn,.sound-mixer-toggle,.reader-stepper button){
+  color:var(--reader-fg)!important;
+}
+.reader-root .reader-tier-btn{background:var(--reader-control-bg)!important;border:1px solid var(--reader-border)}
+.reader-root .reader-stepper button{background:var(--reader-panel)!important;border-color:var(--reader-border)!important}
+.reader-root :where(.btn-ghost,.btn-soft,.filter-chip:not(.active),.stat-pill.neutral){
+  background:var(--reader-panel)!important;color:var(--reader-fg)!important;border:1px solid var(--reader-border)!important;
+}
+.reader-root .btn-soft,.reader-root .stat-pill:not(.neutral){
+  background:var(--reader-accent-soft)!important;color:var(--reader-accent-strong)!important;border-color:var(--reader-accent)!important;
+}
+.reader-root .btn-danger-soft{
+  background:rgba(179,38,30,.12)!important;color:var(--reader-accent-strong)!important;border:1px solid var(--reader-accent)!important;
+}
+.reader-root :where(.btn-primary,.filter-chip.active,.filter-chip[aria-selected="true"],.filter-chip[aria-pressed="true"],.saad-switch.on,.reader-tier-count,.reader-focus-handle){
+  background:#8F1D31!important;color:#FFF8F4!important;border-color:#8F1D31!important;
+}
+.reader-root :where(.btn-primary,.filter-chip.active) :where(span,strong,small,svg,i){color:#FFF8F4!important}
+.reader-root .saad-switch{background:var(--reader-switch-off)!important;border:1px solid var(--reader-border)}
+.reader-root .saad-switch::after{background:#FFFFFF!important}
+.reader-root :where(.field-input,.field-textarea,.field-select){
+  background:var(--reader-panel)!important;color:var(--reader-fg)!important;border-color:var(--reader-border)!important;
+}
+.reader-root :where(.field-input,.field-textarea)::placeholder{color:var(--reader-muted)!important;opacity:1}
+.reader-root :where(.field-input,.field-textarea,.field-select):focus{
+  background:var(--reader-panel)!important;color:var(--reader-fg)!important;border-color:var(--reader-accent)!important;
+}
+.reader-root input[type="range"]{accent-color:#A3243A}
+.reader-root[data-theme="amoled"] input[type="range"]{accent-color:#EC6B7E}
+.reader-root :where(.reader-zoom-pill,.reader-horiz-nav){
+  background:var(--reader-panel)!important;color:var(--reader-fg)!important;border:1px solid var(--reader-border)!important;
+}
+.reader-root :where(.reader-zoom-pill,.reader-horiz-nav) button{color:var(--reader-fg)!important;background:transparent}
+.reader-root :where(.reader-selection-bar,.reader-floating-pill,.reader-edge-hud,.reader-scrubber-tooltip){
+  background:#211417!important;color:#FFF8F4!important;
+}
+.reader-root :where(.reader-selection-bar,.reader-floating-pill,.reader-edge-hud,.reader-scrubber-tooltip)
+  :where(span,strong,small,svg,i,button){color:#FFF8F4!important}
+.reader-root .sel-action-btn{background:rgba(255,248,244,.16)!important;color:#FFF8F4!important}
+.reader-root .empty-state-icon{background:var(--reader-accent-soft)!important;color:var(--reader-accent-strong)!important}
+.reader-root .resume-kicker{color:var(--reader-accent-strong)!important}
+.reader-root .skeleton{background:var(--reader-control-bg)!important}
+.reader-root :where(button,input,select,textarea,a):focus-visible{outline:2px solid var(--reader-accent-strong)!important;outline-offset:2px}
+.reader-root :where(button:disabled,[aria-disabled="true"]){opacity:.72}
+
+/* مظهر القارئ ينعكس على ورقة الكتاب نفسها (نصي وPDF مصور) */
+html[data-sfq-surface="saad"][data-sfq-theme] .reader-root.reader-root[data-theme],.reader-root :where(.reader-stage,.reader-viewport,.reader-pages-host,.reader-reflow-page){
+  background:var(--reader-bg)!important;color:var(--reader-fg)!important;
+}
+.reader-root .reader-reflow-page :where(p,li,span,div){color:inherit}
+.reader-root .reader-reflow-page :where(h1,h2,h3,h4,h5,h6,strong,b){color:var(--reader-fg)!important}
+.reader-root .reader-reflow-page a{color:var(--reader-accent-strong)!important}
+.reader-root .reader-page-slot{background:var(--reader-bg)!important}
+.reader-root[data-theme="warm"] .reader-pdf-canvas{filter:sepia(.16) saturate(.96);mix-blend-mode:multiply}
+.reader-root[data-theme="sepia"] .reader-pdf-canvas{filter:sepia(.38) saturate(.92) brightness(.99);mix-blend-mode:multiply}
+.reader-root[data-theme="pure"] .reader-pdf-canvas{filter:none;mix-blend-mode:normal}
+.reader-root[data-theme="amoled"] .reader-pdf-canvas{filter:invert(.94) hue-rotate(180deg) brightness(.92) contrast(.94) saturate(.85);mix-blend-mode:normal}
+.reader-root[data-theme="warm"] .reader-reflow-page img{filter:sepia(.12) saturate(.97)}
+.reader-root[data-theme="sepia"] .reader-reflow-page img{filter:sepia(.30) saturate(.94)}
+.reader-root[data-theme="amoled"] .reader-reflow-page img{filter:none}
+.reader-root .saad-switch.on{background:#8F1D31!important;border-color:#8F1D31!important}
