@@ -186,12 +186,12 @@ export async function logoutUser() {
  * يلزم الاحتفاظ بها قانونياً؛ يُفصح عن ذلك في سياسة الخصوصية وصفحة الحذف.
  * ========================================================================== */
 
-async function reauthenticateCurrentUser(user, password) {
+async function reauthenticateCurrentUser(user, password, purpose = "delete") {
   const providerIds = (user.providerData || []).map((p) => p?.providerId).filter(Boolean);
 
   if (providerIds.includes("password")) {
     if (!password) {
-      const err = new Error("أدخل كلمة المرور الحالية لتأكيد حذف الحساب.");
+      const err = new Error(purpose === "pin-reset" ? "أدخل كلمة مرور مالك الحساب لتأكيد إعادة تعيين الرمز." : "أدخل كلمة المرور الحالية لتأكيد حذف الحساب.");
       err.code = "saad/password-required";
       throw err;
     }
@@ -209,7 +209,7 @@ async function reauthenticateCurrentUser(user, password) {
       const idToken = nativeRes?.credential?.idToken || "";
       const accessToken = nativeRes?.credential?.accessToken || "";
       if (!idToken && !accessToken) {
-        const err = new Error("تم إلغاء تأكيد الهوية عبر Google، لم يُحذف الحساب.");
+        const err = new Error(purpose === "pin-reset" ? "تم إلغاء تأكيد هوية مالك الحساب، لم يتغير الرمز." : "تم إلغاء تأكيد الهوية عبر Google، لم يُحذف الحساب.");
         err.code = "auth/popup-closed-by-user";
         throw err;
       }
@@ -220,6 +220,17 @@ async function reauthenticateCurrentUser(user, password) {
     await reauthenticateWithPopup(user, googleProvider);
   }
   // مزوّد آخر/مجهول: نترك deleteUser يفرض شرط تسجيل الدخول الحديث إن لزم.
+}
+
+export async function reauthenticateAccountOwner({ password = "" } = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("سجّل دخول مالك الحساب أولاً لاستعادة رمز الملف.");
+  const providers = (user.providerData || []).map((p) => p?.providerId).filter(Boolean);
+  if (!providers.includes("password") && !providers.includes("google.com")) {
+    throw new Error("لا توجد طريقة إعادة مصادقة آمنة لهذا الحساب.");
+  }
+  await reauthenticateCurrentUser(user, password, "pin-reset");
+  return true;
 }
 
 async function deleteDocsInBatches(refs) {

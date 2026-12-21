@@ -18,7 +18,8 @@ import {
   DELETE_ACCOUNT_URL,
   BridgeClient,
   logoutUser,
-  deleteCurrentAccount
+  deleteCurrentAccount,
+  reauthenticateAccountOwner
 } from "./firebase-config.js";
 import {
   Store,
@@ -310,6 +311,107 @@ function openEditAccountSheet(ctx, onUpdated) {
   });
 }
 
+
+function pinPadHtml(id, { optional = false } = {}) {
+  const keys = ["1","2","3","4","5","6","7","8","9","","0","back"];
+  return `
+    <div class="saad-pinpad" data-pinpad="${id}" dir="ltr">
+      <div class="saad-pinpad-dots" role="status" aria-label="أرقام الرمز المدخلة">
+        ${Array.from({length:8},(_,i)=>`<span data-pin-dot="${i}"></span>`).join("")}
+      </div>
+      <input type="hidden" id="${id}" value="" />
+      <div class="saad-pinpad-grid">
+        ${keys.map(k=>k===""?'<span></span>':k==="back"
+          ? `<button type="button" class="saad-pinpad-key saad-pinpad-back" data-pin-back aria-label="حذف رقم"><i data-lucide="delete"></i></button>`
+          : `<button type="button" class="saad-pinpad-key" data-pin-key="${k}" aria-label="${k}">${k}</button>`).join("")}
+      </div>
+      ${optional?`<button type="button" class="btn btn-ghost btn-sm" data-pin-clear>مسح الرمز المدخل</button>`:""}
+    </div>`;
+}
+function bindPinPad(slot, id, onChange) {
+  const pad = slot?.querySelector(`[data-pinpad="${id}"]`);
+  const input = slot?.querySelector(`#${id}`);
+  if (!pad || !input) return () => "";
+  const render = () => {
+    pad.querySelectorAll("[data-pin-dot]").forEach((d,i)=>d.classList.toggle("filled", i<input.value.length));
+    onChange?.(input.value);
+  };
+  pad.querySelectorAll("[data-pin-key]").forEach(btn=>btn.addEventListener("click",()=>{
+    if (input.value.length>=8) return;
+    input.value += btn.dataset.pinKey; haptic("light"); render();
+  }));
+  pad.querySelector("[data-pin-back]")?.addEventListener("click",()=>{ input.value=input.value.slice(0,-1); haptic("light"); render(); });
+  pad.querySelector("[data-pin-clear]")?.addEventListener("click",()=>{ input.value=""; render(); });
+  pad.tabIndex = 0;
+  pad.addEventListener("keydown",(e)=>{
+    if (/^[0-9]$/.test(e.key) && input.value.length<8) { input.value+=e.key; render(); }
+    else if (e.key==="Backspace") { input.value=input.value.slice(0,-1); render(); }
+  });
+  render();
+  return () => input.value;
+}
+function openPinRecoverySheet(targetProfile, ctx, onVerified) {
+  const providers = (Store.user?.providerData || []).map(p=>p?.providerId).filter(Boolean);
+  const needsPassword = providers.includes("password");
+  const canBiometric = Boolean(Biometrics?.hasCredential?.("app"));
+  const slot = ctx.openSheet({
+    title: `استعادة رمز ملف «${targetProfile.name}»`, icon: "shield-check",
+    bodyHtml: `
+      <p style="font-size:.9rem;color:var(--text-secondary);line-height:1.7">
+        كما في المنصات العالمية، لا يُكشف الرمز القديم ولا يوجد تجاوز. يثبت مالك الحساب هويته أولاً، ثم يعيّن رمزاً جديداً.
+      </p>
+      ${!Store.user ? `<p class="saad-pin-recovery-note">هذا ملف ضيف بلا حساب مالك، فلا توجد استعادة آمنة. سجّل دخول مالك الحساب الذي أنشأ الملف ثم حاول مجدداً.</p>` : `
+      <div id="pin-recovery-auth" style="display:flex;flex-direction:column;gap:12px;">
+        ${canBiometric?`<button type="button" class="btn btn-soft btn-block" id="btn-pin-recovery-bio"><i data-lucide="fingerprint"></i><span>التأكيد ببصمة الجهاز</span></button>`:""}
+        ${needsPassword?`<div class="field-group"><label class="field-label" for="input-pin-recovery-password">كلمة مرور مالك الحساب</label>
+          <input type="password" id="input-pin-recovery-password" class="field-input" autocomplete="current-password" /></div>`:""}
+        <button type="button" class="btn btn-primary btn-block" id="btn-pin-recovery-auth">
+          <i data-lucide="shield-check"></i><span>${needsPassword?"تأكيد هوية مالك الحساب":"التأكيد عبر Google"}</span>
+        </button>
+      </div>
+      <form id="form-pin-reset" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <label class="field-label">الرمز الجديد (4 أرقام على الأقل)</label>
+        ${pinPadHtml("input-pin-reset")}
+        <button type="submit" class="btn btn-primary btn-block" id="btn-pin-reset-save" disabled>
+          <i data-lucide="check"></i><span>حفظ الرمز الجديد والدخول</span>
+        </button>
+      </form>`}
+    `
+  });
+  if (!slot || !Store.user) return;
+  const showReset = () => {
+    slot.querySelector("#pin-recovery-auth")?.classList.add("hidden");
+    const form=slot.querySelector("#form-pin-reset"); form?.classList.remove("hidden");
+    bindPinPad(slot,"input-pin-reset",(v)=>{ const b=slot.querySelector("#btn-pin-reset-save"); if(b)b.disabled=v.length<4; });
+    ctx.refreshIcons?.(slot);
+  };
+  slot.querySelector("#btn-pin-recovery-bio")?.addEventListener("click", async(e)=>{
+    e.currentTarget.disabled=true;
+    try { await Biometrics.authenticate("app","تأكيد مالك الحساب لاستعادة رمز الملف"); showReset(); }
+    catch(_) { ctx.showToast("لم يكتمل تأكيد البصمة، لم يتغير الرمز.","danger"); e.currentTarget.disabled=false; }
+  });
+  slot.querySelector("#btn-pin-recovery-auth")?.addEventListener("click", async(e)=>{
+    e.currentTarget.disabled=true;
+    try {
+      await reauthenticateAccountOwner({password: slot.querySelector("#input-pin-recovery-password")?.value || ""});
+      showReset();
+    } catch(err) { ctx.showToast(err?.message || "تعذر تأكيد هوية مالك الحساب.","danger"); e.currentTarget.disabled=false; }
+  });
+  slot.querySelector("#form-pin-reset")?.addEventListener("submit", async(e)=>{
+    e.preventDefault();
+    const pin=slot.querySelector("#input-pin-reset").value;
+    if (pin.length<4) return;
+    const btn=slot.querySelector("#btn-pin-reset-save"); btn.disabled=true;
+    try {
+      await saveFamilyProfile({id:targetProfile.id,name:targetProfile.name,pin});
+      clearPinLockState(targetProfile.id);
+      haptic("success"); ctx.closeSheet();
+      ctx.showToast("تم تعيين رمز جديد للملف.","success");
+      onVerified?.();
+    } catch(err) { ctx.showToast(err?.message||"تعذر حفظ الرمز الجديد.","danger"); btn.disabled=false; }
+  });
+}
+
 function openPinVerifySheet(targetProfile, ctx, onVerified) {
   const slot = ctx.openSheet({
     title: `فتح ملف «${targetProfile.name}»`,
@@ -319,30 +421,19 @@ function openPinVerifySheet(targetProfile, ctx, onVerified) {
         هذا الملف محمي برمز سري خاص. أدخل رمز PIN للمتابعة.
       </p>
       <form id="form-verify-profile-pin" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="field-group">
-          <label class="field-label" for="input-verify-pin">الرمز السري (PIN)</label>
-          <input
-            type="password"
-            id="input-verify-pin"
-            class="field-input"
-            inputmode="numeric"
-            pattern="[0-9]*"
-            maxlength="8"
-            dir="ltr"
-            placeholder="••••"
-            autocomplete="off"
-            required
-          />
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">
+        <label class="field-label">الرمز السري (PIN)</label>
+        ${pinPadHtml("input-verify-pin")}
+        <button type="submit" class="btn btn-primary btn-block" id="btn-verify-pin" disabled>
           <i data-lucide="unlock"></i>
           <span>تأكيد والدخول للملف</span>
         </button>
+        <button type="button" class="btn btn-ghost btn-block" id="btn-forgot-pin">نسيت الرمز؟</button>
       </form>
     `
   });
 
-  slot?.querySelector("#input-verify-pin")?.focus();
+  bindPinPad(slot, "input-verify-pin", (v)=>{ const b=slot?.querySelector("#btn-verify-pin"); if(b)b.disabled=v.length<4; });
+  slot?.querySelector("#btn-forgot-pin")?.addEventListener("click",()=>openPinRecoverySheet(targetProfile,ctx,onVerified));
   slot?.querySelector("#form-verify-profile-pin")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const lock = readPinLockState(targetProfile.id);
@@ -369,8 +460,9 @@ function openPinVerifySheet(targetProfile, ctx, onVerified) {
       } else {
         ctx.showToast(`الرمز السري غير صحيح (${attempts}/5). حاول مرة أخرى.`, "danger");
       }
-      slot.querySelector("#input-verify-pin").value = "";
-      slot.querySelector("#input-verify-pin").focus();
+      const pinInput=slot.querySelector("#input-verify-pin"); pinInput.value="";
+      slot.querySelectorAll("[data-pin-dot]").forEach(d=>d.classList.remove("filled"));
+      const vb=slot.querySelector("#btn-verify-pin"); if(vb)vb.disabled=true;
       return;
     }
     clearPinLockState(targetProfile.id);
@@ -434,16 +526,8 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
           <label class="field-label" for="fp-pin">
             ${hasPin ? "تغيير رمز PIN (اتركه فارغاً للإبقاء على الحالي)" : "رمز حماية PIN (اختياري — 4 أرقام أو أكثر)"}
           </label>
-          <input
-            type="password"
-            id="fp-pin"
-            class="field-input"
-            inputmode="numeric"
-            maxlength="8"
-            dir="ltr"
-            placeholder="${hasPin ? "••••••••" : "مثال: 1234"}"
-            autocomplete="new-password"
-          />
+          ${pinPadHtml("fp-pin", { optional: true })}
+          <small style="font-size:0.75rem;color:var(--text-muted);">${hasPin ? "اترك اللوحة فارغة للإبقاء على الرمز الحالي." : "اختر 4 أرقام على الأقل، أو اتركها فارغة بلا رمز."}</small>
         </div>
 
         ${
@@ -479,6 +563,7 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
 
   if (!slot) return;
 
+  bindPinPad(slot, "fp-pin");
   slot.querySelector("#sw-fp-kids")?.addEventListener("click", (e) => {
     kidsToggle = !kidsToggle;
     e.currentTarget.classList.toggle("on", kidsToggle);
