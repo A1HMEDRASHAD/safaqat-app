@@ -51,6 +51,7 @@ import {
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
+import { shareContent } from "./modules/file-gateways.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -1421,12 +1422,10 @@ export async function renderBookDetail(container, ctx, bookId) {
   };
 
   const shareCurrentBook = async () => {
-    const shareUrl = saadShareUrl(`book/${encodeURIComponent(book.id)}`);
-    const res = await ShareBridge.shareLink({
-      title: book.title,
-      text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:`,
-      url: shareUrl
-    });
+    const res = await shareContent(
+      { ...book, origin: "safaqat_cloud", type: "book" },
+      { title: book.title, text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:` }
+    );
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب للمشاركة.", "success");
     else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
   };

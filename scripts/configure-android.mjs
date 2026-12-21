@@ -608,6 +608,7 @@ function writeSaadNativePlugin() {
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -633,6 +634,7 @@ import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -650,8 +652,10 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.firebase.messaging.FirebaseMessaging;
 
-import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.Executor;
@@ -669,7 +673,7 @@ import java.util.concurrent.Executor;
 )
 public class SaadNativePlugin extends Plugin {
 
-    private static final int MAX_IMPORT_BYTES = 65 * 1024 * 1024; // 65 MB
+    private static final long MAX_IMPORT_BYTES = 250L * 1024 * 1024; // Task 5: streamed to private storage, never RAM/base64
     private static volatile SaadNativePlugin activeInstance = null;
     private static volatile JSObject pendingFilePayload = null;
     private static volatile boolean cloudShieldActive = false;
@@ -1565,16 +1569,78 @@ public class SaadNativePlugin extends Plugin {
      * 6. استقبال ملفات PDF / EPUB / TXT من الهاتف والواتساب (فتح بواسطة SAAD)
      * ---------------------------------------------------------------------- */
     @PluginMethod
-    public void consumePendingFile(PluginCall call) {
+    public void consumePendingFile(PluginCall call) { consumePending(call); }
+    @PluginMethod
+    public void consumePendingIncomingFile(PluginCall call) { consumePending(call); }
+    private void consumePending(PluginCall call) {
         JSObject payload = pendingFilePayload;
         pendingFilePayload = null;
-        if (payload != null) {
-            call.resolve(payload);
-        } else {
-            JSObject empty = new JSObject();
-            empty.put("hasFile", false);
-            call.resolve(empty);
-        }
+        if (payload != null) call.resolve(payload);
+        else { JSObject e = new JSObject(); e.put("hasFile", false); call.resolve(e); }
+    }
+    private static File localBooksDir(Context ctx) {
+        File d = new File(ctx.getFilesDir(), "local_books");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+    @PluginMethod
+    public void deleteLocalImportedFile(PluginCall call) {
+        try {
+            String name = call.getString("sha256OrFileName", "");
+            File dir = localBooksDir(getContext());
+            File target = new File(dir, new File(name).getName());
+            String dirPath = dir.getCanonicalPath();
+            if (!target.getCanonicalPath().startsWith(dirPath + File.separator)) { call.reject("path outside local_books"); return; }
+            JSObject r = new JSObject(); r.put("deleted", target.exists() && target.delete()); call.resolve(r);
+        } catch (Exception e) { call.reject("delete failed"); }
+    }
+    @PluginMethod
+    public void getFileGatewaysStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        File[] files = localBooksDir(getContext()).listFiles();
+        int count = 0;
+        if (files != null) for (File f : files) if (f.isFile() && !f.getName().startsWith(".tmp")) count++;
+        r.put("fileGatewaysReady", true);
+        r.put("fileProviderConfigured", true);
+        r.put("localBooksCount", count);
+        call.resolve(r);
+    }
+    @PluginMethod
+    public void shareNative(PluginCall call) {
+        Activity act = getActivity();
+        if (act == null) { call.reject("no activity"); return; }
+        String title = call.getString("title", "SAAD");
+        String text = call.getString("text", "");
+        String url = call.getString("url", "");
+        String localFileName = call.getString("localFileName", "");
+        act.runOnUiThread(() -> {
+            try {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                String body = (text + (url.isEmpty() ? "" : "\n" + url)).trim();
+                if (localFileName != null && !localFileName.isEmpty()) {
+                    File dir = localBooksDir(act);
+                    File f = new File(dir, new File(localFileName).getName());
+                    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator) || !f.exists()) {
+                        call.reject("local file not found"); return;
+                    }
+                    Uri uri = FileProvider.getUriForFile(act, act.getPackageName() + ".fileprovider", f);
+                    String mime = call.getString("mimeType", "");
+                    send.setType(mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.setClipData(ClipData.newRawUri(title, uri));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } else {
+                    send.setType("text/plain");
+                }
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+                send.putExtra(Intent.EXTRA_TITLE, title);
+                if (!body.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, body);
+                Intent chooser = Intent.createChooser(send, title);
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                act.startActivity(chooser);
+                JSObject r = new JSObject(); r.put("shared", true); call.resolve(r);
+            } catch (Exception e) { call.reject("share failed"); }
+        });
     }
 
     public static void handleIntentFromActivity(Activity activity, Intent intent, boolean isColdStart) {
@@ -1630,73 +1696,94 @@ public class SaadNativePlugin extends Plugin {
             pendingFilePayload = payload;
             return;
         }
-        act.runOnUiThread(() -> notifyListeners("incomingFile", payload, true));
+        act.runOnUiThread(() -> { notifyListeners("incomingFile", payload, true); JSObject d = new JSObject(); d.put("type", "incomingFileReady"); try { org.json.JSONObject merged = new org.json.JSONObject(payload.toString()); java.util.Iterator<String> it = merged.keys(); while (it.hasNext()) { String k = it.next(); d.put(k, merged.get(k)); } } catch (Exception ignored) {} notifyListeners("nativeEvent", d); });
     }
 
+    private static JSObject errorPayload(String code) {
+        JSObject e = new JSObject(); e.put("hasFile", false); e.put("errorCode", code); return e;
+    }
+    /* Task 5: stream-copy into private filesDir/local_books with SHA-256
+       dedupe + magic-byte validation. Cloud vault is never touched here;
+       incoming files are local_device and never cloud-shielded. */
     private static JSObject readIncomingUri(Activity activity, Uri uri, String fallbackMime) {
+        File tmp = null;
         try {
             ContentResolver cr = activity.getContentResolver();
             String mimeType = cr.getType(uri);
-            if (mimeType == null || mimeType.trim().isEmpty()) {
+            if (mimeType == null || mimeType.trim().isEmpty())
                 mimeType = fallbackMime != null ? fallbackMime : "application/octet-stream";
-            }
-
-            String fileName = queryDisplayName(cr, uri);
+            String fileName = null; long declaredSize = -1;
+            try (Cursor c = cr.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    int si = c.getColumnIndex(OpenableColumns.SIZE);
+                    if (ni >= 0) fileName = c.getString(ni);
+                    if (si >= 0 && !c.isNull(si)) declaredSize = c.getLong(si);
+                }
+            } catch (Exception ignored) {}
             if (fileName == null || fileName.trim().isEmpty()) {
                 String seg = uri.getLastPathSegment();
                 fileName = (seg != null && !seg.trim().isEmpty()) ? seg : ("book_" + System.currentTimeMillis() + ".pdf");
             }
-
+            if (declaredSize > MAX_IMPORT_BYTES) return errorPayload("too_large");
             String lowerName = fileName.toLowerCase(Locale.ROOT);
             String lowerMime = mimeType.toLowerCase(Locale.ROOT);
-            boolean supported =
-                lowerName.endsWith(".pdf") || lowerMime.contains("pdf") ||
-                lowerName.endsWith(".epub") || lowerMime.contains("epub") ||
-                lowerName.endsWith(".txt") || lowerMime.startsWith("text/");
+            String format = (lowerName.endsWith(".epub") || lowerMime.contains("epub")) ? "epub"
+                : (lowerName.endsWith(".txt") || lowerMime.startsWith("text/")) ? "txt"
+                : (lowerName.endsWith(".pdf") || lowerMime.contains("pdf")) ? "pdf" : "";
+            if (format.isEmpty()) return errorPayload("unsupported");
 
-            if (!supported) return null;
-
-            try (InputStream is = cr.openInputStream(uri)) {
-                if (is == null) return null;
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                byte[] buffer = new byte[16384];
-                int read;
-                int total = 0;
+            File dir = localBooksDir(activity);
+            tmp = new File(dir, ".tmp-" + System.currentTimeMillis());
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long total = 0; byte[] head = new byte[8]; int headLen = 0;
+            try (InputStream is = cr.openInputStream(uri); FileOutputStream out = new FileOutputStream(tmp)) {
+                if (is == null) return errorPayload("corrupt");
+                byte[] buffer = new byte[65536]; int read;
                 while ((read = is.read(buffer)) != -1) {
                     total += read;
-                    if (total > MAX_IMPORT_BYTES) {
-                        return null;
-                    }
-                    baos.write(buffer, 0, read);
+                    if (total > MAX_IMPORT_BYTES) { tmp.delete(); return errorPayload("too_large"); }
+                    if (headLen < 8) { int n = Math.min(8 - headLen, read); System.arraycopy(buffer, 0, head, headLen, n); headLen += n; }
+                    digest.update(buffer, 0, read);
+                    out.write(buffer, 0, read);
                 }
-                String base64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-                JSObject payload = new JSObject();
-                payload.put("hasFile", true);
-                payload.put("name", fileName);
-                payload.put("mimeType", mimeType);
-                payload.put("size", total);
-                payload.put("base64", base64);
-                return payload;
             }
+            boolean magicOk = "pdf".equals(format)
+                ? headLen >= 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F' && head[4] == '-'
+                : "epub".equals(format)
+                ? headLen >= 4 && head[0] == 0x50 && head[1] == 0x4B && head[2] == 0x03 && head[3] == 0x04
+                : headLen > 0 && head[0] != 0;
+            if (!magicOk || total == 0) { tmp.delete(); return errorPayload("corrupt"); }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+            String sha = hex.toString();
+            String localFileName = sha + "." + format;
+            File dest = new File(dir, localFileName);
+            boolean already = dest.exists();
+            if (already) tmp.delete();
+            else if (!tmp.renameTo(dest)) { tmp.delete(); return errorPayload("corrupt"); }
+            JSObject payload = new JSObject();
+            payload.put("hasFile", true);
+            payload.put("id", "local_" + sha.substring(0, 16));
+            payload.put("name", fileName);
+            payload.put("fileName", fileName);
+            payload.put("title", fileName.replaceAll("(?i)\\.(pdf|epub|txt)$", "").replaceAll("[_-]+", " ").trim());
+            payload.put("mimeType", mimeType);
+            payload.put("format", format);
+            payload.put("size", total);
+            payload.put("sizeBytes", total);
+            payload.put("sha256", sha);
+            payload.put("alreadyImported", already);
+            payload.put("origin", "local_device");
+            payload.put("localFileName", localFileName);
+            payload.put("localPath", dest.getAbsolutePath());
+            return payload;
         } catch (Exception e) {
-            return null;
+            if (tmp != null) tmp.delete();
+            return errorPayload("corrupt");
         }
     }
 
-    private static String queryDisplayName(ContentResolver cr, Uri uri) {
-        Cursor cursor = null;
-        try {
-            cursor = cr.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
-            if (cursor != null && cursor.moveToFirst()) {
-                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0) return cursor.getString(idx);
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (cursor != null) cursor.close();
-        }
-        return null;
-    }
 }
 `;
 
@@ -2115,6 +2202,13 @@ function writeAndroidResources() {
     <locale android:name="tr" />
 </locale-config>
 `, "utf8");
+  // Task 5 FileProvider: local books + share cache only, never cloud vault
+  fs.writeFileSync(path.join(xmlDir, "file_paths.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="local_books" path="local_books/" />
+    <cache-path name="share_cache" path="share/" />
+</paths>
+`, "utf8");
   const localeStrings = {
     "values": { language: "Interface language", system: "Automatic (device language)" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)" },
@@ -2355,6 +2449,43 @@ function patchAndroidManifest() {
   if (!xml.includes("resizeableActivity")) {
     xml = xml.replace(/(<activity[^>]*android:name="[^"]*MainActivity")/, '$1 android:resizeableActivity="true"');
   }
+  // Task 5: FileProvider (local_books/share only), singleTask, octet-stream
+  // book fallback, and no text/plain Share Target (SAAD must not appear for
+  // ordinary text shares; VIEW of .txt files stays as before).
+  if (!xml.includes(".fileprovider")) {
+    xml = xml.replace("</application>", `        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>`);
+  }
+  xml = xml.replace(/android:launchMode="(?:singleTop|singleInstance)"/, 'android:launchMode="singleTask"');
+  if (!xml.includes("SAAD_TASK05_GATEWAYS")) {
+    const gatewayFilters = `
+            <!-- SAAD_TASK05_GATEWAYS: Telegram/file managers sending books as octet-stream -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\\\.epub" />
+                <data android:pathPattern=".*\\\\.pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+`;
+    xml = xml.replace("</activity>", `${gatewayFilters}        </activity>`);
+  }
+  // Strip text/plain only from the SEND filter (keep VIEW .txt intact)
+  xml = xml.replace(/(<action android:name="android\.intent\.action\.SEND" \/>[\s\S]*?)\s*<data android:mimeType="text\/plain" \/>/, "$1");
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
@@ -2474,6 +2605,7 @@ function patchGradleFiles() {
     "-keep class **.SaadNative* { *; }",
     "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
     "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
+    "-keep class androidx.core.content.FileProvider { *; }",
     "-keep class com.getcapacitor.** { *; }",
     "-keep interface com.getcapacitor.** { *; }",
     "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }",

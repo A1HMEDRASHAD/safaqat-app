@@ -144,6 +144,10 @@ export const NativeAndroidBridge = {
   async setImmersiveMode(enabled) { const n=plugin(); return n?.setImmersiveMode ? n.setImmersiveMode({enabled:Boolean(enabled)}) : null; },
   async getDisplayMetrics() { const n=plugin(); return n?.getDisplayMetrics ? n.getDisplayMetrics() : null; },
   async getReaderErgonomicsStatus() { const n=plugin(); return n?.getReaderErgonomicsStatus ? n.getReaderErgonomicsStatus() : null; },
+  async consumePendingIncomingFile() { const n=plugin(); const m=n?.consumePendingIncomingFile||n?.consumePendingFile; return m ? m.call(n) : {hasFile:false}; },
+  async deleteLocalImportedFile(sha256OrFileName) { const n=plugin(); return n?.deleteLocalImportedFile ? n.deleteLocalImportedFile({sha256OrFileName}) : null; },
+  async shareNative(opts={}) { const n=plugin(); return n?.shareNative ? n.shareNative(opts) : null; },
+  async getFileGatewaysStatus() { const n=plugin(); return n?.getFileGatewaysStatus ? n.getFileGatewaysStatus() : {fileGatewaysReady:false,fileProviderConfigured:false,localBooksCount:0}; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -160,6 +164,7 @@ export const NativeAndroidBridge = {
       themeMode: (() => { try { return localStorage.getItem("saad_theme_v1") || "dark"; } catch (_) { return "dark"; } })(),
       hapticsEnabled: (() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })(),
       readerErgonomics: (typeof window !== "undefined" && window.__SAAD_READER_ERGO__) || null,
+      fileGateways: (typeof window !== "undefined" && window.__SAAD_FILE_GATEWAYS__) || null,
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
       recentEvents: AppEventBus.recentEvents(),

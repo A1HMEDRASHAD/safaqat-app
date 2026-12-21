@@ -846,6 +846,10 @@ export const DeepLinksBridge = {
     };
 
     const handleFilePayload = (payload) => {
+      if (payload && (payload.localPath || payload.errorCode)) {
+        window.dispatchEvent(new CustomEvent("saad:incoming-file", { detail: payload }));
+        return;
+      }
       if (!payload || !payload.base64 || typeof onIncomingFile !== "function") return;
       try {
         const name = String(payload.name || `book_${Date.now()}.pdf`);
@@ -873,8 +877,9 @@ export const DeepLinksBridge = {
 
     try {
       if (nb.SaadNative?.consumePendingFile) {
-        const pending = await nb.SaadNative.consumePendingFile().catch(() => null);
-        if (pending?.hasFile) handleFilePayload(pending);
+        const consume = nb.SaadNative.consumePendingIncomingFile || nb.SaadNative.consumePendingFile;
+        const pending = await consume.call(nb.SaadNative).catch(() => null);
+        if (pending?.hasFile || pending?.errorCode) handleFilePayload(pending);
       }
       nb.SaadNative?.addListener?.("incomingFile", handleFilePayload);
     } catch (_) {}

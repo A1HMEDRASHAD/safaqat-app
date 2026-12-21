@@ -3576,6 +3576,14 @@
     "task04.brightnessSystem": "Otomatik (sistem parlaklığı)",
     "task04.volumeNav": "Ses düğmeleriyle sayfa çevir",
     "task04.volumeReverse": "Düğme yönünü ters çevir",
-    "task04.immersive": "Okurken tam ekran"
+    "task04.immersive": "Okurken tam ekran",
+    "task05.importing": "Kitap kitaplığınıza aktarılıyor",
+    "task05.imported": "Kitap kitaplığınıza aktarıldı",
+    "task05.already": "Bu kitap zaten kitaplığınızda",
+    "task05.resume": "Kaldığınız yerden okumaya devam edin",
+    "task05.unsupported": "Desteklenmeyen dosya biçimi",
+    "task05.tooLarge": "Dosya aktarılamayacak kadar büyük",
+    "task05.corrupt": "Dosya bozuk veya geçerli bir kitap değil",
+    "task05.shareLocalFile": "Kitap dosyasını paylaş"
   }
 }

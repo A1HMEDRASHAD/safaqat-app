@@ -3576,6 +3576,14 @@
     "task04.brightnessSystem": "Automatic (system brightness)",
     "task04.volumeNav": "Turn pages with volume buttons",
     "task04.volumeReverse": "Reverse button direction",
-    "task04.immersive": "Full screen while reading"
+    "task04.immersive": "Full screen while reading",
+    "task05.importing": "Importing the book into your library",
+    "task05.imported": "Book imported into your library",
+    "task05.already": "This book is already in your library",
+    "task05.resume": "Continue reading where you left off",
+    "task05.unsupported": "Unsupported file format",
+    "task05.tooLarge": "File is too large to import",
+    "task05.corrupt": "File is damaged or not a valid book",
+    "task05.shareLocalFile": "Share book file"
   }
 }
