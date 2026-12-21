@@ -1041,27 +1041,22 @@ export async function loadInitialCoreData({ force = false } = {}) {
         },
         { retries: 2 }
       ).catch(() => null);
-    const tasks = [
-      getDoc(doc(db, "settings", "public")).catch(() => null),
-      getDoc(doc(db, "settings", "branding")).catch(() => null),
-      getDoc(doc(db, "settings", "labels")).catch(() => null),
-      getDoc(doc(db, "settings", "runtime")).catch(() => null),
-      getDoc(doc(db, "settings", "tags_index")).catch(() => null),
+    const [snapshot, catalog, quotes, update] = await Promise.all([
+      bridgeJson("/catalog/public.json"),
       bridgeJson("/catalog/books.json"),
       bridgeJson("/catalog/quotes.json"),
       bridgeJson("/app/update")
-    ];
-
-    const [pubSnap, brandSnap, labelsSnap, runtimeSnap, tagsSnap, catalog, quotes, update] =
-      await Promise.all(tasks);
-
-    if (pubSnap?.exists()) Store.settings = pubSnap.data();
-    if (brandSnap?.exists()) Store.branding = brandSnap.data();
-    if (labelsSnap?.exists()) Store.labels = { ...Store.labels, ...labelsSnap.data() };
-    if (runtimeSnap?.exists()) Store.runtime = { ...Store.runtime, ...runtimeSnap.data() };
-
-    if (tagsSnap?.exists()) {
-      const td = tagsSnap.data();
+    ]);
+    const snapSettings = snapshot?.settings || {};
+    if (snapSettings.public) Store.settings = snapSettings.public;
+    if (snapSettings.branding) Store.branding = snapSettings.branding;
+    if (snapSettings.labels) Store.labels = { ...Store.labels, ...snapSettings.labels };
+    if (snapSettings.runtime) Store.runtime = { ...Store.runtime, ...snapSettings.runtime };
+    if (Array.isArray(snapshot?.categories) && snapshot.categories.length) Store.categories = snapshot.categories;
+    if (Array.isArray(snapshot?.packages)) Store.packages = snapshot.packages;
+    if (Array.isArray(snapshot?.bundles)) Store.bundles = snapshot.bundles;
+    {
+      const td = snapSettings.tags_index || {};
       if (Array.isArray(td.tags)) Store.tagsIndex = td.tags;
       else if (Array.isArray(td.items)) Store.tagsIndex = td.items;
       else if (td.counts && typeof td.counts === "object") Store.tagsIndex = Object.keys(td.counts);

@@ -5,7 +5,6 @@
  *   ولا روابط شراء خارجية توافقاً مع سياسات متاجر التطبيقات).
  * ========================================================================== */
 
-import { db, doc, getDoc, getDocs, collection } from "./firebase-config.js";
 import { Store, getVisibleBooks, toggleFavoriteBook } from "./core-sync.js";
 
 function bundleBookIdsFromDoc(data) {
@@ -96,9 +95,7 @@ export async function renderBundleView(container, ctx, id = "") {
     let bundles = [];
     let bundlesLoadFailed = false;
     try {
-      const snap = await getDocs(collection(db, "bundles"));
-      bundles = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      bundles = (Store.bundles || [])
         .filter(
           (b) =>
             b.active !== false &&
@@ -144,9 +141,8 @@ export async function renderBundleView(container, ctx, id = "") {
     bookIds = rawId.split(",").map((x) => x.trim()).filter(Boolean);
   } else {
     try {
-      const snap = await getDoc(doc(db, "bundles", rawId));
-      if (snap.exists()) {
-        const data = snap.data();
+      const data = (Store.bundles || []).find((b) => String(b.id) === rawId);
+      if (data) {
         title = String(data.title || data.name || title);
         description = String(data.description || data.summary || "");
         bookIds = bundleBookIdsFromDoc(data);
@@ -201,9 +197,7 @@ export async function renderPackagesView(container, ctx, packageId = "") {
   let packages = [];
   let packagesLoadFailed = false;
   try {
-    const snap = await getDocs(collection(db, "packages"));
-    packages = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
+    packages = (Store.packages || [])
       .filter((p) => p.active !== false && p.hidden !== true)
       .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
   } catch (_) { packagesLoadFailed = true; }
