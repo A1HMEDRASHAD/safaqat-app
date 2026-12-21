@@ -768,7 +768,7 @@ export function getBrandLogoUrl() {
     const resolved = resolveMediaAssetUrl(urlCandidate, keyCandidate);
     if (resolved) return resolved;
   }
-  return "";
+  return "https://api.safaqatkitabiya.com/public/brand/1796801438811_4073e6c0_139091.png";
 }
 
 export function getUserDisplayName() {
