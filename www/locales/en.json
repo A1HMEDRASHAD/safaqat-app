@@ -3569,6 +3569,7 @@
   "task02.haptics": "Haptic feedback",
   "task02.theme_auto": "Automatic (system)",
   "task02.theme_light": "Warm light",
-  "task02.theme_dark": "Warm dark"
+  "task02.theme_dark": "Warm dark",
+  "ui.contentShieldRecording": "This book is protected — please stop screen recording to continue reading"
  }
 }

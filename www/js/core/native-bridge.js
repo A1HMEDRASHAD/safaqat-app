@@ -133,6 +133,9 @@ export const NativeAndroidBridge = {
     if (!state.isNative || !native?.exitApp) return false;
     try { await native.exitApp(); return true; } catch (_) { return false; }
   },
+  async enableContentShield(bookId="") { const n=plugin(); return n?.enableContentShield ? n.enableContentShield({bookId}) : null; },
+  async disableContentShield() { const n=plugin(); return n?.disableContentShield ? n.disableContentShield() : null; },
+  async getContentShieldStatus() { const n=plugin(); return n?.getContentShieldStatus ? n.getContentShieldStatus() : {isCloudShieldActive:false,flagSecureApplied:false}; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,

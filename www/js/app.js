@@ -1,5 +1,6 @@
 import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
+import { ContentShield } from "./modules/content-shield.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -2966,6 +2967,7 @@ async function bootstrap() {
   bindGlobalEvents();
   initBiometricRelockListeners();
   initReaderSecurityGuard();
+  ContentShield.init();
   applyAppChrome();
   refreshIcons(document.body);
 

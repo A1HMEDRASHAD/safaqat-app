@@ -626,6 +626,7 @@ import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.View;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -670,6 +671,10 @@ public class SaadNativePlugin extends Plugin {
     private static final int MAX_IMPORT_BYTES = 65 * 1024 * 1024; // 65 MB
     private static volatile SaadNativePlugin activeInstance = null;
     private static volatile JSObject pendingFilePayload = null;
+    private static volatile boolean cloudShieldActive = false;
+    private static volatile String cloudShieldBookId = "";
+    private java.util.function.Consumer<Integer> recordingCallback = null;
+    public static boolean isCloudShieldActive() { return cloudShieldActive; }
 
     @Override
     public void load() {
@@ -1094,36 +1099,52 @@ public class SaadNativePlugin extends Plugin {
      * ---------------------------------------------------------------------- */
     @PluginMethod
     public void setScreenshotProtection(PluginCall call) {
-        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-        Activity activity = getActivity();
-        if (activity == null) {
-            call.reject("Activity unavailable");
-            return;
-        }
-
+        applyContentShield(Boolean.TRUE.equals(call.getBoolean("enabled", false)), call.getString("bookId", ""), call);
+    }
+    @PluginMethod public void enableContentShield(PluginCall call) { applyContentShield(true, call.getString("bookId", ""), call); }
+    @PluginMethod public void disableContentShield(PluginCall call) { applyContentShield(false, "", call); }
+    @PluginMethod public void getContentShieldStatus(PluginCall call) {
+        Activity a=getActivity(); JSObject r=new JSObject();
+        boolean secure=a!=null && (a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0;
+        r.put("flagSecureApplied",secure); r.put("secure",secure);
+        r.put("isCloudShieldActive",cloudShieldActive); r.put("contentCaptureBlocked",cloudShieldActive);
+        r.put("bookId",cloudShieldBookId); r.put("sdkInt",Build.VERSION.SDK_INT); call.resolve(r);
+    }
+    private void applyContentShield(boolean enabled, String bookId, PluginCall call) {
+        Activity activity=getActivity();
+        if(activity==null){call.reject("Activity unavailable");return;}
         activity.runOnUiThread(() -> {
             try {
-                if (enabled) {
-                    activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                } else {
-                    activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                if(enabled) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                View decor=activity.getWindow().getDecorView();
+                View web=null; try{web=getBridge().getWebView();}catch(Exception ignored){}
+                for(View v:new View[]{decor,web}){ if(v==null) continue;
+                    if(Build.VERSION.SDK_INT>=29) v.setImportantForContentCapture(enabled?View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS:View.IMPORTANT_FOR_CONTENT_CAPTURE_AUTO);
+                    if(Build.VERSION.SDK_INT>=26) v.setImportantForAutofill(enabled?View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS:View.IMPORTANT_FOR_AUTOFILL_AUTO);
                 }
-                // تأكيد فعلي من سمات النافذة، لا افتراض نجاح: طبقة JS
-                // تفشل مغلقة إن لم يطابق secure الحالة المطلوبة.
-                boolean secure = (activity.getWindow().getAttributes().flags
-                        & WindowManager.LayoutParams.FLAG_SECURE) != 0;
-                if (secure != enabled) {
-                    call.reject("FLAG_SECURE state mismatch: requested=" + enabled + " actual=" + secure);
-                    return;
-                }
-                JSObject ret = new JSObject();
-                ret.put("enabled", enabled);
-                ret.put("secure", secure);
-                call.resolve(ret);
-            } catch (Exception e) {
-                call.reject("Failed to toggle FLAG_SECURE: " + e.getMessage());
-            }
+                cloudShieldActive=enabled; cloudShieldBookId=enabled&&bookId!=null?bookId:"";
+                updateRecordingCallback(activity,enabled);
+                boolean secure=(activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0;
+                if(secure!=enabled){call.reject("FLAG_SECURE state mismatch");return;}
+                JSObject r=new JSObject(); r.put("enabled",enabled); r.put("secure",secure);
+                r.put("flagSecureApplied",secure); r.put("isCloudShieldActive",cloudShieldActive);
+                r.put("contentCaptureBlocked",enabled); r.put("bookId",cloudShieldBookId); r.put("sdkInt",Build.VERSION.SDK_INT);
+                call.resolve(r);
+            } catch(Exception e){ call.reject("Content shield failed: "+e.getMessage()); }
         });
+    }
+    private void updateRecordingCallback(Activity activity, boolean enabled){
+        if(Build.VERSION.SDK_INT<35) return;
+        try{
+            WindowManager wm=(WindowManager)activity.getSystemService(Context.WINDOW_SERVICE);
+            if(recordingCallback!=null){ wm.removeScreenRecordingCallback(recordingCallback); recordingCallback=null; }
+            if(enabled){
+                recordingCallback=state->{ JSObject d=new JSObject(); d.put("type","shieldRecordingDetected");
+                    d.put("active",state!=null && state==WindowManager.SCREEN_RECORDING_STATE_VISIBLE); notifyListeners("nativeEvent",d); };
+                wm.addScreenRecordingCallback(activity.getMainExecutor(),recordingCallback);
+            }
+        }catch(Exception ignored){}
     }
 
     /* ------------------------------------------------------------------------
@@ -1592,6 +1613,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.app.assist.AssistContent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -1694,6 +1716,14 @@ public class MainActivity extends BridgeActivity {
         SaadNativePlugin.notifyNativeEvent(data);
     }
 
+    @Override public void onProvideAssistContent(AssistContent outContent) {
+        if (SaadNativePlugin.isCloudShieldActive()) { outContent.setWebUri(null); outContent.setStructuredData(null); return; }
+        super.onProvideAssistContent(outContent);
+    }
+    @Override public void onProvideAssistData(Bundle data) {
+        if (SaadNativePlugin.isCloudShieldActive()) { data.clear(); return; }
+        super.onProvideAssistData(data);
+    }
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

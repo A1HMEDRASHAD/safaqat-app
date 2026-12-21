@@ -3569,6 +3569,7 @@
   "task02.haptics": "Dokunsal geri bildirim",
   "task02.theme_auto": "Otomatik (sistem)",
   "task02.theme_light": "Sıcak açık",
-  "task02.theme_dark": "Sıcak koyu"
+  "task02.theme_dark": "Sıcak koyu",
+  "ui.contentShieldRecording": "Bu kitap korumalıdır — okumaya devam etmek için ekran kaydını durdurun"
  }
 }

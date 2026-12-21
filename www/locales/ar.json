@@ -3569,6 +3569,7 @@
   "task02.haptics": "الاهتزاز اللمسي",
   "task02.theme_auto": "تلقائي (حسب النظام)",
   "task02.theme_light": "نهاري دافئ",
-  "task02.theme_dark": "ليلي دافئ"
+  "task02.theme_dark": "ليلي دافئ",
+  "ui.contentShieldRecording": "محتوى هذا الكتاب محمي — يُرجى إيقاف تسجيل الشاشة لمتابعة القراءة"
  }
 }
