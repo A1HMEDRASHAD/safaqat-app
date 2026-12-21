@@ -213,7 +213,7 @@ body.saad-body::before {
 .glass-card,.book-card,.podcast-card,.author-chip-card,.episode-row-card,.offline-item-card,.shelf-folder-card,.snippet-card,.interaction-card,.kpi-stat-card,.empty-state-card,.footer-card{border-radius:22px}
 .greeting-strip{display:flex;flex-direction:column;gap:2px;background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important;padding:0 2px;min-height:0}
 .greeting-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;width:100%}
-.greeting-title{flex:1;min-width:0;font-size:.98rem;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none;margin:0}
+.greeting-title{flex:0 1 auto;min-width:0;font-size:.62rem;font-weight:700;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none;margin:0}
 .greeting-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;margin-top:-10px}
 .greeting-subtitle{display:none}
 .greeting-strip>.sa-quote-inline{width:100%!important;max-width:none!important;margin:2px 0 0;text-align:center}

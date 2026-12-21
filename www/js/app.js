@@ -364,19 +364,25 @@ export function closeSheet() {
 
 export function formatGreeting() {
   const hour = new Date().getHours();
-  const isSignedIn = Boolean(Store.user);
-  const name = getUserDisplayName();
-
-  if (!isSignedIn) {
-    if (hour >= 5 && hour < 12) return "صباح الخير وحيّاك الله في SAAD";
-    if (hour >= 18 || hour < 5) return "مساء الخير وحيّاك الله في SAAD";
-    return "حيّاك الله في SAAD";
-  }
-
-  const firstName = name.split(/\s+/)[0] || name;
-  if (hour >= 5 && hour < 12) return `صباح الخير وحيّاك الله يا ${firstName}`;
-  if (hour >= 18 || hour < 5) return `مساء الخير وحيّاك الله يا ${firstName}`;
-  return `حيّاك الله يا ${firstName}`;
+  const lang = (window.SaadI18n && window.SaadI18n.lang && window.SaadI18n.lang()) || "ar";
+  const period = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 22 ? "evening" : hour >= 22 || hour < 1 ? "night" : "late";
+  const phrases = {
+    ar: { morning: ["مرحباً", "صباح الخير", "صباح النور", "أهلاً بك"], afternoon: ["مرحباً", "نهارك سعيد", "أهلاً بك", "طاب يومك"], evening: ["مرحباً", "مساء الخير", "مساء النور", "أهلاً بك"], night: ["مرحباً", "مساء الخير", "ليلة هادئة", "أهلاً بك"], late: ["مرحباً", "ليلة هادئة", "أهلاً بك", "سهرة طيبة"] },
+    en: { morning: ["Hello", "Good morning", "Morning", "Welcome"], afternoon: ["Hello", "Good afternoon", "Welcome", "Have a good day"], evening: ["Hello", "Good evening", "Welcome", "Evening"], night: ["Hello", "Good evening", "Welcome", "Have a calm night"], late: ["Hello", "Welcome", "Have a calm night", "Still up?"] },
+    tr: { morning: ["Merhaba", "Günaydın", "Hoş geldiniz", "Sabahınız güzel olsun"], afternoon: ["Merhaba", "İyi günler", "Hoş geldiniz", "Gününüz güzel olsun"], evening: ["Merhaba", "İyi akşamlar", "Hoş geldiniz", "Akşamınız güzel olsun"], night: ["Merhaba", "İyi akşamlar", "Hoş geldiniz", "Sakin bir gece dileriz"], late: ["Merhaba", "Hoş geldiniz", "Sakin bir gece dileriz", "İyi geceler"] }
+  };
+  const list = (phrases[lang] || phrases.ar)[period];
+  let idx = Math.floor(Math.random() * list.length);
+  try {
+    const key = "saad-greeting-last";
+    const last = localStorage.getItem(key);
+    if (list.length > 1 && String(idx) === last) idx = (idx + 1) % list.length;
+    localStorage.setItem(key, String(idx));
+  } catch (_) {}
+  const phrase = list[idx];
+  if (!Store.user) return phrase;
+  const firstName = (getUserDisplayName() || "").split(/\s+/)[0];
+  return firstName ? `${phrase}، ${firstName}` : phrase;
 }
 
 export function renderSkeletonGrid(count = 4) {
