@@ -1372,6 +1372,49 @@ function buildSearchPool() {
     });
   }
 
+  /* بحث شامل: أي شيء في التطبيق أو في صفقات كتابية كلها —
+     أقسام وإعدادات وتصنيفات ووسوم وباكجات وباقات، لا كتب ومؤلفون فقط. */
+  const pageEntries = [
+    ["اكتشف", "discover", "الرئيسية تصفح كتب مختارات توصيات جديد الدار", "قسم في التطبيق"],
+    ["مكتبتي", "library", "قراءاتي محفوظاتي مفضلة تنزيلات أوفلاين ملفاتي المحلية سجل القراءة", "قسم في التطبيق"],
+    ["البودكاست", "podcast", "حلقات اشتراكات استماع برامج صوتية بودكاست عالمي", "قسم في التطبيق"],
+    ["المساعد", "assistant", "ذكاء اصطناعي محادثة مساعدة توصيات", "قسم في التطبيق"],
+    ["أعمالي", "my-works", "مؤلف نشر كتبي مسودات إحصائيات مبيعات", "قسم في التطبيق"],
+    ["الحساب والإعدادات", "settings", "حسابي ملفي الشخصي تفضيلات", "قسم في التطبيق"],
+    ["الإعدادات والأمان", "settings", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
+    ["عناوين الشحن", "settings", "عنوان توصيل موقعي طلبات كتب ورقية", "في الإعدادات"],
+    ["الملفات الشخصية والعائلة", "settings", "أطفال ملف إضافي رقم سري PIN عائلة", "في الإعدادات"],
+    ["المظهر واللغة", "settings", "وضع ليلي داكن فاتح لغة الواجهة عربي إنجليزي تركي خط", "في الإعدادات"],
+    ["باقات الاشتراك", "subscriptions", "عضوية مميز اشتراك سعر باقة مزايا VIP", "صفقات كتابية"],
+    ["عروض وباكجات الدار", "bundle", "باكج عرض خصم مجموعة كتب", "صفقات كتابية"]
+  ];
+  for (const [title, route, keywords, subtitle] of pageEntries) {
+    if (isKidsModeActive() && ["podcast", "assistant", "my-works"].includes(route)) continue;
+    push({ type: "page", route, title, subtitle, keywords, dateMs: 0, thumb: "", suggestions: [title], round: true, popularity: 2 });
+  }
+  const seenCats = new Set();
+  for (const b of getVisibleBooks()) {
+    for (const cat of [b.category, b.branchName]) {
+      const name = String(cat || "").trim();
+      if (!name || seenCats.has(name)) continue;
+      seenCats.add(name);
+      push({ type: "page", route: `discover?cat=${encodeURIComponent(name)}`, title: name, subtitle: "تصنيف في دار صفقات كتابية", keywords: `تصنيف كتب ${name}`, dateMs: 0, thumb: "", suggestions: [name], round: true, popularity: 4 });
+    }
+  }
+  for (const tag of Store.tagsIndex || []) {
+    const name = String(tag || "").trim();
+    if (!name) continue;
+    push({ type: "page", route: `search?q=${encodeURIComponent(name)}`, title: `#${name}`, subtitle: "وسم في دار صفقات كتابية", keywords: `وسم هاشتاق ${name}`, dateMs: 0, thumb: "", suggestions: [name], round: true, popularity: 3 });
+  }
+  for (const b of Store.bundles || []) {
+    if (b.active === false || b.published === false || b.hidden === true) continue;
+    push({ type: "page", route: `bundle/${b.id}`, title: b.title || b.name || "باكج كتب", subtitle: "باكج من دار صفقات كتابية", keywords: `باكج عرض ${b.description || ""}`, dateMs: Number(b.createdMs || 0), thumb: b.coverUrl || b.imageUrl || "", suggestions: [b.title || b.name], round: false, popularity: 6 });
+  }
+  for (const pkg of Store.packages || []) {
+    if (pkg.active === false || pkg.hidden === true) continue;
+    push({ type: "page", route: `package/${pkg.id}`, title: pkg.name || pkg.title || "باقة اشتراك", subtitle: "باقة اشتراك SAAD", keywords: `باقة اشتراك عضوية ${(pkg.features || []).join(" ")} ${pkg.description || ""}`, dateMs: 0, thumb: "", suggestions: [pkg.name || pkg.title], round: true, popularity: 6 });
+  }
+
   localSearchIndexCache.forEach((lb) => {
     push({
       type: "local",

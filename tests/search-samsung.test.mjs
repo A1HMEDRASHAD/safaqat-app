@@ -78,3 +78,8 @@ const podEngine = fs.readFileSync(new URL("../www/js/podcast-engine.js", import.
 assert.ok(podEngine.includes("searchGlobal: searchGlobalPodcasts") && podEngine.includes('entity: "podcastEpisode"'), "global podcast shows+episodes search exported");
 assert.ok(js.includes("globalPodSectionHtml") && js.includes("data-global-sub") && js.includes("data-global-play"), "full global podcast cards in search");
 assert.match(css, /\.search-page \.ss-terms\{gap:6px\}/);
+// حارس البحث الشامل وإصلاح تجميع الجسر الأصلي
+assert.ok(js.includes("بحث شامل: أي شيء في التطبيق أو في صفقات كتابية كلها") && js.includes("Store.bundles") && js.includes("Store.packages"), "search covers app sections, categories, tags, bundles, packages");
+const configure = fs.readFileSync(new URL("../scripts/configure-android.mjs", import.meta.url), "utf8");
+const pluginTpl = configure.slice(configure.indexOf("function writeSaadNativePlugin"));
+assert.ok(pluginTpl.includes("import android.content.pm.PackageInfo;") && pluginTpl.includes("import android.content.res.Configuration;"), "native bridge imports present (4 compile errors fixed)");
