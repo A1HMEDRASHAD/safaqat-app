@@ -1070,6 +1070,10 @@ export async function renderSettings(container, ctx) {
           <strong>${Number(Store.stats?.listeningMinutes || 0)} د</strong>
           <small>وقت البودكاست</small>
         </div>
+        <div class="streak-metric">
+          <strong>${Math.max(Number(Store.stats?.booksCompleted || 0), Object.values(Store.readingProgress || {}).filter((p) => p && (p.finished === true || Number(p.percent || 0) >= 100)).length)}</strong>
+          <small>كتب أتممت قراءتها</small>
+        </div>
       </section>
 
       <!-- قسم الملفات العائلية المعزولة (أسلوب نتفليكس) -->

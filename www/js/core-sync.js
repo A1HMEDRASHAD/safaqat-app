@@ -1813,6 +1813,56 @@ export async function saveCloudReadingProgress(bookId, progressData) {
   ).catch(() => {});
 }
 
+export function isBookFinished(bookId) {
+  const p = Store.readingProgress?.[String(bookId || "")];
+  return Boolean(p && (p.finished === true || Number(p.percent || 0) >= 100));
+}
+
+export function finishedBooksCount() {
+  return Object.values(Store.readingProgress || {}).filter(
+    (p) => p && (p.finished === true || Number(p.percent || 0) >= 100)
+  ).length;
+}
+
+/* «أتممت القراءة»: يُحفظ سحابياً في تقدم القراءة وإحصائيات الملف،
+   للكتب السحابية والمحلية معاً، دون حذف الكتاب ودون عدّ مكرر. */
+export async function markBookFinished({ bookId, title = "", authorName = "", isLocal = false } = {}) {
+  const id = String(bookId || "").trim();
+  if (!id) return false;
+  if (isBookFinished(id)) return true;
+  const nowMs = Date.now();
+  const next = {
+    ...(Store.readingProgress[id] || {}),
+    bookId: id,
+    profileId: Store.activeProfileId,
+    percent: 100,
+    finished: true,
+    finishedAtMs: nowMs,
+    title: String(title || Store.readingProgress[id]?.title || ""),
+    authorName: String(authorName || Store.readingProgress[id]?.authorName || ""),
+    isLocal: Boolean(isLocal || id.startsWith("local_")),
+    updatedAtMs: nowMs
+  };
+  Store.readingProgress[id] = next;
+  Store.stats.booksCompleted = finishedBooksCount();
+  touchDailyStreak();
+  emitStore("reading_progress_updated");
+  emitStore("stats_updated");
+  if (!Store.user) {
+    saveGuestStateForActiveProfile();
+    return true;
+  }
+  await Promise.all([
+    setDoc(
+      doc(db, "users", Store.user.uid, "reading_progress", profileScopedKey(id)),
+      { ...next, updatedAt: serverTimestamp() },
+      { merge: true }
+    ).catch(() => {}),
+    persistActiveProfileMeta({ stats: Store.stats }).catch(() => {})
+  ]);
+  return true;
+}
+
 export async function recordActivityMinutes({ readingMinutes = 0, listeningMinutes = 0, completedBook = false } = {}) {
   Store.stats.readingMinutes = Number(Store.stats.readingMinutes || 0) + Number(readingMinutes || 0);
   Store.stats.listeningMinutes = Number(Store.stats.listeningMinutes || 0) + Number(listeningMinutes || 0);

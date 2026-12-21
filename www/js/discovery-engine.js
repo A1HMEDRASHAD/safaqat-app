@@ -44,7 +44,9 @@ import {
   isStrictlyVerifiedAuthor,
   isBookAuthorVerified,
   isStrictVerifiedInteraction,
-  verifiedBadgeHtml
+  verifiedBadgeHtml,
+  isBookFinished,
+  markBookFinished
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
@@ -1551,6 +1553,12 @@ export async function renderBookDetail(container, ctx, bookId) {
             <span>${progPct > 0 && progPct < 100 ? `أكمل القراءة (${progPct}%)` : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
           </button>`}
 
+          ${paperOnly || readingFileMissing ? "" : `
+          <button type="button" class="btn ${isBookFinished(book.id) ? "btn-soft" : "btn-ghost"} btn-block" id="btn-detail-finished" ${isBookFinished(book.id) ? "disabled" : ""}>
+            <i data-lucide="book-open-check"></i>
+            <span>${isBookFinished(book.id) ? "تم إتمام قراءة هذا الكتاب" : "أتممت القراءة"}</span>
+          </button>`}
+
           <div class="detail-secondary-actions">
             ${paperOnly || readingFileMissing ? "" : `
             <button type="button" class="btn ${offlineCopy ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-detail-offline">
@@ -1665,6 +1673,23 @@ export async function renderBookDetail(container, ctx, bookId) {
   });
 
   container.querySelector("#btn-detail-read")?.addEventListener("click", openBookInReader);
+
+  container.querySelector("#btn-detail-finished")?.addEventListener("click", async (e) => {
+    const ok = await ctx.confirmAction({
+      title: "أتممت القراءة",
+      message: `هل أنت متأكد أنك أتممت قراءة هذا الكتاب «${book.title}»؟\nسيُحفظ في بياناتك وإحصائياتك ضمن الكتب التي قرأتها، ولن يُحذف الكتاب.`,
+      confirmLabel: "نعم، أتممت القراءة",
+      cancelLabel: "إلغاء",
+      danger: false,
+      icon: "book-open-check"
+    });
+    if (!ok) return;
+    e.currentTarget.disabled = true;
+    await markBookFinished({ bookId: book.id, title: book.title, authorName: book.authorName });
+    e.currentTarget.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
+    ctx.refreshIcons(e.currentTarget);
+    ctx.showToast("حُفظ في إحصائياتك ضمن الكتب التي أتممت قراءتها.", "success");
+  });
 
   container.querySelector("#btn-detail-fav")?.addEventListener("click", async (e) => {
     haptic("light");

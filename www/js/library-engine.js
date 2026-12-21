@@ -16,7 +16,9 @@ import {
   saveShelf,
   deleteShelf,
   toggleBookInShelf,
-  deleteBookmarkOrHighlight
+  deleteBookmarkOrHighlight,
+  isBookFinished,
+  markBookFinished
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 
@@ -1523,6 +1525,10 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
             <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-studio-later" aria-label="القراءة لاحقاً">
               <i data-lucide="bookmark"></i>
             </button>
+            <button type="button" class="btn ${isBookFinished(lb.id) ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-studio-finished" ${isBookFinished(lb.id) ? "disabled" : ""}>
+              <i data-lucide="book-open-check"></i>
+              <span>${isBookFinished(lb.id) ? "تم إتمام قراءة هذا الكتاب" : "أتممت القراءة"}</span>
+            </button>
             <button type="button" class="icon-btn" id="btn-studio-share" aria-label="مشاركة بالبيانات المحدثة" title="مشاركة بالبيانات المحدثة">
               <i data-lucide="share-2"></i>
             </button>
@@ -1686,6 +1692,23 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
   container.querySelector("#btn-studio-read-now")?.addEventListener("click", async () => {
     const latest = (await LocalVault.getLocalBook(lb.id).catch(() => null)) || lb;
     ctx.openReader({ source: "local", localBook: latest });
+  });
+
+  container.querySelector("#btn-studio-finished")?.addEventListener("click", async (e) => {
+    const ok = await ctx.confirmAction({
+      title: "أتممت القراءة",
+      message: `هل أنت متأكد أنك أتممت قراءة هذا الكتاب «${lb.title || cleanFileTitle(lb.fileName)}»؟\nسيُحفظ سحابياً في بياناتك وإحصائياتك ضمن الكتب التي قرأتها، ولن يُحذف الكتاب من مكتبتك المحلية.`,
+      confirmLabel: "نعم، أتممت القراءة",
+      cancelLabel: "إلغاء",
+      danger: false,
+      icon: "book-open-check"
+    });
+    if (!ok) return;
+    e.currentTarget.disabled = true;
+    await markBookFinished({ bookId: lb.id, title: lb.title || cleanFileTitle(lb.fileName), authorName: lb.authorName || "", isLocal: true });
+    e.currentTarget.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
+    ctx.refreshIcons(e.currentTarget);
+    ctx.showToast("حُفظ سحابياً في إحصائياتك ضمن الكتب التي أتممت قراءتها.", "success");
   });
 
   container.querySelector("#btn-studio-fav")?.addEventListener("click", async (e) => {
