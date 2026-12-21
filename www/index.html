@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="./css/sfq-field.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-card.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-tokens.css?v=1" />
-  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221subpill1" />
+  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221glasssearch1" />
   <link rel="stylesheet" href="./css/smart-banner.css?v=20261221glass1" />
 </head>
 <body class="saad-body">
@@ -194,16 +194,20 @@
         </div>
         <div class="search-meta-row">
           <div class="search-meta-primary">
-            <label class="search-sort" for="search-sort">
+            <div class="search-sort">
               <span>الترتيب</span>
-              <select id="search-sort" aria-label="ترتيب النتائج">
-                <option value="relevance">الأكثر صلة</option>
-                <option value="newest">الأحدث</option>
-                <option value="popularity">الأكثر قراءة</option>
-                <option value="title">أبجدياً (أ-ي)</option>
-                <option value="title-desc">أبجدياً (ي-أ)</option>
-              </select>
-            </label>
+              <button type="button" id="btn-search-sort" class="search-sort-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="ترتيب النتائج">
+                <span id="search-sort-label">الأكثر صلة</span>
+                <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="search-sort-sheet" class="search-sort-sheet hidden" role="listbox" aria-label="ترتيب النتائج">
+                <button type="button" role="option" data-search-sort="relevance" aria-selected="true">الأكثر صلة</button>
+                <button type="button" role="option" data-search-sort="newest" aria-selected="false">الأحدث</button>
+                <button type="button" role="option" data-search-sort="popularity" aria-selected="false">الأكثر قراءة</button>
+                <button type="button" role="option" data-search-sort="title" aria-selected="false">أبجدياً (أ-ي)</button>
+                <button type="button" role="option" data-search-sort="title-desc" aria-selected="false">أبجدياً (ي-أ)</button>
+              </div>
+            </div>
             <span id="search-result-count" class="search-result-count tabular-nums" role="status" aria-live="polite"></span>
           </div>
           <div class="search-meta-actions">
@@ -252,7 +256,7 @@
             <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
           <button type="button" id="btn-search-voice" class="search-icon-btn search-voice-btn" aria-label="الكتابة بالصوت" title="الكتابة بالصوت" aria-pressed="false">
-            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            <svg class="search-chrome-icon search-mic-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg><span class="search-voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           </button>
           <button type="button" id="btn-search-options" class="search-icon-btn search-options-btn" aria-label="خيارات البحث" title="ضبط البحث" aria-haspopup="dialog" aria-expanded="false">
             <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
@@ -268,7 +272,7 @@
   <!-- حاوية الإشعارات العائمة الهادئة -->
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./js/app.js?v=20261221search1"></script>
+  <script type="module" src="./js/app.js?v=20261221glasssearch1"></script>
   <script>window.SAFAQAT_ASSISTANT={mode:"app"}</script>
   <script src="./js/assistant-profile-brain.js" defer></script>
   <script src="./js/assistant.js?v=20261221nopose1" defer></script>
