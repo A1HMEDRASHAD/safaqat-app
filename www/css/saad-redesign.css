@@ -2386,7 +2386,7 @@ button.is-loading {
 }
 
 /* بانر SAAD = بانر الموقع بالضبط (أمر أحمد 2026-12-20) */
-.saad-header{background:transparent!important;padding-inline:12px;padding-block:8px 4px;border-block-end:0;box-shadow:none}
+.saad-header{background:transparent!important;padding-inline:12px;padding-block:calc(8px + var(--safe-top,0px)) 4px;border-block-end:0;box-shadow:none}
 .saad-header .header-inner{background:var(--glass-dock,var(--bg-elevated));backdrop-filter:blur(var(--sfq-glass-blur,18px)) saturate(1.35);-webkit-backdrop-filter:blur(var(--sfq-glass-blur,18px)) saturate(1.35);border:1px solid var(--glass-border,var(--card-border));border-radius:var(--r-prominent,26px);box-shadow:var(--shadow-card);padding-inline:14px;padding-block:8px;min-block-size:62px;height:auto;overflow:visible}
 .saad-header .header-brand{min-width:0;flex:1 1 auto;max-width:280px;height:52px}
 .saad-header .header-logo-img{width:auto;max-width:100%;height:100%;object-fit:contain;object-position:right center}
@@ -2410,7 +2410,7 @@ button.is-loading {
    السبب: شبكة النتائج بلا minmax(0,1fr) فوسّعها صف الشرائح غير الملتف خارج الشاشة. */
 .search-page{width:100%;max-width:100%;height:auto;min-height:100dvh;max-height:none;overflow-x:clip;box-sizing:border-box}
 .search-page-card{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
-.search-page .search-overlay-bar,.search-page .search-page-bar,.search-page .search-bar-row{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-inline:max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-right,0px))}
+.search-page .search-overlay-bar,.search-page .search-page-bar,.search-page .search-bar-row{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-inline:max(12px,var(--safe-area-inset-left, env(safe-area-inset-left, 0px))) max(12px,var(--safe-area-inset-right, env(safe-area-inset-right, 0px)))}
 .search-page .search-back-btn{flex:0 0 44px}
 .search-page .search-field-shell{flex:1 1 auto;min-width:0}
 .search-page .search-overlay-input{min-width:0}
@@ -2467,7 +2467,7 @@ button.is-loading {
 .sa-maintenance{width:min(560px,calc(100% - 24px));margin:0 auto 10px;padding:20px;border:1.5px solid var(--brand-500,#C4324B);border-radius:22px;background:var(--sfq-surface,#fff);color:inherit;text-align:center}
 .sa-maintenance p{line-height:1.75;opacity:.8}
 .sa-countdown{font-family:ui-monospace,monospace;font-size:2rem;font-weight:800;color:var(--brand-600,#A3243A);direction:ltr}
-.sa-composer-note{text-align:center;font-size:.78rem;opacity:.75;margin:0;padding:0 16px calc(10px + env(safe-area-inset-bottom,0px))}
+.sa-composer-note{text-align:center;font-size:.78rem;opacity:.75;margin:0;padding:0 16px calc(10px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))}
 .sa-panel.sa-chat-page{position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;max-height:none!important;border:0!important;border-radius:0!important;z-index:9995;display:grid!important;grid-template-columns:280px minmax(0,1fr);background:var(--sfq-bg,#FAF7F4);color:inherit}
 .sa-chat-sidebar{display:flex;flex-direction:column;gap:12px;padding:20px 16px;background:var(--sfq-surface-muted,#F3EDE7);border-inline-end:1px solid var(--sfq-border,#EAE1D9);overflow-y:auto}
 .sa-sidebar-brand b{display:block}.sa-sidebar-brand small{opacity:.75}

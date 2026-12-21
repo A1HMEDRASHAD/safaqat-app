@@ -12,7 +12,7 @@ test("reader panels follow reader theme with human-readable contrast in every th
   assert.match(css,/\.reader-root :where\(\.btn-primary,\.filter-chip\.active/);
   assert.match(css,/background:#8F1D31!important;color:#FFF8F4!important/);
   assert.match(css,/\.field-input:focus[^{]*\{[^}]*background:var\(--sfq-bg-alt\);color:var\(--sfq-ink\)/);
-  assert.ok(html.includes("20261221readercontrast1"));
+  assert.ok(html.includes("20261221safearea1"));
   // [control background, main text, secondary text, accent text] per reader theme
   const themes=[
     ["#F4ECE4","#211417","#5E4A4F","#8F1D31"], // warm

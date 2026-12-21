@@ -224,7 +224,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     "}\n.sa-widget-root{z-index:9990}",
     ".sa-quick-chips{flex-wrap:wrap!important;overflow:visible!important;box-sizing:border-box;max-width:100%}.sa-quick-chip{flex:1 1 auto;justify-content:center;white-space:normal!important}.sa-stage *,.sa-avatar-frame *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:50% 0!important}.sa-stage[data-persona='mai'] .sa-stage-img{transform:scale(1.9)!important;transform-origin:50% 0!important}.sa-stage[data-persona='rawi'] .sa-stage-img{transform:scale(1.62)!important;transform-origin:50% 0!important}.sa-panel.sa-panel-full{position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;max-height:none!important;border-radius:0!important;z-index:9995}.sa-panel.sa-panel-full .sa-quick-chips{flex-wrap:wrap;overflow:visible}",
     ".sa-stage *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:center 0!important;transform:none!important}.sa-stage-figure{transform:translateX(-50%)!important}", /* قرار نهائي: ثابت نصف علوي */
-    "body.sa-app-mode .sa-widget-root{bottom:calc(92px + env(safe-area-inset-bottom,0px))}",
+    "body.sa-app-mode .sa-widget-root{bottom:calc(92px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))}",
     ".sa-panel{max-height:min(620px,calc(100dvh - 150px))}",
     ".sa-icon-btn{width:34px;height:34px;border-radius:50%;border:1px solid rgba(158,27,50,.18);background:rgba(255,255,255,.85);color:#7E1428;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
     ".sa-icon-btn svg{width:16px;height:16px}",
@@ -299,7 +299,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-settings-opt.active{border-color:var(--sfq-brand,#9E1B32);background:rgba(158,27,50,.10);box-shadow:0 6px 16px rgba(158,27,50,.16)}",
     ".sa-settings-opt:disabled{opacity:.5;cursor:not-allowed}",
     /* نافذة المحادثة فوق الشريط مباشرة، أبعاد ثابتة لا تهتز ولا تقفز */
-    "body.sa-dock-mode .sa-widget-root{left:50%;right:auto;transform:translateX(-50%);align-items:center;width:min(420px,calc(100vw - 24px));bottom:calc(86px + env(safe-area-inset-bottom,0px))}",
+    "body.sa-dock-mode .sa-widget-root{left:50%;right:auto;transform:translateX(-50%);align-items:center;width:min(420px,calc(100vw - 24px));bottom:calc(86px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))}",
     ".sa-panel{width:100%;height:min(680px,calc(100dvh - 122px));max-height:min(680px,calc(100dvh - 122px));box-sizing:border-box;transform-origin:50% 100%;animation:none}",
     ".sa-panel.is-entering{animation:saPanelGrow .42s cubic-bezier(.22,.8,.24,1) both}",
     "@keyframes saPanelGrow{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}",
@@ -335,8 +335,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     "body.sa-assistant-route .app-shell{padding:0!important;min-height:var(--sa-chat-height,100dvh)}",
     "body.sa-assistant-route .saad-main{width:100%;max-width:none;margin:0;padding:0;animation:none}",
     ".sa-assistant-page-host{box-sizing:border-box;width:100vw;max-width:none;height:var(--sa-chat-height,100dvh);margin:0;padding:0}",
-    ".sa-page-chat{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;border-radius:0;overflow:hidden;background:radial-gradient(circle at 85% 0%,rgba(158,27,50,.07),transparent 34%),linear-gradient(180deg,#FFF9F5,#FAF1EC);border:0;box-shadow:none;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}",
-    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;border-bottom:1px solid rgba(34,24,24,.08);background:rgba(255,255,255,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}",
+    ".sa-page-chat{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;border-radius:0;overflow:hidden;background:radial-gradient(circle at 85% 0%,rgba(158,27,50,.07),transparent 34%),linear-gradient(180deg,#FFF9F5,#FAF1EC);border:0;box-shadow:none;padding-bottom:calc(92px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))}",
+    ".sa-page-head{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:calc(10px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) 16px 10px;border-bottom:1px solid rgba(34,24,24,.08);background:rgba(255,255,255,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}",
     ".sa-page-avatar-btn{flex:0 0 auto;padding:0;border:0;background:transparent;cursor:pointer;border-radius:50%}",
     ".sa-page-head-actions{margin-inline-start:auto;display:flex;gap:8px;flex:0 0 auto}",
     ".sa-online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22A06B;margin-inline-end:5px;vertical-align:middle}",
@@ -359,14 +359,14 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-msg-meta svg{width:14px;height:14px}",
     ".sa-copy-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-inline-start:2px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer;opacity:.75}",
     ".sa-copy-btn svg{width:13px;height:13px}",
-    ".sa-scroll-bottom{position:absolute;inset-inline-end:16px;bottom:calc(176px + env(safe-area-inset-bottom,0px));z-index:3;width:42px;height:42px;border-radius:50%;border:1px solid rgba(34,24,24,.09);background:rgba(255,255,255,.94);color:#7E1428;box-shadow:0 8px 22px rgba(38,14,14,.18);display:none;align-items:center;justify-content:center;cursor:pointer}",
+    ".sa-scroll-bottom{position:absolute;inset-inline-end:16px;bottom:calc(176px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));z-index:3;width:42px;height:42px;border-radius:50%;border:1px solid rgba(34,24,24,.09);background:rgba(255,255,255,.94);color:#7E1428;box-shadow:0 8px 22px rgba(38,14,14,.18);display:none;align-items:center;justify-content:center;cursor:pointer}",
     ".sa-scroll-bottom.is-visible{display:inline-flex}",
     ".sa-scroll-bottom svg{width:19px;height:19px}",
     ".sa-page-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;text-align:center;color:#5D5151}",
     ".sa-page-empty button{border:0;border-radius:8px;min-height:44px;padding:11px 20px;background:var(--sfq-brand-strong,#9E1B32);color:#FFF8F4;font-family:inherit;font-weight:700;cursor:pointer}",
     ".sa-page-chat *{animation:none!important}",
     "@media (min-width:760px){.sa-page-chat .sa-messages,.sa-page-chat .sa-quick-chips,.sa-page-chat .sa-input-form{padding-inline:max(24px,calc((100vw - 860px)/2))}.sa-page-chat .sa-msg-row{max-width:64%}}",
-    "@media (max-height:680px){.sa-page-avatar{width:44px;height:44px}.sa-page-head{padding-top:calc(7px + env(safe-area-inset-top,0px));padding-bottom:7px;gap:9px}.sa-page-chat .sa-messages{padding-top:12px;padding-bottom:12px;gap:9px}.sa-page-chat{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}}",
+    "@media (max-height:680px){.sa-page-avatar{width:44px;height:44px}.sa-page-head{padding-top:calc(7px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));padding-bottom:7px;gap:9px}.sa-page-chat .sa-messages{padding-top:12px;padding-bottom:12px;gap:9px}.sa-page-chat{padding-bottom:calc(86px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))}}",
   ].join("\n");
   var styleEl = document.createElement("style");
   styleEl.id = "safaqat-assistant-css";

@@ -26,6 +26,9 @@
       "splashFullScreen": false,
       "splashImmersive": false
     },
+    "SystemBars": {
+      "insetsHandling": "css"
+    },
     "StatusBar": {
       "overlaysWebView": false,
       "style": "DARK",

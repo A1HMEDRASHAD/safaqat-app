@@ -34,7 +34,7 @@
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-label', 'إرشاد أمان التطبيق');
     wrap.style.cssText =
-      'position:fixed;inset-inline:14px;bottom:calc(96px + env(safe-area-inset-bottom,0px));' +
+      'position:fixed;inset-inline:14px;bottom:calc(96px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));' +
       'z-index:350;max-width:520px;margin-inline:auto;' +
       'background:var(--sfq-surface-raised,#1F1619);' +
       'border:1px solid var(--sfq-border,rgba(245,236,230,.14));border-radius:var(--sfq-radius-sheet,16px);' +
@@ -87,7 +87,7 @@
     var t = document.createElement('div');
     t.setAttribute('role', 'status');
     t.style.cssText =
-      'position:fixed;inset-inline:14px;bottom:calc(96px + env(safe-area-inset-bottom,0px));' +
+      'position:fixed;inset-inline:14px;bottom:calc(96px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));' +
       'z-index:350;max-width:520px;margin-inline:auto;border-radius:16px;' +
       'background:var(--sfq-surface-raised,#2B1E24);color:var(--sfq-ink,#F5ECE6);' +
       'border:1px solid var(--sfq-border,rgba(245,236,230,.14));padding:14px 18px;font-family:inherit;' +

@@ -64,8 +64,9 @@
 
   --header-height: 64px;
   --dock-height: 64px;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* أندرويد (Capacitor SystemBars) يحقن --safe-area-inset-* لأن env() صفر في WebView؛ الويب/iOS يسقطان إلى env() */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --container-max: 980px;
 
   /* منحنيات الفيزياء الزنبركية التفاعلية */
