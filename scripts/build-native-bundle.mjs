@@ -243,12 +243,49 @@ import "./www/js/app.js";
     }
   });
 
-  console.log("[SAAD Build] Bundled app.bundle.js with local Firebase & Capacitor plugins.");
+  // totp-ui وحدة مستقلة تستورد firebase-config من CDN في الويب؛ تُجمَّع محلياً
+  // بنفس إعادة الكتابة حتى لا تشير نسخة APK إلى ملف غير موجود أو CDN.
+  await esbuild.build({
+    entryPoints: [path.join(WWW_DIR, "js", "totp-ui.js")],
+    bundle: true,
+    minify: true,
+    sourcemap: false,
+    format: "esm",
+    platform: "browser",
+    target: ["chrome100", "es2020"],
+    external: ["/vendor/*", "./vendor/*"],
+    outfile: path.join(jsOutDir, "totp-ui.js"),
+    plugins: [saadRewritePlugin],
+    define: { "process.env.NODE_ENV": '"production"' }
+  });
+
+  console.log("[SAAD Build] Bundled app.bundle.js + totp-ui.js with local Firebase & Capacitor plugins.");
 }
 
 /* ============================================================================
  * 4. تجهيز index.html المحلي الخالي من أي طلبات CDN عند الإقلاع
  * ========================================================================== */
+// حارس إقلاع: أي سكربت محلي في index الأصلي يجب أن يوجد فعلياً في dist-native،
+// وإلا يفشل البناء بدل شحن APK بشاشة فارغة (حادثة 1.3.0).
+function validateNativeIndexHtml(html) {
+  if (!html.includes("./js/app.bundle.js")) {
+    throw new Error("[SAAD Build] Native index does not reference ./js/app.bundle.js; app.js replacement failed.");
+  }
+  if (/(?:unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)/i.test(html)) {
+    throw new Error("[SAAD Build] Native index still references a CDN at startup.");
+  }
+  const missing = [];
+  for (const match of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/gi)) {
+    const src = match[1].split("?")[0];
+    if (/^(?:https?:)?\/\//i.test(src) || src.startsWith("data:")) continue;
+    const rel = src.replace(/^\.\//, "");
+    if (!fs.existsSync(path.join(DIST_DIR, rel))) missing.push(src);
+  }
+  if (missing.length) {
+    throw new Error(`[SAAD Build] Native index references missing local scripts: ${missing.join(", ")}`);
+  }
+}
+
 function buildNativeIndexHtml() {
   const srcHtmlPath = path.join(WWW_DIR, "index.html");
   let html = fs.readFileSync(srcHtmlPath, "utf8");
@@ -266,10 +303,11 @@ function buildNativeIndexHtml() {
   );
 
   html = html.replace(
-    /<script\s+type="module"\s+src="\.\/js\/app\.js"\s*><\/script>/i,
+    /<script\s+type="module"\s+src="\.\/js\/app\.js(?:\?[^"]*)?"\s*><\/script>/i,
     `<script type="module" src="./js/app.bundle.js"></script>`
   );
 
+  validateNativeIndexHtml(html);
   fs.writeFileSync(path.join(DIST_DIR, "index.html"), html, "utf8");
   console.log("[SAAD Build] Generated local-first dist-native/index.html.");
 }
@@ -291,7 +329,8 @@ async function main() {
     "assistant.js",
     "safety-guide.js",
     "i18n.js",
-    "launch-gates.js"
+    "launch-gates.js",
+    "smart-banner.js"
   ];
   for (const scriptName of standaloneScripts) {
     const src = path.join(WWW_DIR, "js", scriptName);
