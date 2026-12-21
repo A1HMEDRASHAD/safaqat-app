@@ -15,6 +15,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
   signOut,
   onAuthStateChanged,
   updateProfile,
@@ -146,6 +147,17 @@ export async function loginWithEmail(email, password) {
 }
 
 export async function registerWithEmail(displayName, email, password) {
+  // منع البريد الوهمي قبل إنشاء الحساب: نطاق مؤقت = رفض واضح، والتصفح كضيف متاح
+  const check = await fetch(`${BRIDGE_BASE_URL}/auth/email-check`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: String(email || "").trim() })
+  }).catch(() => null);
+  if (check && !check.ok) {
+    const d = await check.json().catch(() => ({}));
+    const err = new Error(d.message || "استخدم بريداً حقيقياً تملكه.");
+    err.code = d.code || "saad/disposable-email";
+    throw err;
+  }
   const cred = await createUserWithEmailAndPassword(
     auth,
     String(email || "").trim(),
@@ -155,7 +167,26 @@ export async function registerWithEmail(displayName, email, password) {
   if (cleanName && cred?.user) {
     await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
   }
+  // توثيق البريد شرط الشراء والاشتراك والتعليق؛ إشارة مخاطر للمكرر/الجهاز
+  if (cred?.user && cred.user.emailVerified !== true) {
+    await sendEmailVerification(cred.user).catch(() => {});
+  }
+  try {
+    const token = await cred.user.getIdToken();
+    await fetch(`${BRIDGE_BASE_URL}/auth/risk-signal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ deviceId: getSaadDeviceId() })
+    });
+  } catch (_) {}
   return cred;
+}
+
+export async function resendVerificationEmail() {
+  if (!auth.currentUser) throw new Error("سجّل دخولك أولاً.");
+  if (auth.currentUser.emailVerified) return true;
+  await sendEmailVerification(auth.currentUser);
+  return true;
 }
 
 export async function resetPassword(email) {
