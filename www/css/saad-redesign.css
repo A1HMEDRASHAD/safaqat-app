@@ -2649,7 +2649,7 @@ html[dir="ltr"] .search-switch:checked::after{transform:translateX(20px)}
 .profile-tile-edit-btn{z-index:5!important;background:rgba(255,255,255,.92)!important;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:0 4px 14px rgba(33,20,23,.18);color:#A3243A!important}
 /* لا فراغ مكان التذييلة: مسافة الشريط السفلي فقط، والبحث بلا هيكل خلفه */
 .app-shell{padding-bottom:calc(var(--dock-height,64px) + var(--safe-bottom,0px) + 14px)}
-body.is-search-page .app-shell{display:none!important}
+body.is-search-page .app-shell{padding-bottom:0!important} /* البحث داخل app-view داخل app-shell: إخفاء الهيكل يخفي البحث نفسه */
 body.is-search-page .search-page{padding-bottom:calc(86px + var(--safe-bottom,0px))}
 body.is-search-page .search-results{padding-bottom:16px}
 /* البحث كله زجاجي: البطاقات والكبسولات والشريط، بلا شريط رمادي خلف الشريط */

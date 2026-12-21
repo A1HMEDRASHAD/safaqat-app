@@ -16,7 +16,7 @@ for (const t of ["all", "today", "week", "month"]) {
 assert.ok(html.includes("search-bottom-bar") && html.includes("الكتابة بالصوت") && html.includes("ضبط البحث"));
 assert.ok(html.includes("إظهار عمليات البحث الأخيرة") && html.includes("إظهار الأكثر بحثاً عنها"));
 // أدواتنا باقية: تصفح سريع ووسوم ونسخ رابط وإعادة ضبط وترتيب وفئات
-for (const keep of ["btn-search-share", "btn-search-reset", "search-sort", "btn-search-free", "btn-search-offline"]) {
+for (const keep of ["btn-search-share", "btn-search-reset", "btn-search-sort", "btn-search-free", "btn-search-offline"]) {
   assert.ok(html.includes(`id="${keep}"`), `kept tool #${keep}`);
 }
 assert.ok(js.includes("تصفّح سريع") && js.includes("وسوم رائجة") && js.includes("عمليات بحث أخيرة"));
@@ -35,5 +35,9 @@ const pool = [
 assert.equal(rankSearchItems(pool, "يمنستن احمد")[0].item.title, "يمنستان");
 assert.equal(rankSearchItems(pool, "تشيكارا مجهول")[0].item.title, "تشيكارا");
 assert.equal(rankSearchItems(pool, "تعز")[0].item.title, "يمنستان");
+
+// حارس: البحث يُنقل داخل app-view داخل app-shell، فلا تخفِ الهيكل في صفحة البحث
+assert.ok(!/body\.is-search-page \.app-shell\{display:none/.test(css), "app-shell must not be hidden on search page");
+assert.match(css, /body\.is-search-page \.app-shell\{padding-bottom:0/);
 
 console.log("saad samsung search OK");
