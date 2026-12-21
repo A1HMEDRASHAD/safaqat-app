@@ -998,16 +998,16 @@ export async function renderSettings(container, ctx) {
       </section>
 
       <!-- قسم الملفات العائلية المعزولة (أسلوب نتفليكس) -->
-      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
-        <div class="section-head" style="margin-bottom:0;">
-          <div class="section-title-group">
-            <i data-lucide="users" class="section-title-icon"></i>
-            <h2 class="section-title">الملفات الشخصية المعزولة</h2>
+      <section class="glass-card profiles-section">
+        <div class="section-head profiles-head">
+          <div class="section-title-group profiles-title-group">
+            <span class="profiles-title-icon"><i data-lucide="users"></i></span>
+            <h2 class="section-title profiles-title">الملفات الشخصية المعزولة</h2>
           </div>
-          <span class="stat-pill neutral">${Store.profiles.length} / ${maxProfiles}</span>
+          <span class="profiles-count" dir="ltr">${Store.profiles.length} / ${maxProfiles}</span>
         </div>
 
-        <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.6;">
+        <p class="profiles-desc">
           لكل ملف مكتبته المستقلة، رفوفه، إشاراته، وتقدم قراءته دون تداخل مع بقية أفراد العائلة.
         </p>
 
@@ -1037,12 +1037,12 @@ export async function renderSettings(container, ctx) {
                     }
                   </div>
 
-                  <strong class="dir-auto" style="font-size:0.9rem;">${ctx.escapeHtml(prof.name)}</strong>
+                  <strong class="dir-auto profile-tile-name">${ctx.escapeHtml(prof.name)}</strong>
 
                   <div class="profile-tile-badges">
-                    ${isActive ? `<span class="stat-pill" style="padding:2px 8px;font-size:0.68rem;">نشط الآن</span>` : ""}
-                    ${prof.isKids ? `<span class="stat-pill neutral" style="padding:2px 8px;font-size:0.68rem;">أطفال</span>` : ""}
-                    ${prof.pinHash ? `<i data-lucide="lock" style="width:13px;height:13px;color:var(--text-muted);"></i>` : ""}
+                    ${isActive ? `<span class="profile-badge is-active-badge">نشط الآن</span>` : ""}
+                    ${prof.isKids ? `<span class="profile-badge">أطفال</span>` : ""}
+                    ${prof.pinHash ? `<span class="profile-badge profile-badge-lock" aria-label="محمي برمز"><i data-lucide="lock"></i></span>` : ""}
                   </div>
                 </div>
               `;
@@ -1053,11 +1053,11 @@ export async function renderSettings(container, ctx) {
             Store.profiles.length < maxProfiles
               ? `
             <button type="button" class="profile-tile-card profile-add-tile" id="btn-add-family-profile">
-              <div class="profile-tile-avatar" style="background:var(--crimson-soft);color:var(--crimson-primary);">
+              <div class="profile-tile-avatar profile-add-avatar">
                 <i data-lucide="plus"></i>
               </div>
-              <strong style="font-size:0.88rem;">إضافة ملف</strong>
-              <small style="font-size:0.74rem;color:var(--text-muted);">عائلي أو للأطفال</small>
+              <strong class="profile-tile-name">إضافة ملف</strong>
+              <div class="profile-tile-badges"><small class="profile-add-hint">عائلي أو للأطفال</small></div>
             </button>
           `
               : ""
