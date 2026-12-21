@@ -844,7 +844,7 @@ function organizeSettingsCategories(container, activeProfile) {
   const rowByPage = (pg) => rows.find((r) => r.dataset.setPage === pg);
   const slot = (id) => { const d = document.createElement("div"); d.id = id; return d; };
   const cats = [
-    ["assistant", "bot", "إعدادات المساعد", "الشخصية مي/راوي، الإظهار، الوضعيات الحية", [slot("set-assistant-slot")]],
+    ["assistant", "bot", "إعدادات المساعد", "الشخصية مي/راوي والإظهار", [slot("set-assistant-slot")]],
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، البصمة، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("الأمان وتجربة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],

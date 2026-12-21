@@ -2637,3 +2637,7 @@ html[data-sfq-theme="light"] .search-switch:checked{background:#2F6FDE}
 html[dir="ltr"] .search-switch:checked::after{transform:translateX(20px)}
 .search-switch:focus-visible{outline:2px solid #EC6B7E;outline-offset:2px}
 .search-page .hidden{display:none!important}
+
+/* كبسولة الاشتراك 2026-12-21: نص أصغر قليلاً ومساحة أنيقة في الحواف */
+#btn-acct-subscription{font-size:clamp(.7rem,3.2vw,.82rem);padding-inline:18px;gap:6px}
+#btn-acct-subscription svg{width:13px;height:13px;flex:none}

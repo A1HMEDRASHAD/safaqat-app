@@ -2,8 +2,7 @@
    يعمل في الصفحة التعريفية (landing) وداخل تطبيق SAAD (www) بنفس الشكل.
    تجربة الأفاتار: صورة الشخصية المختارة هي أيقونة الشريط السفلي نفسها، ولا جسم
    فوق الشريط إطلاقاً. عند فتح المحادثة تكبر الصورة داخل نافذتها (لا صفحة جديدة)،
-   غالباً بنصف الجسم العلوي ونادراً بالجسم الكامل، مع وضعيات حية متغيرة داخل
-   المحادثة فقط وانتقالات بطيئة ثابتة الأبعاد — بلا أي اهتزاز أو قفز في التخطيط.
+   بنصف الجسم العلوي ثابتة داخل المحادثة فقط — بلا أي اهتزاز أو قفز في التخطيط.
    التبديل بين مي وراوي وكل إعدادات المساعد من إعدادات الحساب فقط.
    البيانات: الكتالوج والمقولات الموثقة من api.safaqatkitabiya.com، ومفاتيح إيقاف فورية
    منفصلة assistant.mai و assistant.quotes تُفحص عند الإقلاع وكل 20 ثانية. */
@@ -90,10 +89,9 @@
   var state = {
     persona: "mai", visual: "idle", open: false, busy: false,
     messages: [], books: null, quotes: [], quoteIdx: 0, quoteTimer: null, quotePaused: false,
-    flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null,
-    pose: "reading", maintenance: null, authed: null, authCheckedAt: 0, justOpened: false, draft: "", requestSeq: 0,
+    flags: { mai: true, quotes: true }, aiAvailable: null, catalogLoading: null, maintenance: null, authed: null, authCheckedAt: 0, justOpened: false, draft: "", requestSeq: 0,
     /* التحكم بالمساعد كله من إعدادات الحساب فقط */
-    prefs: { visible: true, motion: "live" }
+    prefs: { visible: true }
   };
   try { var p = localStorage.getItem("safaqat_assistant_persona_v1"); if (p === "rawi" || p === "mai") state.persona = p; } catch (e) {}
   var PREFS_KEY = "safaqat_assistant_prefs_v1";
@@ -101,13 +99,10 @@
     var savedPrefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
     if (savedPrefs) {
       if (savedPrefs.visible === false) state.prefs.visible = false;
-      if (savedPrefs.motion === "calm") state.prefs.motion = "calm";
     }
   } catch (e) {}
   function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch (e) {} }
   function reducedMotion() { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-  /* الوضعيات الحية داخل المحادثة فقط، وعند تفعيل الحركة وعدم طلب تقليلها */
-  function chatLive() { return !!(state.flags.mai && state.prefs.visible && state.prefs.motion === "live" && !reducedMotion()); }
 
   var escapeHtml = esc;
   const PERSONAS = {
@@ -177,37 +172,16 @@ function buildRawiSvg(u) {
 }
 
   /* ---------- مسرح الأفاتار داخل المحادثة فقط ----------
-     الصورة نفسها التي في الشريط تكبر هنا: نصف الجسم العلوي غالباً،
-     والجسم الكامل نادراً (وضعية full في دورة الوضعيات)، بلا صفحة جديدة. */
-  var POSE_LABELS = {
-    mai: { reading: "تقرأ معك", coffee: "قهوة وقراءة", headphones: "تستمع إليك", wave: "ترحّب بك", full: "إطلالة كاملة" },
-    rawi: { reading: "يقرأ معك", coffee: "قهوة وقراءة", headphones: "يستمع إليك", wave: "يرحّب بك", full: "إطلالة كاملة" }
-  };
-  function poseLabel() {
-    var labels = POSE_LABELS[state.persona] || POSE_LABELS.mai;
-    if (state.visual === "thinking") return state.persona === "rawi" ? "يفكّر ويبحث لك" : "تفكّر وتبحث لك";
-    if (state.visual === "typing") return state.persona === "rawi" ? "يكتب ردّه" : "تكتب ردّها";
-    return labels[state.pose] || labels.reading;
-  }
-  function stageOverlaysHtml() {
-    return '<span class="sa-stage-prop sa-prop-book" aria-hidden="true"><svg viewBox="0 0 120 72"><path d="M8 14 Q32 4 60 14 Q88 4 112 14 L112 60 Q88 50 60 60 Q32 50 8 60 Z" fill="#FFFDF8" stroke="rgba(126,20,40,.45)" stroke-width="2"/><path d="M60 14 L60 60" stroke="rgba(126,20,40,.4)" stroke-width="2"/><path d="M18 24 Q36 17 52 23 M18 34 Q36 27 52 33 M68 23 Q84 17 102 24 M68 33 Q84 27 102 34" fill="none" stroke="rgba(60,40,40,.42)" stroke-width="2.4" stroke-linecap="round"/><path d="M56 60 L60 70 L64 60 Z" fill="#F59E0B"/></svg></span>' +
-      '<span class="sa-stage-prop sa-prop-coffee" aria-hidden="true"><svg viewBox="0 0 64 72"><path class="sa-steam-line" d="M24 22 C20 15 28 12 24 5 M40 22 C36 15 44 12 40 5" fill="none" stroke="rgba(126,20,40,.55)" stroke-width="3" stroke-linecap="round"/><path d="M12 30 L52 30 L48 62 Q32 68 16 62 Z" fill="#FFFFFF" stroke="rgba(126,20,40,.45)" stroke-width="2"/><path d="M14 42 L50 42 L48.6 54 L15.4 54 Z" fill="#9E1B32"/><ellipse cx="32" cy="30" rx="20" ry="4" fill="#6B3A2A"/><path d="M52 36 Q64 38 60 48 Q57 55 49 53" fill="none" stroke="rgba(126,20,40,.6)" stroke-width="3" stroke-linecap="round"/></svg></span>' +
-      '<span class="sa-stage-prop sa-prop-phones" aria-hidden="true"><svg viewBox="0 0 140 96"><path d="M22 78 C22 18 118 18 118 78" fill="none" stroke="#2B2323" stroke-width="9" stroke-linecap="round"/><path d="M22 78 C22 18 118 18 118 78" fill="none" stroke="rgba(158,27,50,.55)" stroke-width="3" stroke-linecap="round"/><rect x="8" y="66" width="24" height="30" rx="11" fill="#2B2323"/><rect x="108" y="66" width="24" height="30" rx="11" fill="#2B2323"/><rect x="15" y="73" width="10" height="16" rx="5" fill="#9E1B32"/><rect x="115" y="73" width="10" height="16" rx="5" fill="#9E1B32"/></svg></span>' +
-      '<span class="sa-stage-prop sa-prop-wave" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="rgba(255,255,255,.92)" stroke="rgba(158,27,50,.3)" stroke-width="2"/><path d="M22 42 C18 34 20 24 24 20 M30 44 L30 18 M38 44 L40 20 M45 42 C47 34 46 26 43 22" fill="none" stroke="#7E1428" stroke-width="3.4" stroke-linecap="round"/></svg></span>' +
-      '<span class="sa-stage-prop sa-prop-think" aria-hidden="true"><span></span><span></span><span></span></span>';
-  }
+     الصورة نفسها التي في الشريط تكبر هنا ثابتة. */
   function stageHtml() {
     var src = state.persona === "rawi" ? RAWI_AVATAR : MAI_AVATAR;
-    return '<div class="sa-stage" data-persona="' + esc(state.persona) + '" data-pose="' + esc(state.pose) +
+    return '<div class="sa-stage" data-persona="' + esc(state.persona) +
       '" data-visual="' + esc(state.visual) + '" role="img" aria-label="أفاتار ' + esc(meta().name) + ' داخل المحادثة">' +
       '<span class="sa-stage-glow" aria-hidden="true"></span>' +
-      '<span class="sa-stage-figure"><img class="sa-stage-img" src="' + src + '" alt="" draggable="false" /></span>' +
-      '' +
-      stageOverlaysHtml() +
-      '<span class="sa-stage-pose">' + esc(poseLabel()) + "</span></div>";
+      '<span class="sa-stage-figure"><img class="sa-stage-img" src="' + src + '" alt="" draggable="false" /></span></div>';
   }
 
-/**
+  /**
  * بناء حاوية الأفاتار بالحجم والحالة المحددين مع معرّف فريد للـ gradients
  */
 function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}) {
@@ -248,8 +222,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   /* ---------- CSS: أفاتار الشريط ومسرح المحادثة + تعديلات أحمد ---------- */
   var css = "/* ============================================================================\n * css/assistant-and-quote.css\n * \u0645\u0643\u0648\u0651\u0646 \u0634\u0631\u064a\u0637 \u0627\u0644\u0627\u0642\u062a\u0628\u0627\u0633 \u062a\u062d\u062a \u0627\u0644\u0628\u0646\u0631 + \u0627\u0644\u0645\u0633\u0627\u0639\u062f\u0629 \u00ab\u0645\u064a\u00bb \u0648\u0628\u062f\u064a\u0644\u0647\u0627 \u00ab\u0631\u0627\u0648\u064a\u00bb\n * \u0639\u0631\u0628\u064a RTL \u2022 \u0632\u062c\u0627\u062c\u064a \u0645\u0646\u062d\u0646\u064a \u0623\u062d\u0645\u0631 \u0648\u0623\u0628\u064a\u0636 \u2022 \u0623\u064a\u0642\u0648\u0646\u0627\u062a Lucide \u0641\u0642\u0637 \u2022 \u0628\u062f\u0648\u0646 \u0625\u064a\u0645\u0648\u062c\u064a\n * ========================================================================== */\n\n/* ============================================================================\n * 1. \u0634\u0631\u064a\u0637 \u0627\u0644\u0627\u0642\u062a\u0628\u0627\u0633 \u0627\u0644\u0623\u062f\u0628\u064a \u0627\u0644\u0646\u062d\u064a\u0641 \u0623\u0633\u0641\u0644 \u0627\u0644\u0628\u0646\u0631 \u0645\u0628\u0627\u0634\u0631\u0629 (\u063a\u064a\u0631 \u0645\u062a\u0631\u0627\u0643\u0628 \u0648\u0644\u0627 \u0645\u0632\u0627\u062d\u0645)\n * ========================================================================== */\n.quote-ribbon-host {\n  position: relative;\n  z-index: 3;\n  width: 100%;\n  background: rgba(255, 255, 255, 0.56);\n  backdrop-filter: blur(14px) saturate(160%);\n  -webkit-backdrop-filter: blur(14px) saturate(160%);\n  border-bottom: 1px solid rgba(198, 40, 40, 0.10);\n  box-shadow: 0 4px 16px rgba(45, 16, 16, 0.035);\n}\n\n.quote-ribbon-inner {\n  max-width: var(--container-max, 1180px);\n  margin: 0 auto;\n  padding: 7px 20px;\n  min-height: 38px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 10px;\n}\n\n.quote-ribbon-icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  height: 24px;\n  border-radius: 50%;\n  background: var(--brand-soft, rgba(198, 40, 40, 0.10));\n  color: var(--brand-600, #7E1428);\n  flex-shrink: 0;\n}\n\n.quote-ribbon-icon i,\n.quote-ribbon-icon svg {\n  width: 13px;\n  height: 13px;\n}\n\n.quote-ribbon-content {\n  display: flex;\n  align-items: baseline;\n  justify-content: center;\n  flex-wrap: wrap;\n  gap: 6px 10px;\n  min-width: 0;\n  flex: 1;\n  text-align: center;\n  transition: opacity 0.34s var(--spring, cubic-bezier(0.22, 1, 0.36, 1)),\n              transform 0.34s var(--spring, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.quote-ribbon-content.is-fading {\n  opacity: 0;\n  transform: translateY(-4px);\n}\n\n.quote-ribbon-text {\n  font-size: 0.83rem;\n  font-weight: 500;\n  color: var(--ink-800, #2C2222);\n  line-height: 1.5;\n  margin: 0;\n}\n\n.quote-ribbon-author {\n  font-size: 0.76rem;\n  font-weight: 700;\n  color: var(--brand-600, #7E1428);\n  font-style: normal;\n  white-space: nowrap;\n}\n\n.quote-ribbon-author::before {\n  content: \"\u2014 \";\n  opacity: 0.7;\n}\n\n.quote-ribbon-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n}\n\n.quote-ribbon-pause-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--brand-500, #9E1B32);\n  opacity: 0;\n  transition: opacity 0.2s ease;\n}\n\n.quote-ribbon-host.is-paused .quote-ribbon-pause-dot {\n  opacity: 0.75;\n}\n\n.quote-ribbon-btn {\n  width: 26px;\n  height: 26px;\n  border-radius: 50%;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--text-muted, #8B7E7E);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;\n}\n\n.quote-ribbon-btn:hover,\n.quote-ribbon-btn:focus-visible {\n  background: rgba(255, 255, 255, 0.92);\n  border-color: var(--brand-border, rgba(198, 40, 40, 0.22));\n  color: var(--brand-600, #7E1428);\n}\n\n.quote-ribbon-btn:active {\n  transform: scale(0.9);\n}\n\n.quote-ribbon-btn i,\n.quote-ribbon-btn svg {\n  width: 13px;\n  height: 13px;\n}\n\n/* ============================================================================\n * 2. \u0627\u0644\u0623\u0641\u0627\u062a\u0627\u0631 \u0627\u0644\u062d\u064a \u0627\u0644\u0645\u0631\u0633\u0648\u0645 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0628\u0640 SVG (\u00ab\u0645\u064a\u00bb \u0648\u00ab\u0631\u0627\u0648\u064a\u00bb) \u0648\u062d\u0627\u0644\u0627\u062a\u0647 \u0627\u0644\u0628\u0635\u0631\u064a\u0629\n * ========================================================================== */\n.sa-avatar-frame {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  border-radius: 50%;\n  flex-shrink: 0;\n  user-select: none;\n}\n\n.sa-avatar-frame.size-sm { width: 46px; height: 46px; }\n.sa-avatar-frame.size-md { width: 62px; height: 62px; }\n.sa-avatar-frame.size-lg { width: 128px; height: 128px; }\n\n.sa-avatar-svg {\n  width: 100%;\n  height: 100%;\n  display: block;\n  overflow: visible;\n}\n\n/* \u062d\u0644\u0642\u0629 \u0627\u0644\u0647\u0627\u0644\u0629 \u0627\u0644\u0646\u0627\u0628\u0636\u0629 \u062d\u0633\u0628 \u0627\u0644\u062d\u0627\u0644\u0629 */\n.sa-avatar-svg .av-halo {\n  transform-origin: 70px 70px;\n  opacity: 0.45;\n  transition: opacity 0.3s ease;\n  animation: avHaloBreath 4.2s ease-in-out infinite alternate;\n}\n\n/* \u0627\u0644\u062a\u0646\u0641\u0633 \u0627\u0644\u062e\u0641\u064a\u0641 \u0644\u0644\u062c\u0630\u0639 \u0648\u0627\u0644\u0643\u062a\u0641\u064a\u0646 */\n.sa-avatar-svg .av-breathe {\n  transform-origin: 70px 118px;\n  animation: avBreathe 4.6s ease-in-out infinite alternate;\n}\n\n/* \u062d\u0631\u0643\u0629 \u0627\u0644\u0631\u0623\u0633 \u0648\u0627\u0644\u0634\u0639\u0631/\u0627\u0644\u062d\u062c\u0627\u0628 \u0627\u0644\u0647\u0627\u062f\u0626\u0629 */\n.sa-avatar-svg .av-head {\n  transform-origin: 70px 84px;\n  animation: avHeadSway 6.2s ease-in-out infinite alternate;\n  transition: transform 0.35s var(--spring, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n.sa-avatar-svg .av-sway-accent {\n  transform-origin: 70px 44px;\n  animation: avAccentSway 5.4s ease-in-out infinite alternate;\n}\n\n/* \u0631\u0645\u0634 \u0637\u0628\u064a\u0639\u064a \u0645\u062a\u0642\u0637\u0639 \u063a\u064a\u0631 \u0645\u0632\u0639\u062c */\n.sa-avatar-svg .av-blink {\n  transform-origin: 70px 64px;\n  animation: avNaturalBlink 5.6s ease-in-out infinite;\n}\n\n/* \u0644\u0645\u0639\u0627\u0646 \u0647\u0627\u062f\u0626 \u0639\u0644\u0649 \u0639\u062f\u0633\u0627\u062a \u0627\u0644\u0646\u0638\u0651\u0627\u0631\u0629 */\n.sa-avatar-svg .av-lens-glint {\n  opacity: 0.45;\n  animation: avLensGlint 7s ease-in-out infinite;\n}\n\n/* \u0627\u0644\u0643\u062a\u0627\u0628 \u0627\u0644\u0635\u063a\u064a\u0631 */\n.sa-avatar-svg .av-book {\n  transform-origin: 42px 112px;\n  animation: avBookFloat 4.8s ease-in-out infinite alternate;\n}\n\n/* \u064a\u062f \u0627\u0644\u062a\u0644\u0648\u064a\u062d \u0627\u0644\u062a\u0631\u062d\u064a\u0628\u064a (\u062a\u0638\u0647\u0631 \u0648\u062a\u0644\u0648\u0651\u062d \u0639\u0646\u062f \u0627\u0644\u062a\u0631\u062d\u064a\u0628 \u0623\u0648 \u0627\u0644\u062a\u0645\u0631\u064a\u0631) */\n.sa-avatar-svg .av-wave-hand {\n  transform-origin: 104px 104px;\n  opacity: 0;\n  transform: translate(0, 8px) rotate(12deg);\n  transition: opacity 0.28s ease, transform 0.35s var(--spring, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n/* \u062a\u0639\u0628\u064a\u0631\u0627\u062a \u0627\u0644\u0641\u0645 \u062d\u0633\u0628 \u0627\u0644\u062d\u0627\u0644\u0629 */\n.sa-avatar-svg .av-mouth-calm  { opacity: 1; transition: opacity 0.2s ease; }\n.sa-avatar-svg .av-mouth-smile { opacity: 0; transition: opacity 0.2s ease; }\n.sa-avatar-svg .av-mouth-think { opacity: 0; transition: opacity 0.2s ease; }\n\n/* \u0645\u0624\u0634\u0631\u0627\u062a \u0627\u0644\u062a\u0641\u0643\u064a\u0631 \u0648\u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u0627\u0644\u0645\u062f\u0645\u062c\u0629 \u0641\u064a \u0627\u0644\u0640 SVG */\n.sa-avatar-svg .av-think-dots,\n.sa-avatar-svg .av-type-sparks {\n  opacity: 0;\n  transition: opacity 0.25s ease;\n}\n\n/* --- \u062d\u0627\u0644\u0629 \u0627\u0644\u062a\u0631\u062d\u064a\u0628 (welcome) \u0623\u0648 \u0627\u0644\u062a\u0645\u0631\u064a\u0631 \u0639\u0644\u0649 \u0627\u0644\u0641\u0642\u0627\u0639\u0629 --- */\n.sa-avatar-frame[data-state=\"welcome\"] .av-mouth-calm {\n  opacity: 0;\n}\n\n.sa-avatar-frame[data-state=\"welcome\"] .av-mouth-smile {\n  opacity: 1;\n}\n\n.sa-avatar-frame[data-state=\"welcome\"] .av-wave-hand {\n  opacity: 1;\n  animation: avWelcomeWave 0.9s ease-in-out 2;\n}\n\n.sa-avatar-frame[data-state=\"welcome\"] .av-halo {\n  opacity: 0.85;\n}\n\n/* --- \u062d\u0627\u0644\u0629 \u0627\u0644\u062a\u0641\u0643\u064a\u0631 (thinking) --- */\n.sa-avatar-frame[data-state=\"thinking\"] .av-head {\n  animation: avHeadThink 2.2s ease-in-out infinite alternate;\n}\n\n.sa-avatar-frame[data-state=\"thinking\"] .av-eyes-pupils {\n  transform: translate(1.8px, -1.6px);\n  transition: transform 0.3s ease;\n}\n\n.sa-avatar-frame[data-state=\"thinking\"] .av-mouth-calm  { opacity: 0; }\n.sa-avatar-frame[data-state=\"thinking\"] .av-mouth-think { opacity: 1; }\n\n.sa-avatar-frame[data-state=\"thinking\"] .av-think-dots {\n  opacity: 1;\n}\n\n.sa-avatar-frame[data-state=\"thinking\"] .av-think-dot-1 { animation: avDotPulse 1.2s ease-in-out infinite 0s; }\n.sa-avatar-frame[data-state=\"thinking\"] .av-think-dot-2 { animation: avDotPulse 1.2s ease-in-out infinite 0.2s; }\n.sa-avatar-frame[data-state=\"thinking\"] .av-think-dot-3 { animation: avDotPulse 1.2s ease-in-out infinite 0.4s; }\n\n/* --- \u062d\u0627\u0644\u0629 \u0627\u0644\u0643\u062a\u0627\u0628\u0629 (typing) --- */\n.sa-avatar-frame[data-state=\"typing\"] .av-head {\n  animation: avHeadType 1.15s ease-in-out infinite alternate;\n}\n\n.sa-avatar-frame[data-state=\"typing\"] .av-eyes-pupils {\n  transform: translate(0, 1.4px);\n  transition: transform 0.25s ease;\n}\n\n.sa-avatar-frame[data-state=\"typing\"] .av-book {\n  animation: avBookType 0.8s ease-in-out infinite alternate;\n}\n\n.sa-avatar-frame[data-state=\"typing\"] .av-type-sparks {\n  opacity: 1;\n  animation: avSparkPulse 1.1s ease-in-out infinite alternate;\n}\n\n/* \u062d\u0631\u0643\u0627\u062a SVG \u0627\u0644\u0623\u0633\u0627\u0633\u064a\u0629 */\n@keyframes avHaloBreath {\n  0%   { transform: scale(0.97); opacity: 0.36; }\n  100% { transform: scale(1.03); opacity: 0.68; }\n}\n\n@keyframes avBreathe {\n  0%   { transform: translateY(0px) scaleY(1); }\n  100% { transform: translateY(-1.4px) scaleY(1.015); }\n}\n\n@keyframes avHeadSway {\n  0%   { transform: rotate(-1.6deg) translateY(0px); }\n  100% { transform: rotate(1.6deg) translateY(-1px); }\n}\n\n@keyframes avAccentSway {\n  0%   { transform: rotate(-1deg); }\n  100% { transform: rotate(1.2deg); }\n}\n\n@keyframes avNaturalBlink {\n  0%, 44%, 48%, 94%, 100% { transform: scaleY(1); }\n  46%, 96%                { transform: scaleY(0.08); }\n}\n\n@keyframes avLensGlint {\n  0%, 72%, 100% { opacity: 0.35; }\n  84%           { opacity: 0.78; }\n}\n\n@keyframes avBookFloat {\n  0%   { transform: translateY(0px) rotate(-2deg); }\n  100% { transform: translateY(-1.8px) rotate(1deg); }\n}\n\n@keyframes avWelcomeWave {\n  0%   { transform: translate(0, 0) rotate(0deg); }\n  25%  { transform: translate(0, -1px) rotate(-14deg); }\n  55%  { transform: translate(0, -1px) rotate(12deg); }\n  80%  { transform: translate(0, -1px) rotate(-10deg); }\n  100% { transform: translate(0, 0) rotate(0deg); }\n}\n\n@keyframes avHeadThink {\n  0%   { transform: rotate(3.5deg) translateY(-1px); }\n  100% { transform: rotate(6deg) translateY(-2px); }\n}\n\n@keyframes avHeadType {\n  0%   { transform: rotate(-1deg) translateY(0.5px); }\n  100% { transform: rotate(1deg) translateY(2px); }\n}\n\n@keyframes avBookType {\n  0%   { transform: translateY(0px) rotate(-2deg); }\n  100% { transform: translateY(-2.5px) rotate(2deg); }\n}\n\n@keyframes avDotPulse {\n  0%, 100% { opacity: 0.35; transform: translateY(0px); }\n  50%      { opacity: 1; transform: translateY(-2.5px); }\n}\n\n@keyframes avSparkPulse {\n  0%   { opacity: 0.45; transform: scale(0.92); }\n  100% { opacity: 1; transform: scale(1.08); }\n}\n\n/* ============================================================================\n * 3. \u0641\u0642\u0627\u0639\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062f\u0629 \u0627\u0644\u0639\u0627\u0626\u0645\u0629 \u0648\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0627\u0644\u0632\u062c\u0627\u062c\u064a\u0629 \u0627\u0644\u0645\u0646\u062d\u0646\u064a\u0629\n * ========================================================================== */\n.sa-widget-root {\n  position: fixed;\n  left: 22px;\n  bottom: calc(24px + var(--safe-bottom, 0px));\n  z-index: 75;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 12px;\n  pointer-events: none;\n}\n\n.sa-widget-root > * {\n  pointer-events: auto;\n}\n\n/* \u0632\u0631 \u0627\u0644\u0641\u0642\u0627\u0639\u0629 \u0627\u0644\u0639\u0627\u0626\u0645\u0629 */\n\n\n\n\n\n\n\n/* \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0627\u0644\u0639\u0627\u0626\u0645\u0629 */\n.sa-panel {\n  width: min(392px, calc(100vw - 28px));\n  max-height: min(600px, calc(100vh - 130px));\n  border-radius: 28px;\n  background: rgba(255, 255, 255, 0.93);\n  backdrop-filter: blur(26px) saturate(190%);\n  -webkit-backdrop-filter: blur(26px) saturate(190%);\n  border: 1px solid var(--brand-border, rgba(198, 40, 40, 0.22));\n  box-shadow:\n    0 26px 64px rgba(38, 14, 14, 0.22),\n    inset 0 1px 0 rgba(255, 255, 255, 0.96);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  transform-origin: bottom left;\n  animation: saPanelRise 0.28s var(--spring, cubic-bezier(0.22, 1, 0.36, 1));\n}\n\n@keyframes saPanelRise {\n  from { opacity: 0; transform: translateY(14px) scale(0.95); }\n  to   { opacity: 1; transform: translateY(0) scale(1); }\n}\n\n.sa-panel-header {\n  padding: 14px 16px;\n  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(254, 242, 242, 0.88));\n  border-bottom: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.sa-panel-head-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n}\n\n.sa-persona-meta {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n}\n\n.sa-persona-meta h3 {\n  font-size: 1rem;\n  line-height: 1.25;\n  color: var(--ink-900, #1C1616);\n}\n\n.sa-state-caption {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 0.75rem;\n  font-weight: 600;\n  color: var(--brand-600, #7E1428);\n}\n\n.sa-state-caption i,\n.sa-state-caption svg {\n  width: 12px;\n  height: 12px;\n}\n\n.sa-panel-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n/* \u0645\u0641\u062a\u0627\u062d \u0627\u0644\u062a\u0628\u062f\u064a\u0644 \u0627\u0644\u0648\u0627\u0636\u062d \u0628\u064a\u0646 \u00ab\u0645\u064a\u00bb \u0648\u00ab\u0631\u0627\u0648\u064a\u00bb */\n.sa-persona-switch {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 4px;\n  padding: 4px;\n  border-radius: var(--radius-pill, 999px);\n  background: rgba(34, 24, 24, 0.055);\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n}\n\n.sa-persona-opt {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  padding: 6px 10px;\n  border-radius: var(--radius-pill, 999px);\n  border: none;\n  background: transparent;\n  color: var(--text-secondary, #5D5151);\n  font-size: 0.79rem;\n  font-weight: 700;\n  cursor: pointer;\n  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;\n}\n\n.sa-persona-opt i,\n.sa-persona-opt svg {\n  width: 14px;\n  height: 14px;\n}\n\n.sa-persona-opt.active {\n  background: linear-gradient(135deg, var(--brand-500, #9E1B32), var(--brand-600, #7E1428));\n  color: #fff;\n  box-shadow: 0 5px 14px var(--brand-glow, rgba(198, 40, 40, 0.28));\n}\n\n/* \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0648\u0627\u0644\u0631\u0633\u0627\u0626\u0644 */\n.sa-messages {\n  flex: 1;\n  overflow-y: auto;\n  padding: 14px 16px;\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  background: rgba(250, 247, 245, 0.56);\n}\n\n.sa-msg-row {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-width: 88%;\n}\n\n.sa-msg-row.assistant {\n  align-self: flex-start;\n}\n\n.sa-msg-row.user {\n  align-self: flex-end;\n}\n\n.sa-bubble {\n  padding: 10px 14px;\n  border-radius: 18px;\n  font-size: 0.87rem;\n  line-height: 1.72;\n  white-space: pre-line;\n  word-break: break-word;\n}\n\n.sa-msg-row.assistant .sa-bubble {\n  background: #fff;\n  color: var(--ink-900, #1C1616);\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n  border-top-right-radius: 6px;\n  box-shadow: 0 4px 14px rgba(45, 16, 16, 0.045);\n}\n\n.sa-msg-row.user .sa-bubble {\n  background: linear-gradient(135deg, var(--brand-500, #9E1B32), var(--brand-600, #7E1428));\n  color: #fff;\n  border-top-left-radius: 6px;\n  box-shadow: 0 6px 16px var(--brand-glow, rgba(198, 40, 40, 0.24));\n}\n\n.sa-msg-links {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.sa-msg-link-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 6px 11px;\n  border-radius: var(--radius-pill, 999px);\n  border: 1px solid var(--brand-border, rgba(198, 40, 40, 0.24));\n  background: rgba(255, 255, 255, 0.92);\n  color: var(--brand-600, #7E1428);\n  font-size: 0.78rem;\n  font-weight: 700;\n  cursor: pointer;\n  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;\n}\n\n.sa-msg-link-chip:hover {\n  background: var(--brand-500, #9E1B32);\n  color: #fff;\n  transform: translateY(-1px);\n}\n\n.sa-msg-link-chip i,\n.sa-msg-link-chip svg {\n  width: 13px;\n  height: 13px;\n}\n\n/* \u0645\u0624\u0634\u0631 \u0627\u0644\u062a\u0641\u0643\u064a\u0631 / \u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u062f\u0627\u062e\u0644 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 */\n.sa-typing-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  padding: 9px 14px;\n  border-radius: 18px;\n  border-top-right-radius: 6px;\n  background: #fff;\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n  color: var(--text-secondary, #5D5151);\n  font-size: 0.8rem;\n  font-weight: 600;\n  width: fit-content;\n}\n\n.sa-typing-dots {\n  display: inline-flex;\n  gap: 3px;\n}\n\n.sa-typing-dots span {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--brand-500, #9E1B32);\n  animation: saTypingBounce 1.1s ease-in-out infinite;\n}\n\n.sa-typing-dots span:nth-child(2) { animation-delay: 0.16s; }\n.sa-typing-dots span:nth-child(3) { animation-delay: 0.32s; }\n\n@keyframes saTypingBounce {\n  0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }\n  40%           { transform: translateY(-4px); opacity: 1; }\n}\n\n/* \u0634\u0631\u064a\u0637 \u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0627\u0644\u0633\u0631\u064a\u0639\u0629 \u0648\u0625\u062f\u062e\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 */\n.sa-quick-chips { scroll-padding-inline:14px; box-sizing:border-box;\n  padding: 8px 14px 4px;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  overflow-x: auto;\n  scrollbar-width: none;\n  background: rgba(255, 255, 255, 0.86);\n  border-top: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n}\n\n.sa-quick-chips::-webkit-scrollbar { display: none; }\n\n.sa-quick-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 6px 11px;\n  border-radius: var(--radius-pill, 999px);\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.09));\n  background: var(--bg-paper, #FAF7F5);\n  color: var(--ink-800, #2C2222);\n  font-size: 0.77rem;\n  font-weight: 600;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;\n}\n\n.sa-quick-chip:hover {\n  background: var(--brand-soft, rgba(198, 40, 40, 0.10));\n  border-color: var(--brand-border, rgba(198, 40, 40, 0.24));\n  color: var(--brand-600, #7E1428);\n}\n\n.sa-quick-chip i,\n.sa-quick-chip svg {\n  width: 13px;\n  height: 13px;\n  color: var(--brand-500, #9E1B32);\n}\n\n.sa-input-form {\n  padding: 10px 14px 12px;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  background: #fff;\n}\n\n.sa-input-field {\n  flex: 1;\n  min-width: 0;\n  padding: 10px 14px;\n  border-radius: var(--radius-pill, 999px);\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.10));\n  background: var(--bg-paper, #FAF7F5);\n  color: var(--ink-900, #1C1616);\n  font-size: 0.88rem;\n}\n\n.sa-input-field:focus {\n  outline: none;\n  border-color: var(--brand-500, #9E1B32);\n  background: #fff;\n  box-shadow: 0 0 0 3px var(--brand-soft, rgba(198, 40, 40, 0.10));\n}\n\n.sa-send-btn {\n  width: 40px;\n  height: 40px;\n  border-radius: 50%;\n  border: none;\n  background: linear-gradient(135deg, var(--brand-500, #9E1B32), var(--brand-600, #7E1428));\n  color: #fff;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  flex-shrink: 0;\n  box-shadow: 0 6px 16px var(--brand-glow, rgba(198, 40, 40, 0.26));\n  transition: transform 0.18s ease, opacity 0.18s ease;\n}\n\n.sa-send-btn:hover:not(:disabled) { transform: scale(1.06); }\n.sa-send-btn:active:not(:disabled) { transform: scale(0.92); }\n.sa-send-btn:disabled { opacity: 0.55; cursor: not-allowed; }\n.sa-send-btn i,\n.sa-send-btn svg { width: 17px; height: 17px; }\n\n/* ============================================================================\n * 4. \u0646\u0633\u062e\u0629 \u0627\u0644\u0635\u0641\u062d\u0629 \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0644\u0644\u0645\u0633\u0627\u0639\u062f\u0629 (Desktop Split + Mobile Stacked)\n * ========================================================================== */\n.sa-page-grid {\n  display: grid;\n  grid-template-columns: 320px 1fr;\n  gap: 20px;\n  align-items: start;\n}\n\n.sa-page-sidebar {\n  padding: 24px 20px;\n  border-radius: 28px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 14px;\n  background: linear-gradient(160deg, rgba(255, 255, 255, 0.90), rgba(254, 242, 242, 0.84));\n}\n\n.sa-page-bio {\n  font-size: 0.86rem;\n  color: var(--text-secondary, #5D5151);\n  line-height: 1.72;\n}\n\n.sa-page-capabilities {\n  width: 100%;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  text-align: right;\n  padding-top: 10px;\n  border-top: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n}\n\n.sa-cap-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 0.82rem;\n  color: var(--ink-800, #2C2222);\n  padding: 7px 10px;\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.78);\n  border: 1px solid var(--glass-border, rgba(34, 24, 24, 0.07));\n}\n\n.sa-cap-item i,\n.sa-cap-item svg {\n  width: 15px;\n  height: 15px;\n  color: var(--brand-500, #9E1B32);\n  flex-shrink: 0;\n}\n\n.sa-page-chat-card {\n  border-radius: 28px;\n  overflow: hidden;\n  display: flex;\n  flex-direction: column;\n  min-height: 540px;\n  max-height: 74vh;\n}\n\n.sa-page-chat-bar {\n  padding: 14px 18px;\n  border-bottom: 1px solid var(--glass-border, rgba(34, 24, 24, 0.08));\n  background: rgba(255, 255, 255, 0.88);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  flex-wrap: wrap;\n}\n\n/* ============================================================================\n * 5. \u0627\u0644\u062a\u062c\u0627\u0648\u0628 \u0645\u0639 \u0627\u0644\u0634\u0627\u0634\u0627\u062a \u0627\u0644\u0635\u063a\u064a\u0631\u0629 \u0648\u0627\u062d\u062a\u0631\u0627\u0645 prefers-reduced-motion\n * ========================================================================== */\n@media (max-width: 860px) {\n  .sa-page-grid {\n    grid-template-columns: 1fr;\n  }\n\n  .sa-page-sidebar {\n    padding: 18px 16px;\n  }\n\n  .sa-avatar-frame.size-lg {\n    width: 96px;\n    height: 96px;\n  }\n\n  .sa-page-chat-card {\n    min-height: 440px;\n    max-height: none;\n  }\n}\n\n@media (max-width: 720px) {\n  .quote-ribbon-inner {\n    padding: 6px 12px;\n    gap: 8px;\n    justify-content: space-between;\n  }\n\n  .quote-ribbon-content {\n    text-align: right;\n    justify-content: flex-start;\n  }\n\n  .quote-ribbon-text {\n    font-size: 0.78rem;\n  }\n\n  .quote-ribbon-author {\n    font-size: 0.72rem;\n  }\n\n  /* \u0625\u0628\u0639\u0627\u062f \u0627\u0644\u0641\u0642\u0627\u0639\u0629 \u0627\u0644\u0639\u0627\u0626\u0645\u0629 \u0639\u0646 \u0627\u0644\u0634\u0631\u064a\u0637 \u0627\u0644\u0633\u0641\u0644\u064a .store-dock \u0628\u0645\u0633\u0627\u062d\u0629 \u0645\u0631\u064a\u062d\u0629 \u0648\u0622\u0645\u0646\u0629 */\n  .sa-widget-root {\n    left: 14px;\n    bottom: calc(82px + var(--safe-bottom, 0px));\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .sa-avatar-svg .av-halo,\n  .sa-avatar-svg .av-breathe,\n  .sa-avatar-svg .av-head,\n  .sa-avatar-svg .av-sway-accent,\n  .sa-avatar-svg .av-blink,\n  .sa-avatar-svg .av-lens-glint,\n  .sa-avatar-svg .av-book,\n  .sa-avatar-svg .av-wave-hand,\n  .sa-avatar-svg .av-think-dot-1,\n  .sa-avatar-svg .av-think-dot-2,\n  .sa-avatar-svg .av-think-dot-3,\n  .sa-avatar-svg .av-type-sparks,\n  .sa-typing-dots span {\n    animation: none !important;\n  }\n\n  .quote-ribbon-content {\n    transform: none !important;\n    transition: opacity 0.15s ease !important;\n  }\n}\n" + [
     "}\n.sa-widget-root{z-index:9990}",
-    ".sa-quick-chips{flex-wrap:wrap!important;overflow:visible!important;box-sizing:border-box;max-width:100%}.sa-quick-chip{flex:1 1 auto;justify-content:center;white-space:normal!important}.sa-stage-prop,.sa-stage-arms,.sa-arms{display:none!important}.sa-stage *,.sa-avatar-frame *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:50% 0!important}.sa-stage[data-persona='mai'] .sa-stage-img{transform:scale(1.9)!important;transform-origin:50% 0!important}.sa-stage[data-persona='rawi'] .sa-stage-img{transform:scale(1.62)!important;transform-origin:50% 0!important}.sa-panel.sa-panel-full{position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;max-height:none!important;border-radius:0!important;z-index:9995}.sa-panel.sa-panel-full .sa-quick-chips{flex-wrap:wrap;overflow:visible}",
-    ".sa-stage-arms,.sa-stage-prop{display:none!important}.sa-stage *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:center 0!important;transform:none!important}.sa-stage-figure{transform:translateX(-50%)!important}", /* قرار نهائي: ثابت نصف علوي */
+    ".sa-quick-chips{flex-wrap:wrap!important;overflow:visible!important;box-sizing:border-box;max-width:100%}.sa-quick-chip{flex:1 1 auto;justify-content:center;white-space:normal!important}.sa-stage *,.sa-avatar-frame *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:50% 0!important}.sa-stage[data-persona='mai'] .sa-stage-img{transform:scale(1.9)!important;transform-origin:50% 0!important}.sa-stage[data-persona='rawi'] .sa-stage-img{transform:scale(1.62)!important;transform-origin:50% 0!important}.sa-panel.sa-panel-full{position:fixed!important;inset:0!important;width:100dvw!important;height:100dvh!important;max-height:none!important;border-radius:0!important;z-index:9995}.sa-panel.sa-panel-full .sa-quick-chips{flex-wrap:wrap;overflow:visible}",
+    ".sa-stage *{animation:none!important;transition:none!important}.sa-stage-img{object-fit:cover!important;object-position:center 0!important;transform:none!important}.sa-stage-figure{transform:translateX(-50%)!important}", /* قرار نهائي: ثابت نصف علوي */
     "body.sa-app-mode .sa-widget-root{bottom:calc(92px + env(safe-area-inset-bottom,0px))}",
     ".sa-panel{max-height:min(620px,calc(100dvh - 150px))}",
     ".sa-icon-btn{width:34px;height:34px;border-radius:50%;border:1px solid rgba(158,27,50,.18);background:rgba(255,255,255,.85);color:#7E1428;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}",
@@ -338,37 +312,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-stage-figure{position:absolute;left:50%;top:0;width:154px;height:442px;transform:translateX(-50%) scale(1);transform-origin:50% 0;transition:transform .95s cubic-bezier(.22,.8,.24,1);will-change:transform;pointer-events:none}",
     ".sa-stage-img{width:100%;height:100%;object-fit:cover;object-position:center 0;display:block;user-select:none;-webkit-user-drag:none;animation:saStageBreathe 5.2s ease-in-out infinite alternate}",
     "@keyframes saStageBreathe{from{transform:scale(1)}to{transform:scale(1.012)}}",
-    /* نصف الجسم العلوي غالباً: إطار قريب ثابت لكل وضعية، بلا دوران متذبذب */
-    ".sa-stage[data-pose='reading'] .sa-stage-figure{transform:translateX(-52%) scale(1.04)}",
-    ".sa-stage[data-pose='coffee'] .sa-stage-figure{transform:translateX(-48%) scale(1.02)}",
-    ".sa-stage[data-pose='headphones'] .sa-stage-figure{transform:translateX(-50%) scale(1.08)}",
-    ".sa-stage[data-pose='wave'] .sa-stage-figure{transform:translateX(-50%) scale(1.06)}",
+    /* نصف الجسم العلوي: إطار قريب ثابت */
     ".sa-stage[data-visual='thinking'] .sa-stage-figure{transform:translateX(-50%) scale(1.10)}",
     ".sa-stage[data-visual='typing'] .sa-stage-figure{transform:translateX(-51%) scale(1.05)}",
-    /* الجسم الكامل نادراً: تصغير هادئ داخل المسرح نفسه */
-    ".sa-stage[data-pose='full'] .sa-stage-figure{transform:translateX(-50%) scale(.455)}",
-    ".sa-stage-arms{position:absolute;left:50%;top:0;width:220px;height:202px;margin-left:-110px;pointer-events:none;filter:drop-shadow(0 6px 8px rgba(38,14,14,.22))}",
-    ".sa-stage-arms svg{width:100%;height:100%;display:block;overflow:visible}",
-    ".sa-arm{transform-box:view-box;transition:transform .7s ease}.sa-arm-left{transform-origin:58px 122px;animation:saArmLeft 3.8s ease-in-out infinite}.sa-arm-right{transform-origin:162px 122px;animation:saArmRight 3.8s ease-in-out infinite}",
-    ".sa-sleeve,.sa-forearm{fill:none;stroke-linecap:round;stroke-linejoin:round}.sa-sleeve{stroke:#E98AA5;stroke-width:17}.sa-stage[data-persona='rawi'] .sa-sleeve{stroke:#242124}.sa-forearm{stroke:#E8B08C;stroke-width:11}.sa-hand circle{fill:#E8B08C}.sa-hand path{fill:none;stroke:#E8B08C;stroke-width:5;stroke-linecap:round}",
     "@keyframes saArmLeft{0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg) translateY(-2px)}}@keyframes saArmRight{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg) translateY(-2px)}}",
-    ".sa-stage[data-pose='wave'] .sa-arm-right{animation:saWaveArm 1.15s ease-in-out infinite}@keyframes saWaveArm{0%,100%{transform:rotate(-118deg)}50%{transform:rotate(-96deg)}}",
-    ".sa-stage[data-pose='coffee'] .sa-arm-right{animation:saCoffeeArm 4.4s ease-in-out infinite}@keyframes saCoffeeArm{0%,55%,100%{transform:rotate(0)}72%,86%{transform:rotate(-24deg) translate(-5px,-8px)}}",
-    ".sa-stage[data-pose='headphones'] .sa-arm-left{animation:saPhonesLeft 2.4s ease-in-out infinite}.sa-stage[data-pose='headphones'] .sa-arm-right{animation:saPhonesRight 2.4s ease-in-out infinite}@keyframes saPhonesLeft{0%,100%{transform:rotate(-56deg)}50%{transform:rotate(-64deg)}}@keyframes saPhonesRight{0%,100%{transform:rotate(56deg)}50%{transform:rotate(64deg)}}",
-    ".sa-stage[data-visual='typing'] .sa-arm-left{animation:saTypeLeft .9s .45s ease-in-out infinite}.sa-stage[data-visual='thinking'] .sa-arm-right,.sa-stage[data-visual='typing'] .sa-arm-right{animation:saTypeRight .9s ease-in-out infinite}@keyframes saTypeLeft{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(5deg) translateY(-3px)}}@keyframes saTypeRight{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-5deg) translateY(-3px)}}",
-    ".sa-stage-prop{position:absolute;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .55s ease,transform .55s ease,visibility .55s;pointer-events:none;filter:drop-shadow(0 8px 14px rgba(38,14,14,.20))}",
-    ".sa-stage-prop svg{width:100%;height:auto;display:block}",
-    ".sa-prop-book{left:50%;bottom:8px;width:104px;margin-left:-52px}",
-    ".sa-prop-coffee{left:calc(50% + 58px);bottom:14px;width:46px}",
-    ".sa-prop-phones{left:50%;top:2px;width:122px;margin-left:-61px}",
-    ".sa-prop-wave{left:calc(50% + 62px);top:26px;width:44px}",
-    ".sa-prop-think{left:calc(50% + 66px);top:34px;display:flex;gap:5px;align-items:center}",
-    ".sa-prop-think span{width:9px;height:9px;border-radius:50%;background:var(--sfq-brand-strong,#9E1B32);opacity:.35;transition:opacity .4s ease}",
-    ".sa-stage[data-pose='reading'] .sa-prop-book,.sa-stage[data-pose='coffee'] .sa-prop-book,.sa-stage[data-pose='coffee'] .sa-prop-coffee,.sa-stage[data-pose='headphones'] .sa-prop-phones,.sa-stage[data-pose='wave'] .sa-prop-wave{opacity:1;visibility:visible;transform:translateY(0)}",
-    ".sa-stage[data-visual='thinking'] .sa-prop-think{opacity:1;visibility:visible;transform:translateY(0)}",
-    ".sa-stage[data-visual='thinking'] .sa-prop-think span{opacity:.9}",
-    ".sa-stage-pose{position:absolute;inset-inline-start:12px;bottom:12px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.88);border:1px solid rgba(158,27,50,.22);color:#A3243A;font-size:.74rem;font-weight:800;line-height:1.4;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}",
-    "@media (max-height:680px){.sa-stage{height:164px}.sa-stage[data-pose='full'] .sa-stage-figure{transform:translateX(-50%) scale(.37)}}",
     /* مؤشر الكتابة: نبض شفافية هادئ، لا قفز ولا اهتزاز */
     ".sa-typing-dots span{animation:saTypingCalm 1.5s ease-in-out infinite!important}",
     "@keyframes saTypingCalm{0%,100%{opacity:.3;transform:none}50%{opacity:1;transform:none}}",
@@ -381,8 +328,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     ".sa-switch[aria-checked='true']{background:var(--sfq-brand-strong,#9E1B32)}",
     ".sa-switch[aria-checked='true'] .sa-knob{transform:translateX(22px)}",
     ".sa-switch:disabled{opacity:.45;cursor:not-allowed}",
-    /* الهدوء اليدوي أو تقليل الحركة: ثبات تام داخل المحادثة، بلا أي حركة */
-    "body.sa-calm .sa-stage *,body.sa-calm .sa-panel{animation:none!important;transition:none!important}",
+    /* تقليل الحركة: ثبات تام داخل المحادثة */
     "@media (prefers-reduced-motion:reduce){.sa-stage *,.sa-panel,.sa-dock-btn{animation:none!important;transition:none!important}}",
     /* صفحة المساعد الخاصة داخل التطبيق: صورة دائرية صغيرة وإطار زجاجي ضبابي متوهج قليلاً، والشاشة للدردشة */
     "body.sa-assistant-route #app-header,body.sa-assistant-route #announcement-bar,body.sa-assistant-route #offline-banner,body.sa-assistant-route #app-footer{display:none!important}",
@@ -493,7 +439,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     return (direct ? Promise.resolve(true) : askConfirm(label, action.confirm || ("هل أنفّذ الآن: " + label + "؟"))).then(function (ok) {
       if (!ok) { pushMsg("assistant", "حسناً، لن أنفّذ شيئاً. أخبرني بما تريد متى شئت."); paint(); return false; }
       /* تُغلق المحادثة ويُنفَّذ الإجراء فعلياً؛ لا مرافقة ولا فقاعة فوق الشريط */
-      state.open = false; paint(); syncDock(); schedulePose();
+      state.open = false; paint(); syncDock();
       var done = true;
       switch (action.type) {
         case "scroll": done = scrollToId(action.id); break;
@@ -1043,7 +989,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       if (window.lucide) lucide.createIcons();
     });
     var closeBtn = host.querySelector("#sa-btn-close-panel");
-    if (closeBtn) closeBtn.addEventListener("click", function () { state.open = false; paint(); syncDock(); schedulePose(); });
+    if (closeBtn) closeBtn.addEventListener("click", function () { state.open = false; paint(); syncDock(); });
     host.querySelectorAll("[data-sa-quick]").forEach(function (btn) {
       btn.addEventListener("click", function () { handleUser(quickPrompt(QUICK[Number(btn.getAttribute("data-sa-quick"))])); });
     });
@@ -1337,7 +1283,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       var quotes = f["assistant.quotes"] !== false;
       var changed = mai !== state.flags.mai || quotes !== state.flags.quotes;
       state.flags.mai = mai; state.flags.quotes = quotes;
-      if (changed) { if (!mai) state.open = false; applyQuotePlacement(); syncDock(); paint(); schedulePose(); }
+      if (changed) { if (!mai) state.open = false; applyQuotePlacement(); syncDock(); paint(); }
       if (mai) {
         var tp = window.SaadGetAuthToken ? Promise.resolve(window.SaadGetAuthToken()).catch(function(){return "";}) : Promise.resolve("");
         tp.then(function (tok) {
@@ -1447,12 +1393,10 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       '<button type="button" class="sa-switch" role="switch" aria-checked="' + String(!!on) + '" aria-label="' + esc(title) +
       '" data-sa-set-pref="' + esc(pref) + '"' + (disabled ? " disabled" : "") + '><span class="sa-knob"></span></button></div>';
   }
-  /* تطبيق تفضيلات الحساب فوراً: إخفاء/إظهار وهدوء — بلا أي اهتزاز أو قفز */
+  /* تطبيق تفضيلات الحساب فوراً: إخفاء/إظهار — بلا أي اهتزاز أو قفز */
   function applyPrefs() {
-    document.body.classList.toggle("sa-calm", state.prefs.motion !== "live" || reducedMotion());
     if (!state.prefs.visible) state.open = false;
-    if (!chatLive()) applyPose("reading");
-    syncDock(); paint(); schedulePose();
+    syncDock(); paint();
   }
   /* ---------- إعدادات المساعد: من إعدادات الحساب الشخصية فقط (لا مبدّل في نافذة المساعد) ---------- */
   function injectAssistantSettings() {
@@ -1477,13 +1421,12 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       '<h2><i data-lucide="settings-2"></i><span>إعدادات المساعد</span></h2>' +
       '<p class="sa-settings-note">' + (guest
         ? "المساعد متاح لصاحب حساب مسجّل فقط. سجّل دخولك من بطاقة حسابك أعلاه، ثم اختر شخصية مساعدك من هنا."
-        : "كل ما يخص مساعدك يُتحكَّم به من هنا فقط: الشخصية (مي/راوي) لا تتبدل إلا من إعدادات حسابك، وصورة الشخصية المختارة هي أيقونة الشريط السفلي، وتكبر داخل المحادثة عند فتحها. يمكنك أيضاً إخفاء المساعد كلياً أو تهدئة وضعياته متى شئت.") + "</p>" +
+        : "كل ما يخص مساعدك يُتحكَّم به من هنا فقط: الشخصية (مي/راوي) لا تتبدل إلا من إعدادات حسابك، وصورة الشخصية المختارة هي أيقونة الشريط السفلي، وتكبر داخل المحادثة عند فتحها. يمكنك أيضاً إخفاء المساعد كلياً متى شئت.") + "</p>" +
       '<div class="sa-settings-opts" role="radiogroup" aria-label="اختيار شخصية المساعد">' +
         '<button type="button" class="sa-settings-opt' + (state.persona === "mai" ? " active" : "") + '" data-sa-set-persona="mai" role="radio" aria-checked="' + (state.persona === "mai") + '"' + ">" + maiAv + "<span><strong>مي</strong><small>مساعدة القراءة والكتب</small></span></button>" +
         '<button type="button" class="sa-settings-opt' + (state.persona === "rawi" ? " active" : "") + '" data-sa-set-persona="rawi" role="radio" aria-checked="' + (state.persona === "rawi") + '"' + ">" + rawiAv + "<span><strong>راوي</strong><small>مساعد القراءة والكتب</small></span></button>" +
       "</div>" +
-      switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل صورة الشخصية من الشريط السفلي فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, false) +
-      switchRow("motion", "الوضعيات الحية", "داخل المحادثة فقط: قراءة وقهوة وسماعة وترحيب، ونصف الجسم العلوي غالباً. إيقافها يعني ثباتاً تاماً بلا حركة.", state.prefs.motion === "live", false);
+      switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل صورة الشخصية من الشريط السفلي فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, false);
     if (existing) existing.remove();
     var slotTarget = document.getElementById("set-assistant-slot");
     if (slotTarget) slotTarget.appendChild(card);
@@ -1504,8 +1447,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         }
         state.messages = [];
         ensureGreeting();
-        applyPose("wave");
-        injectAssistantSettings(); syncDock(); paint(); schedulePose();
+        injectAssistantSettings(); syncDock(); paint();
       });
     });
     card.querySelectorAll("[data-sa-set-pref]").forEach(function (btn) {
@@ -1513,7 +1455,6 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         if (state.authed !== true) { openLoginGate(); return; }
         var pref = btn.getAttribute("data-sa-set-pref");
         if (pref === "visible") state.prefs.visible = !state.prefs.visible;
-        else if (pref === "motion") state.prefs.motion = state.prefs.motion === "live" ? "calm" : "live";
         else return;
         savePrefs();
         injectAssistantSettings();
@@ -1556,52 +1497,25 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       });
       return;
     }
-    if (state.open) { state.open = false; paint(); syncDock(); schedulePose(); return; }
+    if (state.open) { state.open = false; paint(); syncDock(); return; }
     checkSignedIn().then(function (ok) {
       if (!ok) { if (MODE === "landing") window.location.href = STORE + "/?p=account"; else openLoginGate(); return; } /* بوابة تسجيل الدخول الموجودة في التطبيق */
       state.open = true;
       state.justOpened = true; /* الصورة تكبر داخل المحادثة نفسها، لا صفحة جديدة */
       ensureGreeting(); loadCatalog();
-      applyPose("wave");
       setVisual("welcome", 2400);
-      paint(); syncDock(); schedulePose();
+      paint(); syncDock();
       setTimeout(function () { var i = host && host.querySelector("#sa-widget-input"); if (i) i.focus(); }, 80);
     });
   }
 
-  /* ---------- وضعيات حية داخل المحادثة فقط ----------
-     دورة هادئة ثابتة الأبعاد: نصف الجسم العلوي غالباً (قراءة/قهوة/سماعة/ترحيب)
-     والجسم الكامل نادراً مرة في الدورة. لا شيء فوق الشريط، وبلا أي اهتزاز:
-     الانتقال transform بطيء على الصورة داخل مسرح ثابت الارتفاع فقط. */
-  var poseTimer = null;
-  var POSE_CYCLE = ["reading"];
-  var POSE_MS = { reading: 3600000 };
+  /* تحديث مسرح الأفاتار الثابت: الشخصية وحالة التفكير/الكتابة فقط */
   function paintStage() {
     if (!host) return;
     var stage = host.querySelector(".sa-stage");
     if (!stage) return;
-    if (stage.dataset.pose !== state.pose) stage.dataset.pose = state.pose;
     if (stage.dataset.visual !== state.visual) stage.dataset.visual = state.visual;
     if (stage.dataset.persona !== state.persona) stage.dataset.persona = state.persona;
-    var label = stage.querySelector(".sa-stage-pose");
-    if (label && label.textContent !== poseLabel()) label.textContent = poseLabel();
-  }
-  function applyPose(pose) {
-    state.pose = pose;
-    paintStage();
-  }
-  function schedulePose() {
-    if (poseTimer) { clearTimeout(poseTimer); poseTimer = null; }
-    applyPose("reading"); return;
-    if (!state.open || !chatLive()) return; /* مغلقة أو هادئة: لا وضعيات ولا مؤقّتات */
-    poseTimer = setTimeout(function () {
-      poseTimer = null;
-      if (!state.open || !chatLive()) return;
-      if (document.hidden || state.busy) { schedulePose(); return; }
-      var idx = POSE_CYCLE.indexOf(state.pose);
-      applyPose(idx < 0 ? "reading" : POSE_CYCLE[(idx + 1) % POSE_CYCLE.length]);
-      schedulePose();
-    }, POSE_MS[state.pose] || 8000);
   }
   function syncDock() {
     /* الإخفاء الكلي من إعدادات الحساب فقط: لا صورة في الشريط ولا محادثة */
@@ -1642,7 +1556,6 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     host.className = "sa-widget-root";
     document.body.appendChild(host);
     paint();
-    document.body.classList.toggle("sa-calm", state.prefs.motion !== "live" || reducedMotion());
     syncDock(); paint();
     applyQuotePlacement();
     loadQuotes();
@@ -1675,11 +1588,6 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     window.addEventListener("hashchange", function () {
       setTimeout(injectAssistantSettings, 350);
     });
-    if (window.matchMedia) {
-      var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      var onMq = function () { document.body.classList.toggle("sa-calm", state.prefs.motion !== "live" || reducedMotion()); schedulePose(); };
-      if (mq.addEventListener) mq.addEventListener("change", onMq);
-    }
     checkSignedIn().then(function () { syncDock(); paint(); injectAssistantSettings(); });
     try { var bc = new BroadcastChannel("safaqat-assistant"); bc.onmessage = function (e) { var d = e.data || {}; if (d.type === "persona" && (d.persona === "mai" || d.persona === "rawi")) { state.persona = d.persona; if (state.messages.length <= 1) state.messages = []; syncDock(); paint(); } }; } catch (e) {}
     window.addEventListener("saad:assistant-page", function () {
