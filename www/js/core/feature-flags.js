@@ -1,0 +1,52 @@
+/* SAAD core — FeatureFlags (Task 1/12). One switch per task; only task 1 is
+   on. Test overrides persist in localStorage without touching defaults. */
+
+export const FEATURE_FLAGS = Object.freeze({
+  task01CoreBridge: true,
+  task02: false,
+  task03: false,
+  task04: false,
+  task05: false,
+  task06: false,
+  task07: false,
+  task08: false,
+  task09: false,
+  task10: false,
+  task11: false,
+  task12: false
+});
+
+const OVERRIDE_KEY = "saad_feature_flag_overrides_v1";
+
+function readOverrides() {
+  try {
+    const raw = globalThis.localStorage?.getItem(OVERRIDE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+export function isFeatureEnabled(flagName) {
+  if (!(flagName in FEATURE_FLAGS)) return false;
+  const overrides = readOverrides();
+  return flagName in overrides ? Boolean(overrides[flagName]) : FEATURE_FLAGS[flagName];
+}
+
+export function setFeatureOverride(flagName, enabled) {
+  if (!(flagName in FEATURE_FLAGS)) return false;
+  try {
+    const overrides = readOverrides();
+    if (enabled == null) delete overrides[flagName];
+    else overrides[flagName] = Boolean(enabled);
+    globalThis.localStorage?.setItem(OVERRIDE_KEY, JSON.stringify(overrides));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function activeFlags() {
+  return Object.keys(FEATURE_FLAGS).filter((name) => isFeatureEnabled(name));
+}

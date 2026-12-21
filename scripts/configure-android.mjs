@@ -31,6 +31,8 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.res.Configuration;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
@@ -644,6 +646,78 @@ public class SaadNativePlugin extends Plugin {
     public void load() {
         super.load();
         activeInstance = this;
+        JSObject data = new JSObject();
+        data.put("type", "appStateChanged");
+        data.put("state", "loaded");
+        data.put("isDarkModeSystem", isDarkModeSystem());
+        notifyListeners("nativeEvent", data);
+    }
+
+    private boolean isDarkModeSystem() {
+        try {
+            int mode = getContext().getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK;
+            return mode == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /* Core bridge (Task 1/12): liveness + real device capabilities. */
+    @PluginMethod
+    public void ping(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("alive", true);
+        ret.put("timestamp", System.currentTimeMillis());
+        ret.put("bridgeVersion", "1.0.0");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getEnvironmentInfo(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            boolean biometrics = false;
+            try {
+                biometrics = BiometricManager.from(ctx)
+                        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                        != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE;
+            } catch (Exception ignored) {}
+            JSObject ret = new JSObject();
+            ret.put("sdkInt", Build.VERSION.SDK_INT);
+            ret.put("manufacturer", Build.MANUFACTURER);
+            ret.put("model", Build.MODEL);
+            ret.put("appVersionName", info.versionName);
+            ret.put("appVersionCode", Build.VERSION.SDK_INT >= 28
+                    ? info.getLongVersionCode() : info.versionCode);
+            ret.put("isDarkModeSystem", isDarkModeSystem());
+            ret.put("hasBiometricsHardware", biometrics);
+            ret.put("isEdgeToEdgeSupported", Build.VERSION.SDK_INT >= 35);
+            ret.put("packageName", ctx.getPackageName());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("getEnvironmentInfo failed: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        JSObject data = new JSObject();
+        data.put("type", "appStateChanged");
+        data.put("state", "resumed");
+        data.put("isDarkModeSystem", isDarkModeSystem());
+        notifyListeners("nativeEvent", data);
+    }
+
+    @Override
+    protected void handleOnPause() {
+        JSObject data = new JSObject();
+        data.put("type", "appStateChanged");
+        data.put("state", "paused");
+        notifyListeners("nativeEvent", data);
+        super.handleOnPause();
     }
 
     @Override

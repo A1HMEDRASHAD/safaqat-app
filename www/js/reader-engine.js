@@ -4,6 +4,8 @@
  * EPUB (OPF Spine) • TXT • نظام الطبقتين النظيف + مازج الأصوات المتعددة
  * ========================================================================== */
 
+import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
+import { normalizeContentItem } from "./core/content-model.js";
 import {
   BridgeClient,
   extractBookStorageKey
@@ -883,6 +885,10 @@ function updateProgressChrome() {
   const p = session.currentPage;
   const total = session.totalPages;
   const pct = Math.min(100, Math.max(1, Math.round((p / total) * 100)));
+  try {
+    AppEventBus.emit(APP_EVENTS.READING_PROGRESS_UPDATED,
+      { id: session.bookId, current: p, total, percent: pct });
+  } catch (_) {}
   const chapter = getCurrentChapterTitle(p);
   const eta = formatRemainingReadingTime(total - p, getAverageSecondsPerPage());
 
@@ -2895,6 +2901,12 @@ export async function openReader(opts = {}, appCtx = null) {
   if (openSeq !== session.openSeq) return; // أُغلق/استُبدل أثناء التهيئة
 
   session.isOpen = true;
+  try {
+    AppEventBus.emit(APP_EVENTS.READER_OPENED, normalizeContentItem(
+      { id: session.bookId, title: session.title, authorName: session.authorName,
+        coverUrl: session.coverUrl, format: session.format },
+      session.source === "local" ? "local_device" : "safaqat_cloud"));
+  } catch (_) {}
   session.ctx = ctx;
   session.rootEl = root;
   root.classList.toggle("reader-protected", session.protectedContent);
@@ -3184,6 +3196,9 @@ async function hydrateLoadedBuffer(arrayBuffer, fmt, setLoadProgress) {
 export function closeReader() {
   if (!session.isOpen) return;
   session.isOpen = false;
+  try {
+    AppEventBus.emit(APP_EVENTS.READER_CLOSED, { id: session.bookId, title: session.title });
+  } catch (_) {}
   session.openSeq += 1;
   const wasProtected = session.protectedContent;
   session.protectedContent = false;

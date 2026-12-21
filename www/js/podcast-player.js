@@ -4,6 +4,8 @@
  * حارس تعافي البث + التحميل الاستباقي + الموجة الصوتية الحية + منطقة الإغلاق المغناطيسية + وضع المشي والقيادة
  * ========================================================================== */
 
+import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
+import { normalizeContentItem } from "./core/content-model.js";
 import { BridgeClient } from "./firebase-config.js";
 import {
   Store,
@@ -322,6 +324,12 @@ class PodcastPlayerEngine {
       this.startLookaheadMonitor();
       this.startStallWatchdog();
       this.updateMediaSessionState("playing");
+      try {
+        AppEventBus.emit(APP_EVENTS.PODCAST_STATE_CHANGED, {
+          state: "playing",
+          item: normalizeContentItem({ ...(this.currentEpisode || {}), type: "podcast_episode" }, "safaqat_cloud")
+        });
+      } catch (_) {}
       this.emit("play");
     });
 
@@ -333,6 +341,12 @@ class PodcastPlayerEngine {
       this.stopStallWatchdog();
       this.persistCurrentProgress(true);
       this.updateMediaSessionState("paused");
+      try {
+        AppEventBus.emit(APP_EVENTS.PODCAST_STATE_CHANGED, {
+          state: "paused",
+          item: normalizeContentItem({ ...(this.currentEpisode || {}), type: "podcast_episode" }, "safaqat_cloud")
+        });
+      } catch (_) {}
       this.emit("pause");
     });
 
