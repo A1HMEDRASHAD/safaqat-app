@@ -1,0 +1,170 @@
+/* Task 7: native podcast engine (Media3 ExoPlayer on Android).
+   The existing player UI, speed, sleep timer, bubble and progress saving
+   already worked on the WebView <audio> element + old MediaSessionCompat
+   service; this module only moves the sound itself to the native
+   MediaSessionService on Android so playback survives screen-off, calls,
+   Bluetooth and lock-screen controls. One engine only: on native the
+   <audio> element is paused, source-less and never played; on web preview
+   the existing <audio> fallback keeps working unchanged. */
+import { AppEventBus, APP_EVENTS } from "../core/event-bus.js";
+import { NativeAndroidBridge } from "../core/native-bridge.js";
+import { isFeatureEnabled } from "../core/feature-flags.js";
+
+export const MSG = {
+  channel: "تشغيل البودكاست",
+  rewind15: "ترجيع 15 ثانية",
+  forward15: "تقديم 15 ثانية",
+  sleepTimer: "مؤقت النوم",
+  audioError: "تعذر تشغيل الصوت حالياً، تحقق من الاتصال وحاول مجدداً",
+  retry: "إعادة المحاولة"
+};
+
+let playerRef = null;
+let started = false;
+let lastState = null;
+let lastPersistMs = 0;
+let endedForId = "";
+
+export function isNativePodcast() {
+  try {
+    return isFeatureEnabled("FEATURE_NATIVE_PODCAST")
+      && typeof window !== "undefined"
+      && window.Capacitor?.isNativePlatform?.() === true;
+  } catch (_) { return false; }
+}
+
+function disableWebAudio(player) {
+  try {
+    player.audio.pause();
+    player.audio.removeAttribute("src");
+    player.audio.load();
+  } catch (_) {}
+}
+
+function applyState(state, { progressOnly = false } = {}) {
+  if (!state || !playerRef) return;
+  lastState = state;
+  const p = playerRef;
+  if (state.episodeId && p.currentEpisode && String(state.episodeId) !== String(p.currentEpisode.id)) return;
+  const wasPlaying = p.isPlaying;
+  p.isPlaying = Boolean(state.isPlaying);
+  p.isBuffering = state.playbackState === "buffering";
+  if (Number(state.positionMs) >= 0) {
+    p.currentTime = Number(state.positionMs) / 1000;
+    if (p.currentTime > 0.5) p.lastGoodTime = p.currentTime;
+  }
+  if (Number(state.durationMs) > 0) p.duration = Number(state.durationMs) / 1000;
+  if (Number(state.bufferedPositionMs) > 0) p.bufferedEnd = Number(state.bufferedPositionMs) / 1000;
+  if (state.sleepTimerRemainingMs != null && p.sleepMode === "timed") {
+    p.sleepRemainingSec = Math.ceil(Number(state.sleepTimerRemainingMs) / 1000);
+  }
+  if (state.error) {
+    p.lastError = MSG.audioError;
+    p.isPlaying = false; p.isBuffering = false;
+    p.ctx?.showToast?.(MSG.audioError, "danger");
+  }
+  const ep = p.currentEpisode;
+  AppEventBus.emit(APP_EVENTS.PODCAST_STATE_CHANGED, {
+    playing: p.isPlaying, isPlaying: p.isPlaying, episode: ep,
+    episodeId: ep?.id || state.episodeId || "", title: ep?.title || state.title || "",
+    podcastTitle: ep?.podcastTitle || state.showTitle || "",
+    artwork: ep?.artwork || "", engine: "media3_native"
+  });
+  AppEventBus.emit(APP_EVENTS.PODCAST_PROGRESS_UPDATED, {
+    episodeId: ep?.id || state.episodeId || "",
+    positionMs: Math.round(p.currentTime * 1000),
+    durationMs: Math.round((p.duration || 0) * 1000)
+  });
+  const now = Date.now();
+  if (ep && (now - lastPersistMs > 5000 || wasPlaying !== p.isPlaying || state.playbackState === "ended")) {
+    lastPersistMs = now;
+    p.persistCurrentProgress?.(state.playbackState === "ended" || !p.isPlaying);
+  }
+  if (state.playbackState === "ended" && !progressOnly && endedForId !== String(ep?.id || state.episodeId)) {
+    endedForId = String(ep?.id || state.episodeId);
+    p.handleEpisodeEnded?.();
+  }
+  if (state.playbackState !== "ended") endedForId = "";
+  p.emit?.(progressOnly ? "time" : (p.isPlaying ? "playing" : "pause"));
+  if (typeof window !== "undefined") {
+    window.__SAAD_PODCAST_ENGINE__ = NativePodcastEngine.health();
+  }
+}
+
+async function uploadOfflineBlob(episodeId, blob) {
+  // IndexedDB blobs are invisible to ExoPlayer; stream the saved episode
+  // once into app-private native storage (chunked, never whole-file RAM).
+  const chunk = 384 * 1024;
+  let offset = 0, first = true, localPath = "";
+  while (offset < blob.size || first) {
+    const slice = blob.slice(offset, offset + chunk);
+    const buf = new Uint8Array(await slice.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+    const ret = await NativeAndroidBridge.podcastWriteOfflineChunk({
+      episodeId: String(episodeId), base64: btoa(bin), append: !first, done: offset + chunk >= blob.size
+    });
+    localPath = ret?.localPath || localPath;
+    first = false; offset += chunk;
+    if (blob.size === 0) break;
+  }
+  return localPath;
+}
+
+export const NativePodcastEngine = {
+  attach(player) {
+    playerRef = player;
+    if (started || !isNativePodcast()) return isNativePodcast();
+    started = true;
+    disableWebAudio(player);
+    AppEventBus.on(APP_EVENTS.NATIVE_EVENT_RECEIVED, (d) => {
+      if (!d) return;
+      if (d.type === "podcastStateChanged") applyState(d.state || d);
+      else if (d.type === "podcastProgressTick") applyState(d.state || d, { progressOnly: true });
+    });
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) NativeAndroidBridge.podcastGetState().then((s) => applyState(s)).catch(() => {});
+      });
+    }
+    if (typeof window !== "undefined") window.__SAAD_PODCAST_ENGINE__ = this.health();
+    return true;
+  },
+  async loadAndPlay(player, episode, srcToPlay, resumeTime, offlineBlob) {
+    disableWebAudio(player);
+    let audioUrl = srcToPlay;
+    if (offlineBlob) {
+      const localPath = await uploadOfflineBlob(episode.id, offlineBlob);
+      if (localPath) audioUrl = localPath.startsWith("file:") ? localPath : `file://${localPath}`;
+    }
+    const state = await NativeAndroidBridge.podcastLoadAndPlay({
+      id: String(episode.id), title: episode.title || "",
+      showTitle: episode.podcastTitle || "", author: episode.author || "",
+      audioUrl, coverUrl: episode.artwork || "",
+      startPositionMs: Math.round(Math.max(0, resumeTime || 0) * 1000),
+      autoPlay: true, playbackSpeed: player.getEffectiveSpeed?.() || 1
+    });
+    applyState(state);
+    return state;
+  },
+  async play() { applyState(await NativeAndroidBridge.podcastPlay()); },
+  async pause() { applyState(await NativeAndroidBridge.podcastPause()); },
+  async toggle() { applyState(await NativeAndroidBridge.podcastTogglePlay()); },
+  async stop() { lastState = null; await NativeAndroidBridge.podcastStop().catch(() => {}); },
+  async seekTo(seconds) {
+    applyState(await NativeAndroidBridge.podcastSeekTo(Math.round(Math.max(0, seconds) * 1000)));
+  },
+  async skipBy(deltaSeconds) {
+    applyState(await NativeAndroidBridge.podcastSkipBy(Math.round(deltaSeconds * 1000)));
+  },
+  async setSpeed(speed) { await NativeAndroidBridge.podcastSetSpeed(speed).catch(() => {}); },
+  async setSleepTimer(minutes, endOfEpisode) {
+    await NativeAndroidBridge.podcastSetSleepTimer(minutes, endOfEpisode).catch(() => {});
+  },
+  health() {
+    return {
+      podcastEngine: isNativePodcast() ? "media3_native" : "web_audio",
+      state: lastState
+    };
+  }
+};

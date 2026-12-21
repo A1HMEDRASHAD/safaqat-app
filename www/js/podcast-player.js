@@ -21,6 +21,7 @@ import {
 import { haptic, MediaSessionBridge } from "./native-bridge.js";
 import { AudioFocus } from "./reader-audio.js";
 import { connectionProfile } from "./net-perf.js";
+import { NativePodcastEngine, isNativePodcast } from "./modules/native-podcast-engine.js";
 
 const BRIDGE_ORIGIN = String(
   BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
@@ -147,7 +148,8 @@ class PodcastPlayerEngine {
     this.activeSheetUnsub = null;
     this.waveRafId = null;
 
-    this.bindAudioElementEvents();
+    this.nativeEngine = NativePodcastEngine.attach(this);
+    if (!this.nativeEngine) this.bindAudioElementEvents();
     this.bindLifecyclePersistence();
     this.registerAudioFocus();
   }
@@ -748,6 +750,20 @@ class PodcastPlayerEngine {
     this.pendingSeekTime = null;
 
     this.activeAudioSrc = srcToPlay;
+    if (this.nativeEngine) {
+      this.currentTime = resumeTime;
+      this.lastGoodTime = resumeTime;
+      try {
+        await NativePodcastEngine.loadAndPlay(this, episode, srcToPlay, resumeTime, offlineRecord?.blob || null);
+      } catch (_) {
+        this.isBuffering = false; this.isPlaying = false;
+        this.lastError = "تعذر تشغيل الصوت حالياً، تحقق من الاتصال وحاول مجدداً";
+        this.ctx?.showToast(this.lastError, "danger");
+        this.emit("error");
+      }
+      if (openSheetAfter || openFullPage) this.openFullPlayerPage(episode);
+      return;
+    }
     this.audio.src = srcToPlay;
     this.currentTime = resumeTime;
     this.lastGoodTime = resumeTime;
@@ -798,6 +814,7 @@ class PodcastPlayerEngine {
 
   async resume() {
     if (!this.currentEpisode) return;
+    if (this.nativeEngine) { this.isBuffering = true; this.emit("buffering"); await NativePodcastEngine.play().catch(() => {}); return; }
     if (this.audioCtx?.state === "suspended") {
       await this.audioCtx.resume().catch(() => {});
     }
@@ -824,7 +841,10 @@ class PodcastPlayerEngine {
     this.stopLoadWatchdog();
     this.isPlaying = false;
     this.isBuffering = false;
-    this.audio.pause();
+    if (this.nativeEngine) NativePodcastEngine.pause().catch(() => {});
+    else this.audio.pause();
+    this.persistCurrentProgress(true);
+    AppEventBus.emit(APP_EVENTS.PODCAST_STATE_CHANGED, { playing: false, isPlaying: false, episode: this.currentEpisode, episodeId: this.currentEpisode?.id || "" });
     this.emit("pause");
   }
 
@@ -843,7 +863,8 @@ class PodcastPlayerEngine {
     if (!this.currentEpisode) return;
     const dur = this.duration || Number(this.currentEpisode.durationSec || 0);
     const clamped = Math.max(0, dur > 0 ? Math.min(dur, Number(seconds)) : Number(seconds));
-    try { this.audio.currentTime = clamped; } catch (_) {}
+    if (this.nativeEngine) NativePodcastEngine.seekTo(clamped).catch(() => {});
+    else try { this.audio.currentTime = clamped; } catch (_) {}
     this.currentTime = clamped;
     this.lastGoodTime = clamped;
     this.persistCurrentProgress(true);
@@ -860,7 +881,8 @@ class PodcastPlayerEngine {
   applyPlaybackRate() {
     const base = this.getEffectiveSpeed();
     const rate = this.isTrimmingSilenceNow ? Math.min(2.8, Number((base * 1.65).toFixed(2))) : base;
-    this.audio.playbackRate = rate;
+    if (this.nativeEngine) NativePodcastEngine.setSpeed(base).catch(() => {});
+    else this.audio.playbackRate = rate;
   }
 
   async setSpeed(nextSpeed) {
@@ -892,6 +914,7 @@ class PodcastPlayerEngine {
     if (this.currentEpisode) {
       this.persistCurrentProgress(true);
     }
+    if (this.nativeEngine) NativePodcastEngine.stop().catch(() => {});
     this.audio.pause();
     this.audio.removeAttribute("src");
     this.audio.load();
@@ -1124,6 +1147,21 @@ class PodcastPlayerEngine {
 
   setSleepTimer(minutesOrEnd) {
     this.cancelSleepTimer(false);
+    if (this.nativeEngine) {
+      if (!minutesOrEnd) { NativePodcastEngine.setSleepTimer(0, false); this.emit("sleep"); return; }
+      if (minutesOrEnd === "end_of_episode") {
+        this.sleepMode = "end_of_episode"; this.sleepRemainingSec = 0;
+        NativePodcastEngine.setSleepTimer(0, true);
+        this.ctx?.showToast("سيتوقف البودكاست تلقائياً عند نهاية هذه الحلقة.", "success");
+        this.emit("sleep"); return;
+      }
+      const mins = Math.max(1, Math.round(Number(minutesOrEnd)));
+      this.sleepMode = "timed"; this.sleepRemainingSec = mins * 60;
+      NativePodcastEngine.setSleepTimer(mins, false);
+      haptic("light");
+      this.ctx?.showToast(`تم ضبط مؤقت النوم على ${mins} دقيقة بتلاشٍ هادئ للصوت.`, "success");
+      this.emit("sleep"); return;
+    }
     if (!minutesOrEnd) {
       this.emit("sleep");
       return;
@@ -1166,6 +1204,7 @@ class PodcastPlayerEngine {
   }
 
   cancelSleepTimer(notify = true) {
+    if (this.nativeEngine && notify) NativePodcastEngine.setSleepTimer(0, false);
     if (this.sleepIntervalId) {
       clearInterval(this.sleepIntervalId);
       this.sleepIntervalId = null;
@@ -1289,6 +1328,7 @@ class PodcastPlayerEngine {
    * ======================================================================== */
 
   setupMediaSession() {
+    if (this.nativeEngine) return; // Media3 session owns lock screen on Android
     if (!this.currentEpisode) return;
     const ep = this.currentEpisode;
     const backSec = Number(Store.prefs.podcastSkipBackSec || 15);
@@ -1331,6 +1371,7 @@ class PodcastPlayerEngine {
   }
 
   updateMediaSessionState(state) {
+    if (this.nativeEngine) return;
     if (state === "none") {
       MediaSessionBridge.stop().catch(() => {});
       return;
@@ -1347,6 +1388,7 @@ class PodcastPlayerEngine {
   }
 
   updateMediaSessionPosition(force = false) {
+    if (this.nativeEngine) return;
     if (!this.currentEpisode) return;
     const dur = this.duration || Number(this.currentEpisode?.durationSec || 0);
     MediaSessionBridge.updatePlaybackState({

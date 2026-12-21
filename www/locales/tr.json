@@ -3590,6 +3590,10 @@
     "task06.myLibrary": "Kütüphanem",
     "task06.openLocal": "Cihazdan kitap aç",
     "task06.invalidLink": "Bu bağlantı geçersiz veya şu anda kullanılamıyor",
-    "task06.bookUnavailable": "Bu kitap şu anda kullanılamıyor, sizi kütüphanenize götürdük"
+    "task06.bookUnavailable": "Bu kitap şu anda kullanılamıyor, sizi kütüphanenize götürdük",
+    "ui.3536": "Podcast oynatma",
+    "ui.3537": "15 saniye geri sar",
+    "ui.3538": "15 saniye ileri sar",
+    "ui.3539": "Ses şu anda oynatılamadı, bağlantınızı kontrol edip tekrar deneyin"
   }
 }

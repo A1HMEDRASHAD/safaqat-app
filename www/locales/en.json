@@ -3590,6 +3590,10 @@
     "task06.myLibrary": "My library",
     "task06.openLocal": "Open a book from device",
     "task06.invalidLink": "This link is invalid or currently unavailable",
-    "task06.bookUnavailable": "This book is currently unavailable, we took you to your library"
+    "task06.bookUnavailable": "This book is currently unavailable, we took you to your library",
+    "ui.3536": "Podcast playback",
+    "ui.3537": "Rewind 15 seconds",
+    "ui.3538": "Forward 15 seconds",
+    "ui.3539": "Could not play audio right now, check your connection and try again"
   }
 }

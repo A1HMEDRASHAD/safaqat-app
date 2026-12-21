@@ -601,6 +601,183 @@ public class SaadMediaService extends Service {
  * 2. توليد إضافة أندرويد الأصلية SaadNativePlugin.java
  *    (FLAG_SECURE + KEEP_SCREEN_ON + BiometricPrompt + FCM + ملفات + مشغّل الوسائط)
  * ========================================================================== */
+
+/* Task 7: Media3 podcast engine. ExoPlayer inside a real
+   MediaSessionService owns the sound on Android (background, lock screen,
+   Bluetooth, audio focus, becoming-noisy). The old SaadMediaService /
+   WebView <audio> path remains only as the web-preview fallback and is
+   never started beside this service (zero double-audio). */
+function writeSaadMediaSessionService() {
+  const mediaDir = path.join(JAVA_PKG_DIR, "media");
+  ensureDir(mediaDir);
+  const code = `package com.safaqatkitabiya.saad.media;
+
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.annotation.Nullable;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.CommandButton;
+import androidx.media3.session.DefaultMediaNotificationProvider;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.MediaSessionService;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.safaqatkitabiya.saad.MainActivity;
+import com.safaqatkitabiya.saad.R;
+
+import java.util.List;
+
+public class SaadMediaSessionService extends MediaSessionService {
+    public static final String CHANNEL_ID = "saad_podcast_playback";
+    private static final String CMD_REWIND = "saad_rewind_15";
+    private static final String CMD_FORWARD = "saad_forward_15";
+    private MediaSession mediaSession;
+    private ExoPlayer player;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static volatile long sleepDeadlineMs = 0L;
+    private static volatile boolean sleepAtEnd = false;
+    private Runnable sleepRunnable;
+
+    public static long sleepRemainingMs() {
+        return sleepDeadlineMs > 0 ? Math.max(0L, sleepDeadlineMs - System.currentTimeMillis()) : 0L;
+    }
+    public static boolean sleepAtEndOfEpisode() { return sleepAtEnd; }
+
+    public void setSleepTimer(long minutes, boolean endOfEpisode) {
+        handler.post(() -> {
+            if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
+            sleepRunnable = null;
+            sleepAtEnd = endOfEpisode;
+            sleepDeadlineMs = 0L;
+            if (player != null) player.setVolume(1f);
+            if (minutes <= 0) return;
+            sleepDeadlineMs = System.currentTimeMillis() + minutes * 60_000L;
+            sleepRunnable = new Runnable() {
+                @Override public void run() {
+                    long remaining = sleepRemainingMs();
+                    if (remaining > 1500L) {
+                        handler.postDelayed(this, Math.min(1000L, remaining - 1500L));
+                    } else if (remaining > 0) {
+                        if (player != null) player.setVolume(Math.max(0.05f, remaining / 1500f));
+                        handler.postDelayed(this, 150L);
+                    } else {
+                        sleepDeadlineMs = 0L;
+                        if (player != null) { player.pause(); player.setVolume(1f); }
+                    }
+                }
+            };
+            handler.postDelayed(sleepRunnable, Math.min(1000L, minutes * 60_000L));
+        });
+    }
+    private static volatile SaadMediaSessionService instance;
+    public static void applySleepTimer(long minutes, boolean endOfEpisode) {
+        SaadMediaSessionService svc = instance;
+        if (svc != null) svc.setSleepTimer(minutes, endOfEpisode);
+        else { sleepAtEnd = endOfEpisode; sleepDeadlineMs = minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0L; }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        AudioAttributes attrs = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build();
+        player = new ExoPlayer.Builder(this)
+            .setAudioAttributes(attrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setSeekBackIncrementMs(15_000L)
+            .setSeekForwardIncrementMs(15_000L)
+            .build();
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_ENDED && sleepAtEnd) {
+                    sleepAtEnd = false;
+                    player.pause();
+                }
+            }
+        });
+        Intent open = new Intent(this, MainActivity.class);
+        open.setAction(Intent.ACTION_VIEW);
+        open.setData(Uri.parse("saad://continue-podcast"));
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent sessionActivity = PendingIntent.getActivity(
+            this, 7107, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        mediaSession = new MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivity)
+            .setCallback(new MediaSession.Callback() {
+                @Override
+                public ListenableFuture<SessionResult> onCustomCommand(
+                        MediaSession session, MediaSession.ControllerInfo controller,
+                        SessionCommand command, Bundle args) {
+                    if (CMD_REWIND.equals(command.customAction)) player.seekBack();
+                    else if (CMD_FORWARD.equals(command.customAction)) player.seekForward();
+                    return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+                }
+            })
+            .build();
+        List<CommandButton> layout = ImmutableList.of(
+            new CommandButton.Builder()
+                .setDisplayName(getString(R.string.saad_podcast_rewind_15))
+                .setIconResId(R.drawable.ic_media_rewind_15)
+                .setSessionCommand(new SessionCommand(CMD_REWIND, Bundle.EMPTY))
+                .build(),
+            new CommandButton.Builder()
+                .setDisplayName(getString(R.string.saad_podcast_forward_15))
+                .setIconResId(R.drawable.ic_media_forward_15)
+                .setSessionCommand(new SessionCommand(CMD_FORWARD, Bundle.EMPTY))
+                .build());
+        mediaSession.setCustomLayout(layout);
+        DefaultMediaNotificationProvider provider =
+            new DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(CHANNEL_ID)
+                .setChannelName(R.string.saad_podcast_channel)
+                .build();
+        provider.setSmallIcon(R.drawable.ic_stat_saad_podcast);
+        setMediaNotificationProvider(provider);
+    }
+
+    @Nullable
+    @Override
+    public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
+        return mediaSession;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (player == null || !player.isPlaying()) stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
+        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
+        if (player != null) { player.release(); player = null; }
+        instance = null;
+        super.onDestroy();
+    }
+}
+`;
+  fs.writeFileSync(path.join(mediaDir, "SaadMediaSessionService.java"), code, "utf8");
+  console.log("[SAAD Android] Generated media/SaadMediaSessionService.java (Media3).");
+}
+
 function writeSaadNativePlugin() {
   ensureDir(JAVA_PKG_DIR);
 
@@ -654,6 +831,19 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.firebase.messaging.FirebaseMessaging;
+import android.content.ComponentName;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.core.app.ActivityCompat;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.MoreExecutors;
+import com.safaqatkitabiya.saad.media.SaadMediaSessionService;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -1716,6 +1906,171 @@ public class SaadNativePlugin extends Plugin {
         r.put("hasPendingDeepLink", pendingDeepLink != null);
         call.resolve(r);
     }
+
+    /* Task 7: native podcast engine control (Media3). One engine only on
+       Android; the web <audio> element is disabled by the web module. */
+    private MediaController podcastController;
+    private ListenableFuture<MediaController> podcastControllerFuture;
+    private final Handler podcastTickHandler = new Handler(Looper.getMainLooper());
+    private boolean appForeground = true;
+    private String podcastError = "";
+    private final Runnable podcastTick = new Runnable() {
+        @Override public void run() {
+            if (podcastController != null && podcastController.isPlaying() && appForeground) {
+                JSObject d = new JSObject();
+                d.put("type", "podcastProgressTick");
+                d.put("state", podcastStateObject());
+                notifyListeners("nativeEvent", d);
+                podcastTickHandler.postDelayed(this, 1000L);
+            }
+        }
+    };
+    @Override public void handleOnResume() {
+        super.handleOnResume();
+        appForeground = true;
+        if (podcastController != null) {
+            emitPodcastState();
+            podcastTickHandler.removeCallbacks(podcastTick);
+            podcastTickHandler.post(podcastTick);
+        }
+    }
+    @Override public void handleOnPause() {
+        super.handleOnPause();
+        appForeground = false;
+        podcastTickHandler.removeCallbacks(podcastTick);
+    }
+    private JSObject podcastStateObject() {
+        JSObject r = new JSObject();
+        MediaController c = podcastController;
+        r.put("isReady", c != null);
+        r.put("isPlaying", c != null && c.isPlaying());
+        int st = c != null ? c.getPlaybackState() : Player.STATE_IDLE;
+        r.put("playbackState", st == Player.STATE_BUFFERING ? "buffering"
+            : st == Player.STATE_READY ? "ready"
+            : st == Player.STATE_ENDED ? "ended" : "idle");
+        MediaItem item = c != null ? c.getCurrentMediaItem() : null;
+        r.put("episodeId", item != null ? item.mediaId : "");
+        r.put("title", item != null && item.mediaMetadata.title != null ? String.valueOf(item.mediaMetadata.title) : "");
+        r.put("showTitle", item != null && item.mediaMetadata.artist != null ? String.valueOf(item.mediaMetadata.artist) : "");
+        r.put("positionMs", c != null ? Math.max(0L, c.getCurrentPosition()) : 0L);
+        long dur = c != null ? c.getDuration() : 0L;
+        r.put("durationMs", dur > 0 ? dur : 0L);
+        r.put("bufferedPositionMs", c != null ? Math.max(0L, c.getBufferedPosition()) : 0L);
+        r.put("speed", c != null ? c.getPlaybackParameters().speed : 1.0);
+        r.put("sleepTimerRemainingMs", SaadMediaSessionService.sleepRemainingMs());
+        r.put("sleepAtEndOfEpisode", SaadMediaSessionService.sleepAtEndOfEpisode());
+        r.put("error", podcastError);
+        return r;
+    }
+    private void emitPodcastState() {
+        JSObject d = new JSObject();
+        d.put("type", "podcastStateChanged");
+        d.put("state", podcastStateObject());
+        notifyListeners("nativeEvent", d);
+        podcastTickHandler.removeCallbacks(podcastTick);
+        if (podcastController != null && podcastController.isPlaying() && appForeground) {
+            podcastTickHandler.postDelayed(podcastTick, 1000L);
+        }
+    }
+    private interface PodcastAction { void run(MediaController c); }
+    private void withPodcastController(PluginCall call, PodcastAction action) {
+        Activity act = getActivity();
+        Runnable task = () -> {
+            if (podcastController != null) {
+                try { action.run(podcastController); call.resolve(podcastStateObject()); }
+                catch (Exception e) { call.reject("podcast failed: " + e.getMessage()); }
+                return;
+            }
+            if (podcastControllerFuture == null) {
+                SessionToken token = new SessionToken(getContext(),
+                    new ComponentName(getContext(), SaadMediaSessionService.class));
+                podcastControllerFuture = new MediaController.Builder(getContext(), token)
+                    .setApplicationLooper(Looper.getMainLooper()).buildAsync();
+            }
+            podcastControllerFuture.addListener(() -> {
+                try {
+                    podcastController = podcastControllerFuture.get();
+                    podcastController.addListener(new Player.Listener() {
+                        @Override public void onEvents(Player player, Player.Events events) { emitPodcastState(); }
+                        @Override public void onPlayerError(PlaybackException error) {
+                            podcastError = error != null ? String.valueOf(error.getMessage()) : "audio error";
+                            emitPodcastState();
+                        }
+                    });
+                    action.run(podcastController);
+                    call.resolve(podcastStateObject());
+                } catch (Exception e) { call.reject("podcast controller failed: " + e.getMessage()); }
+            }, MoreExecutors.directExecutor());
+        };
+        if (act != null) act.runOnUiThread(task); else task.run();
+    }
+    @PluginMethod
+    public void podcastLoadAndPlay(PluginCall call) {
+        podcastError = "";
+        if (Build.VERSION.SDK_INT >= 33 && getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Activity act = getActivity();
+            if (act != null) ActivityCompat.requestPermissions(act, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7107);
+        }
+        String id = call.getString("id", "");
+        String url = call.getString("audioUrl", "");
+        long startMs = call.getLong("startPositionMs", 0L);
+        boolean autoPlay = Boolean.TRUE.equals(call.getBoolean("autoPlay", true));
+        double speed = call.getDouble("playbackSpeed", 1.0);
+        withPodcastController(call, c -> {
+            MediaItem current = c.getCurrentMediaItem();
+            boolean same = current != null && id.equals(current.mediaId)
+                && c.getPlaybackState() != Player.STATE_ENDED && c.getPlaybackState() != Player.STATE_IDLE;
+            if (!same) {
+                MediaMetadata meta = new MediaMetadata.Builder()
+                    .setTitle(call.getString("title", ""))
+                    .setArtist(call.getString("showTitle", ""))
+                    .setAlbumTitle(call.getString("author", ""))
+                    .setArtworkUri(call.getString("coverUrl", "").isEmpty() ? null : Uri.parse(call.getString("coverUrl", "")))
+                    .build();
+                MediaItem item = new MediaItem.Builder().setMediaId(id).setUri(url).setMediaMetadata(meta).build();
+                c.setMediaItem(item, Math.max(0L, startMs));
+                c.prepare();
+            } else if (startMs > 0 && Math.abs(c.getCurrentPosition() - startMs) > 3000L) {
+                c.seekTo(startMs);
+            }
+            c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, speed)));
+            c.setPlayWhenReady(autoPlay);
+            if (autoPlay) c.play();
+            emitPodcastState();
+        });
+    }
+    @PluginMethod public void podcastPlay(PluginCall call) { withPodcastController(call, c -> { c.play(); emitPodcastState(); }); }
+    @PluginMethod public void podcastPause(PluginCall call) { withPodcastController(call, c -> { c.pause(); emitPodcastState(); }); }
+    @PluginMethod public void podcastTogglePlay(PluginCall call) { withPodcastController(call, c -> { if (c.isPlaying()) c.pause(); else c.play(); emitPodcastState(); }); }
+    @PluginMethod public void podcastStop(PluginCall call) { withPodcastController(call, c -> { c.stop(); c.clearMediaItems(); SaadMediaSessionService.applySleepTimer(0, false); emitPodcastState(); }); }
+    @PluginMethod public void podcastSeekTo(PluginCall call) { long ms = call.getLong("positionMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSkipBy(PluginCall call) { long ms = call.getLong("deltaMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSetSpeed(PluginCall call) { double sp = call.getDouble("speed", 1.0); withPodcastController(call, c -> c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, sp)))); }
+    @PluginMethod public void podcastSetSleepTimer(PluginCall call) {
+        long mins = call.getLong("minutes", 0L);
+        boolean end = Boolean.TRUE.equals(call.getBoolean("endOfEpisode", false));
+        SaadMediaSessionService.applySleepTimer(mins, end);
+        JSObject r = podcastStateObject(); call.resolve(r);
+    }
+    @PluginMethod public void podcastGetState(PluginCall call) {
+        if (podcastController == null) { call.resolve(podcastStateObject()); return; }
+        withPodcastController(call, c -> {});
+    }
+    @PluginMethod public void podcastWriteOfflineChunk(PluginCall call) {
+        try {
+            String safe = call.getString("episodeId", "episode").replaceAll("[^A-Za-z0-9._-]", "_");
+            File dir = new File(getContext().getFilesDir(), "podcast_offline");
+            if (!dir.exists()) dir.mkdirs();
+            File file = new File(dir, safe + ".audio");
+            boolean append = Boolean.TRUE.equals(call.getBoolean("append", false));
+            byte[] bytes = Base64.decode(call.getString("base64", ""), Base64.DEFAULT);
+            try (FileOutputStream out = new FileOutputStream(file, append)) { out.write(bytes); }
+            JSObject r = new JSObject();
+            r.put("localPath", file.getAbsolutePath());
+            r.put("sizeBytes", file.length());
+            call.resolve(r);
+        } catch (Exception e) { call.reject("offline write failed: " + e.getMessage()); }
+    }
     private void emitDeepLink(JSObject payload) {
         Activity act = getActivity();
         if (act == null) { pendingDeepLink = payload; return; }
@@ -2293,6 +2648,21 @@ function writeAndroidResources() {
     <path android:fillColor="#FFFFFF" android:pathData="M7,4.5h6l4,4v11H7zM12.5,5.8v3.7h3.7zM11,10h2v2.5h2.5v2H13V17h-2v-2.5H8.5v-2H11z"/>
 </vector>
 `,
+    "ic_stat_saad_podcast.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M12,3a5,5 0,0 1,5 5v4a5,5 0,0 1,-10 0V8a5,5 0,0 1,5 -5zM12,5a3,3 0,0 0,-3 3v4a3,3 0,0 0,6 0V8a3,3 0,0 0,-3 -3zM5,11h2v5a5,5 0,0 0,10 0v-5h2v5a7,7 0,0 1,-14 0z"/>
+</vector>
+`,
+    "ic_media_rewind_15.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M11.99,5V1L7,6L11.99,11V7C15.31,7 18,9.69 18,13C18,16.31 15.31,19 11.99,19C8.68,19 6,16.31 6,13H4C4,17.42 7.58,21 11.99,21C16.41,21 20,17.42 20,13C20,8.58 16.41,5 11.99,5Z"/>
+</vector>
+`,
+    "ic_media_forward_15.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M12.01,5V1L17,6L12.01,11V7C8.69,7 6,9.69 6,13C6,16.31 8.69,19 12.01,19C15.32,19 18,16.31 18,13H20C20,17.42 16.42,21 12.01,21C7.59,21 4,17.42 4,13C4,8.58 7.59,5 12.01,5Z"/>
+</vector>
+`,
     "ic_media_close_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -2378,16 +2748,20 @@ function writeAndroidResources() {
   const localeStrings = {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
-      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening" },
+      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
-      shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع" },
+      shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
-      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening" },
+      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
-      shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et" }
+      shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -2405,7 +2779,12 @@ function writeAndroidResources() {
       saad_interface_language: strings.language, saad_language_system: strings.system,
       shortcut_library: strings.shortcut_library, shortcut_import_local: strings.shortcut_import_local,
       shortcut_continue_reading: strings.shortcut_continue_reading,
-      shortcut_continue_listening: strings.shortcut_continue_listening
+      shortcut_continue_listening: strings.shortcut_continue_listening,
+      saad_podcast_channel: strings.podcast_channel,
+      saad_podcast_rewind_15: strings.podcast_rewind_15,
+      saad_podcast_forward_15: strings.podcast_forward_15,
+      saad_podcast_sleep_timer: strings.podcast_sleep_timer,
+      saad_podcast_audio_error: strings.podcast_audio_error
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -2542,6 +2921,21 @@ function patchAndroidManifest() {
             android:foregroundServiceType="mediaPlayback" />
 `;
     xml = xml.replace("</application>", `${mediaServiceXml}    </application>`);
+  }
+
+  if (!xml.includes("SaadMediaSessionService")) {
+    const media3ServiceXml = `
+        <service
+            android:name="com.safaqatkitabiya.saad.media.SaadMediaSessionService"
+            android:enabled="true"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+`;
+    xml = xml.replace("</application>", `${media3ServiceXml}    </application>`);
   }
 
   if (!xml.includes("<!-- SAAD_CUSTOM_INTENT_FILTERS -->")) {
@@ -2729,6 +3123,9 @@ function patchGradleFiles() {
     `implementation "androidx.core:core-splashscreen:1.0.1"`,
     `implementation "androidx.core:core:1.13.1"`,
     `implementation "androidx.media:media:1.7.0"`,
+    `implementation "androidx.media3:media3-exoplayer:1.8.0"`,
+    `implementation "androidx.media3:media3-session:1.8.0"`,
+    `implementation "androidx.media3:media3-common:1.8.0"`,
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`
   ];
@@ -2785,6 +3182,9 @@ function patchGradleFiles() {
     "# SAAD release keeps — plugins are reached reflectively from the WebView.",
     "-keep class com.safaqatkitabiya.saad.** { *; }",
     "-keep class **.SaadNative* { *; }",
+    "-keep class com.safaqatkitabiya.saad.media.SaadMediaSessionService { *; }",
+    "-keep class androidx.media3.** { *; }",
+    "-dontwarn androidx.media3.**",
     "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
     "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
     "-keep class androidx.core.content.FileProvider { *; }",
@@ -2841,6 +3241,7 @@ function main() {
   }
 
   writeSaadMediaService();
+  writeSaadMediaSessionService();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();
