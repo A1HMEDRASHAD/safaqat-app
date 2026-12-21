@@ -328,6 +328,7 @@ async function main() {
     "assistant-profile-brain.js",
     "assistant.js",
     "safety-guide.js",
+    "locales-en.js",
     "i18n.js",
     "launch-gates.js",
     "smart-banner.js"

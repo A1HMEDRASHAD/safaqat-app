@@ -12,7 +12,8 @@ export const APP_EVENTS = Object.freeze({
   STATS_UPDATED: "stats:updated",
   CONNECTIVITY_CHANGED: "connectivity:changed",
   NATIVE_BRIDGE_READY: "native:bridge-ready",
-  NATIVE_EVENT_RECEIVED: "native:event"
+  NATIVE_EVENT_RECEIVED: "native:event",
+  LOCALE_CHANGED: "locale:changed"
 });
 
 const listeners = new Map(); // eventName -> Set<{handler, once}>

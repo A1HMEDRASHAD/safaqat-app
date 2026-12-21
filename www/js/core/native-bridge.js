@@ -70,6 +70,26 @@ export const NativeAndroidBridge = {
     });
     return this.health();
   },
+  /* Android per-app language (languages step 1). Web fallback: null/false,
+     the engine then uses navigator.language + localStorage. */
+  async getAppLocale() {
+    const native = plugin();
+    if (!state.isNative || !native?.getAppLocale) return null;
+    try { return (await native.getAppLocale()) || null; } catch (_) { return null; }
+  },
+  async setAppLocale(locale) {
+    const native = plugin();
+    if (!state.isNative || !native?.setAppLocale) return false;
+    try { await native.setAppLocale({ locale }); return true; } catch (_) { return false; }
+  },
+  async openSystemAppLanguageSettings() {
+    const native = plugin();
+    if (!state.isNative || !native?.openSystemAppLanguageSettings) return false;
+    try {
+      const ret = await native.openSystemAppLanguageSettings();
+      return Boolean(ret?.opened);
+    } catch (_) { return false; }
+  },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -81,7 +101,8 @@ export const NativeAndroidBridge = {
       coreEnabled: isFeatureEnabled("task01CoreBridge"),
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
-      recentEvents: AppEventBus.recentEvents()
+      recentEvents: AppEventBus.recentEvents(),
+      i18n: typeof window !== "undefined" && window.SaadI18nEngine ? window.SaadI18nEngine.health() : null
     };
   }
 };

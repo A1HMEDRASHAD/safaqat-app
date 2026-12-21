@@ -616,6 +616,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
 
@@ -623,6 +624,8 @@ import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
 import androidx.fragment.app.FragmentActivity;
 
 import com.getcapacitor.JSObject;
@@ -703,6 +706,87 @@ public class SaadNativePlugin extends Plugin {
         }
     }
 
+
+    /* Android per-app language (languages step 1): real AppCompatDelegate
+       integration, no stubs. mode "system" = empty locale list. */
+    private String lastKnownAppLocale = null;
+
+    private JSObject appLocaleInfo() {
+        LocaleListCompat appLocales = AppCompatDelegate.getApplicationLocales();
+        Locale system = Locale.getDefault();
+        String systemTag = system.toLanguageTag();
+        boolean systemMode = appLocales.isEmpty();
+        String active = systemMode ? systemTag : appLocales.get(0).toLanguageTag();
+        JSObject ret = new JSObject();
+        ret.put("mode", systemMode ? "system" : "explicit");
+        ret.put("activeLocale", active);
+        ret.put("systemLocale", systemTag);
+        ret.put("isRtl", "ar".equals(new Locale(active.split("-")[0]).getLanguage()));
+        ret.put("supportsSystemPerAppSettings", Build.VERSION.SDK_INT >= 33);
+        return ret;
+    }
+
+    @PluginMethod
+    public void getAppLocale(PluginCall call) {
+        try {
+            JSObject ret = appLocaleInfo();
+            lastKnownAppLocale = ret.getString("activeLocale");
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("getAppLocale failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void setAppLocale(PluginCall call) {
+        String locale = call.getString("locale", "system");
+        Activity activity = getActivity();
+        Runnable apply = () -> {
+            try {
+                if (locale == null || "system".equals(locale)) {
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList());
+                } else {
+                    AppCompatDelegate.setApplicationLocales(
+                            LocaleListCompat.forLanguageTags(locale));
+                }
+                JSObject ret = appLocaleInfo();
+                lastKnownAppLocale = ret.getString("activeLocale");
+                JSObject data = new JSObject();
+                data.put("type", "localeChanged");
+                data.put("activeLocale", ret.getString("activeLocale"));
+                data.put("mode", ret.getString("mode"));
+                notifyListeners("nativeEvent", data);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("setAppLocale failed: " + e.getMessage());
+            }
+        };
+        if (activity != null) activity.runOnUiThread(apply); else apply.run();
+    }
+
+    @PluginMethod
+    public void openSystemAppLanguageSettings(PluginCall call) {
+        JSObject ret = new JSObject();
+        if (Build.VERSION.SDK_INT < 33) {
+            ret.put("opened", false);
+            ret.put("reason", "requires Android 13+");
+            call.resolve(ret);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_LOCALE_SETTINGS);
+            intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            ret.put("opened", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            ret.put("opened", false);
+            ret.put("reason", e.getMessage());
+            call.resolve(ret);
+        }
+    }
+
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
@@ -711,6 +795,19 @@ public class SaadNativePlugin extends Plugin {
         data.put("state", "resumed");
         data.put("isDarkModeSystem", isDarkModeSystem());
         notifyListeners("nativeEvent", data);
+        try {
+            JSObject info = appLocaleInfo();
+            String active = info.getString("activeLocale");
+            if (lastKnownAppLocale != null && active != null
+                    && !active.equals(lastKnownAppLocale)) {
+                JSObject localeData = new JSObject();
+                localeData.put("type", "localeChanged");
+                localeData.put("activeLocale", active);
+                localeData.put("mode", info.getString("mode"));
+                notifyListeners("nativeEvent", localeData);
+            }
+            lastKnownAppLocale = active;
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -1530,6 +1627,49 @@ function writeAndroidResources() {
     fs.writeFileSync(stringsPath, strings, "utf8");
   }
 
+
+  // Android per-app language resources (6 locales; UI completion is staged)
+  const xmlDir = path.join(RES_DIR, "xml");
+  ensureDir(xmlDir);
+  fs.writeFileSync(path.join(xmlDir, "locales_config.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="ar" />
+    <locale android:name="en" />
+    <locale android:name="tr" />
+    <locale android:name="es" />
+    <locale android:name="fr" />
+    <locale android:name="zh-CN" />
+</locale-config>
+`, "utf8");
+  const localeStrings = {
+    "values": { language: "Interface language", system: "Automatic (device language)" },
+    "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)" },
+    "values-en": { language: "Interface language", system: "Automatic (device language)" },
+    "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)" },
+    "values-es": { language: "Idioma de la interfaz", system: "Automático (idioma del dispositivo)" },
+    "values-fr": { language: "Langue de l'interface", system: "Automatique (langue de l'appareil)" },
+    "values-zh-rCN": { language: "界面语言", system: "自动（设备语言）" }
+  };
+  for (const [dir, strings] of Object.entries(localeStrings)) {
+    const d = path.join(RES_DIR, dir);
+    ensureDir(d);
+    const esc = (v) => v.replace(/&/g, "&amp;").replace(/'/g, "\\'");
+    const file = path.join(d, "strings.xml");
+    // merge, never wipe Capacitor strings (package_name, custom_url_scheme…)
+    let xml = fs.existsSync(file) ? fs.readFileSync(file, "utf8")
+      : `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n`;
+    const entries = {
+      app_name: "SAAD", title_activity_main: "SAAD",
+      saad_interface_language: strings.language, saad_language_system: strings.system
+    };
+    for (const [key, value] of Object.entries(entries)) {
+      const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
+      if (re.test(xml)) xml = xml.replace(re, `$1${esc(value)}$2`);
+      else xml = xml.replace("</resources>", `    <string name="${key}">${esc(value)}</string>\n</resources>`);
+    }
+    fs.writeFileSync(file, xml, "utf8");
+  }
+
   const stylesPath = path.join(valuesDir, "styles.xml");
   if (fs.existsSync(stylesPath)) {
     let styles = fs.readFileSync(stylesPath, "utf8");
@@ -1666,6 +1806,32 @@ function patchAndroidManifest() {
     xml = xml.replace("</activity>", `${intentFilters}        </activity>`);
   }
 
+
+  // Android per-app language: locales_config + AppCompat auto-store service
+  if (!xml.includes("android:localeConfig")) {
+    xml = xml.replace(/<application\b/, `<application android:localeConfig="@xml/locales_config"`);
+  }
+  if (!xml.includes("AppLocalesMetadataHolderService")) {
+    const localesService = `
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
+`;
+    xml = xml.replace("</application>", `${localesService}    </application>`);
+  }
+  // recreate-free locale switching in the WebView activity
+  xml = xml.replace(/android:configChanges="([^"]*)"/, (m, v) => {
+    const parts = new Set(v.split("|").map((x) => x.trim()).filter(Boolean));
+    parts.add("locale");
+    parts.add("layoutDirection");
+    return `android:configChanges="${[...parts].join("|")}"`;
+  });
+
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
@@ -1722,6 +1888,7 @@ function patchGradleFiles() {
   }
 
   const extraDeps = [
+    `implementation "androidx.appcompat:appcompat:1.7.0"`,
     `implementation "androidx.biometric:biometric:1.1.0"`,
     `implementation "androidx.media:media:1.7.0"`,
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,

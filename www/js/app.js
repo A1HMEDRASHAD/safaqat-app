@@ -1,5 +1,6 @@
 import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
+import { I18nEngine } from "./core/i18n-engine.js";
 import {
   auth,
   loginWithGoogle,
@@ -2900,5 +2901,5 @@ async function bootstrap() {
   });
 }
 
-NativeAndroidBridge.init().catch(() => {});
+NativeAndroidBridge.init().then(() => I18nEngine.init()).catch(() => {});
 bootstrap().then(() => AppEventBus.emit(APP_EVENTS.APP_READY, {})).catch(() => {});
