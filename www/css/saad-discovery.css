@@ -381,19 +381,76 @@
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* صف الإجراءات الثانوية وبطاقات المواصفات في صفحة الكتاب */
-.detail-secondary-actions {
-  display: flex;
+/* صفحة الكتاب: كبسولات وبطاقات مرتبة، كل عنصر يأخذ مساحته كاملة */
+.glass-card:has(#btn-detail-read) {
+  gap: 16px !important;
+}
+.glass-card:has(#btn-detail-read) > div:first-child {
+  gap: 8px !important;
+}
+.glass-card:has(#btn-detail-read) .stat-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  min-block-size: 36px;
+  padding: 6px 14px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.glass-card:has(#btn-detail-read) h1 {
+  margin: 0;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.glass-card:has(#btn-detail-read) #btn-detail-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+}
+.glass-card:has(#btn-detail-read) #btn-detail-read {
+  min-block-size: 52px;
+  white-space: nowrap;
+}
+
+/* الحفظ دون إنترنت كبسولة كاملة بحجم زر إكمال القراءة، والأيقونات الأربع تحتها */
+.detail-secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+.detail-secondary-actions #btn-detail-offline {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  min-block-size: 52px;
+  padding: 0 26px;
+  border-radius: var(--radius-pill);
+  font-size: 1rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.detail-secondary-actions #btn-detail-offline #offline-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-secondary-actions .icon-btn {
+  width: 100%;
+  min-width: 0;
+  block-size: 56px;
+  min-block-size: 56px;
+  border-radius: 18px;
 }
 
 .meta-tiles-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 @media (min-width: 640px) {
@@ -403,23 +460,28 @@
 }
 
 .meta-tile {
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
+  min-block-size: 84px;
+  padding: 14px 16px;
+  border-radius: 18px;
   background: var(--bg-paper);
   border: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
 }
 
 .meta-tile small {
   font-size: 0.76rem;
+  line-height: 1.4;
   color: var(--text-muted);
 }
 
 .meta-tile strong {
-  font-size: 0.92rem;
+  margin-top: auto;
+  font-size: 0.95rem;
+  line-height: 1.4;
   color: var(--text-primary);
+  overflow-wrap: break-word;
 }
 
 /* محرر التقييم وبطاقات المراجعات والتعليقات الموحّدة */
