@@ -508,7 +508,8 @@ svg.lucide {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-inverse);
+  /* أيقونة الضيف ترث لون زر البانر: داكنة نهاراً وفاتحة ليلاً، لا بيضاء ثابتة */
+  color: inherit;
 }
 
 .offline-banner {
