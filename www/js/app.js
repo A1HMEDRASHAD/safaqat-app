@@ -1382,7 +1382,7 @@ function buildSearchPool() {
     ["المساعد", "assistant", "ذكاء اصطناعي محادثة مساعدة توصيات", "قسم في التطبيق"],
     ["أعمالي", "my-works", "مؤلف نشر كتبي مسودات إحصائيات مبيعات", "قسم في التطبيق"],
     ["الحساب والإعدادات", "settings", "حسابي ملفي الشخصي تفضيلات", "قسم في التطبيق"],
-    ["الإعدادات والأمان", "settings", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
+    ["الإعدادات والأمان", "security", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
     ["عناوين الشحن", "settings", "عنوان توصيل موقعي طلبات كتب ورقية", "في الإعدادات"],
     ["الملفات الشخصية والعائلة", "settings", "أطفال ملف إضافي رقم سري PIN عائلة", "في الإعدادات"],
     ["المظهر واللغة", "settings", "وضع ليلي داكن فاتح لغة الواجهة عربي إنجليزي تركي خط", "في الإعدادات"],
@@ -2198,6 +2198,15 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   } else if (page === "my-works") {
     currentRouteKey = "settings";
     await Engines.author.renderAuthorPortal(container, ctx);
+  } else if (page === "security") {
+    currentRouteKey = "settings";
+    setContextualDock([
+      { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
+      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("settings") }
+    ]);
+    if (window.SaadSecurityPage) await window.SaadSecurityPage(container);
+    else container.innerHTML = '<p style="padding:24px">جارٍ التحميل...</p>';
   } else if (page === "settings") {
     currentRouteKey = "settings";
     setContextualDock([

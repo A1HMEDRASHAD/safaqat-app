@@ -3545,6 +3545,16 @@
   "ui.3522": "Turn on biometrics",
   "ui.3523": "Lock the app with your fingerprint or face to protect your library",
   "ui.3524": "Turn on now",
-  "ui.3525": "Later"
+  "ui.3525": "Later",
+  "ui.3526": "Change email address",
+  "ui.3527": "Manage password at Google",
+  "ui.3528": "Reset password",
+  "ui.3529": "Manage authenticator app",
+  "ui.3530": "Link authenticator app",
+  "ui.3531": "Turn off biometrics",
+  "ui.3532": "Turn on biometrics",
+  "ui.3533": "Add a passkey",
+  "ui.3534": "Send a code to my email",
+  "ui.3535": "Regenerate and download recovery codes"
  }
 }
