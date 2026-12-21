@@ -38,7 +38,7 @@ assert.ok(js.includes("Math.max(pool.length, 500)"), "rank full pool before filt
 assert.ok(js.includes("syncSaadSearchUrl()"), "sync q/type/sort/filters to hash URL");
 assert.ok(js.includes("kids && (type === \"author\" || type === \"podcast\" || type === \"episode\")"), "kids mode hides restricted chips");
 
-// CSS: صفحة بحث كاملة ملء الشاشة دون إطار بطاقة ولا ضبابية، وتباين WCAG AA، وشريط علوي ثابت top: 0
+// CSS: صفحة بحث كاملة ملء الشاشة دون إطار بطاقة ولا ضبابية، وتباين WCAG AA، وشريط سفلي عائم (سامسونج)
 assert.match(css, /body\.is-search-page\s+\.saad-header[\s\S]*?display:\s*none\s*!important/);
 assert.match(css, /\.search-page\s*\{[^}]*min-height:\s*100dvh/s);
 assert.match(css, /\.search-page-card\s*\{[^}]*backdrop-filter:\s*none\s*!important[^}]*border-radius:\s*0\s*!important[^}]*border:\s*none\s*!important[^}]*box-shadow:\s*none\s*!important/s);

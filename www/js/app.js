@@ -1034,13 +1034,27 @@ function updateConnectivityUI() {
 
 const SAAD_SEARCH_STEP = 24;
 const VALID_SAAD_FILTERS = new Set(["all", "book", "author", "podcast", "episode", "local"]);
-const VALID_SAAD_SORTS = new Set(["relevance", "popularity", "title", "title-desc"]);
+const VALID_SAAD_SORTS = new Set(["relevance", "newest", "popularity", "title", "title-desc"]);
+const VALID_SAAD_TIMES = new Set(["all", "today", "week", "month"]);
+const SAAD_SEARCH_SETTINGS_KEY = "saad-search-settings";
+function getSaadSearchSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAAD_SEARCH_SETTINGS_KEY) || "{}");
+    return { showRecents: raw.showRecents !== false, showTrending: raw.showTrending !== false };
+  } catch (_) {
+    return { showRecents: true, showTrending: true };
+  }
+}
+function saveSaadSearchSettings(next) {
+  try { localStorage.setItem(SAAD_SEARCH_SETTINGS_KEY, JSON.stringify(next)); } catch (_) {}
+}
 
 const searchState = {
   filter: "all",
   sort: "relevance",
   freeOnly: false,
   offlineOnly: false,
+  time: "all",
   limit: SAAD_SEARCH_STEP
 };
 
@@ -1052,6 +1066,7 @@ function buildSaadSearchHash() {
   if (searchState.sort !== "relevance") params.set("sort", searchState.sort);
   if (searchState.freeOnly) params.set("free", "1");
   if (searchState.offlineOnly) params.set("offline", "1");
+  if (searchState.time !== "all") params.set("time", searchState.time);
   const qs = params.toString();
   return qs ? `search?${qs}` : "search";
 }
@@ -1071,7 +1086,8 @@ function isSaadSearchModified() {
     searchState.filter !== "all" ||
     searchState.sort !== "relevance" ||
     searchState.freeOnly ||
-    searchState.offlineOnly
+    searchState.offlineOnly ||
+    searchState.time !== "all"
   );
 }
 
@@ -1116,6 +1132,16 @@ function syncSaadSearchControlsUI(counts = null, showSubtools = false) {
     offlineBtn.setAttribute("aria-pressed", String(searchState.offlineOnly));
   }
 
+  document.querySelectorAll("[data-search-time]").forEach((btn) => {
+    const active = btn.getAttribute("data-search-time") === searchState.time;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const settings = getSaadSearchSettings();
+  const recentsSwitch = document.getElementById("search-setting-recents");
+  if (recentsSwitch) recentsSwitch.checked = settings.showRecents;
+  const trendingSwitch = document.getElementById("search-setting-trending");
+  if (trendingSwitch) trendingSwitch.checked = settings.showTrending;
   document.getElementById("search-subtools")?.classList.toggle("hidden", !showSubtools);
   document.getElementById("btn-search-reset")?.classList.toggle("hidden", !isSaadSearchModified());
 }
@@ -1125,6 +1151,7 @@ function resetSaadSearchFilters() {
   searchState.sort = "relevance";
   searchState.freeOnly = false;
   searchState.offlineOnly = false;
+  searchState.time = "all";
   searchState.limit = SAAD_SEARCH_STEP;
   syncSaadSearchUrl();
   renderSmartSearchResults();
@@ -1188,6 +1215,8 @@ async function renderSearchPage(params) {
   searchState.sort = VALID_SAAD_SORTS.has(nextSort) ? nextSort : "relevance";
   searchState.freeOnly = params.get("free") === "1";
   searchState.offlineOnly = params.get("offline") === "1";
+  const nextTime = params.get("time") || "all";
+  searchState.time = VALID_SAAD_TIMES.has(nextTime) ? nextTime : "all";
   searchState.limit = SAAD_SEARCH_STEP;
 
   els.searchInput.value = params.get("q") || "";
@@ -1238,7 +1267,8 @@ function buildSearchPool() {
       route: `book/${b.id}`,
       title: b.title,
       subtitle: `${b.authorName} • ${b.category}`,
-      keywords: `${b.branchName} ${(b.tags || []).join(" ")} ${b.description}`,
+      keywords: `${b.authorName} ${b.category} ${b.branchName} ${(b.tags || []).join(" ")} ${b.description} ${b.publishYear || ""}`,
+      dateMs: Number(b.createdMs || 0),
       thumb: getBookCoverUrl(b),
       tags: b.tags || [],
       suggestions: [b.title, b.authorName, b.category, b.branchName],
@@ -1256,7 +1286,8 @@ function buildSearchPool() {
         route: `author/${a.id}`,
         title: a.name,
         subtitle: "كاتب ومؤلف لدى الدار",
-        keywords: a.bio,
+        keywords: `${a.name} ${a.bio || ""}`,
+        dateMs: 0,
         thumb: getAuthorAvatarUrl(a),
         suggestions: [a.name],
         round: true,
@@ -1270,7 +1301,8 @@ function buildSearchPool() {
         route: `podcast/${pod.id}`,
         title: pod.title,
         subtitle: `بودكاست • ${pod.author || ""}`,
-        keywords: pod.genre,
+        keywords: `${pod.author || ""} ${pod.genre || ""} ${pod.description || ""}`,
+        dateMs: Number(pod.addedAtMs || pod.subscribedAtMs || 0),
         thumb: pod.artwork || "",
         tags: pod.genre ? [pod.genre] : [],
         suggestions: [pod.title, pod.author, pod.genre],
@@ -1289,7 +1321,8 @@ function buildSearchPool() {
         route: `episode/${ep.id}`,
         title: ep.title,
         subtitle: `حلقة • ${ep.podcastTitle || ""}`,
-        keywords: ep.description,
+        keywords: `${ep.podcastTitle || ""} ${ep.description || ""}`,
+        dateMs: Number(ep.pubDateMs || 0),
         thumb: ep.artwork || "",
         isOffline: offlineEpIds.has(String(ep.id)),
         round: false,
@@ -1304,7 +1337,8 @@ function buildSearchPool() {
         route: `episode/${ep.episodeId}`,
         title: ep.title || "حلقة محفوظة",
         subtitle: `محفوظة أوفلاين • ${ep.podcastTitle || ""}`,
-        keywords: "",
+        keywords: ep.podcastTitle || "",
+        dateMs: Number(ep.pubDateMs || ep.savedAtMs || 0),
         thumb: ep.artwork || "",
         isOffline: true,
         round: false,
@@ -1322,7 +1356,8 @@ function buildSearchPool() {
       route: `book/${ob.bookId}`,
       title: ob.title || "كتاب محفوظ",
       subtitle: `محفوظ أوفلاين • ${ob.authorName || ""}`,
-      keywords: "",
+      keywords: ob.authorName || "",
+      dateMs: Number(ob.savedAtMs || 0),
       thumb: ob.coverUrl || "",
       isFree: ob.isFree === true,
       isOffline: true,
@@ -1337,7 +1372,8 @@ function buildSearchPool() {
       route: `local-book/${lb.id}`,
       title: lb.title || lb.fileName || "مستند محلي",
       subtitle: `مكتبتي المحلية • ${lb.authorName || lb.format?.toUpperCase() || ""}`,
-      keywords: `${lb.category || ""} ${lb.series || ""} ${lb.fileName || ""}`,
+      keywords: `${lb.authorName || ""} ${lb.category || ""} ${lb.series || ""} ${lb.fileName || ""} ${lb.format || ""}`,
+      dateMs: Number(lb.addedAtMs || lb.createdAtMs || 0),
       thumb: lb.coverDataUrl || "",
       isOffline: true,
       round: false,
@@ -1383,8 +1419,9 @@ function renderSmartSearchResults() {
     if (countEl) countEl.textContent = "";
     loadMoreWrap?.classList.add("hidden");
     syncSaadSearchControlsUI(null, false);
-    const popularTags = Store.tagsIndex.slice(0, 10);
-    const recents = Store.recentSearches || [];
+    const searchSettings = getSaadSearchSettings();
+    const popularTags = searchSettings.showTrending ? Store.tagsIndex.slice(0, 10) : [];
+    const recents = searchSettings.showRecents ? Store.recentSearches || [] : [];
     const kids = isKidsModeActive();
     els.searchResults.innerHTML = `
       <div class="search-empty-panel">
@@ -1529,9 +1566,11 @@ function renderSmartSearchResults() {
   }
 
   const pool = buildSearchPool();
+  const timeWindowMs = { today: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[searchState.time] || 0;
   const rankedAll = rankSearchItems(pool, rawQuery, { limit: Math.max(pool.length, 500) }).filter(({ item }) => {
     if (searchState.freeOnly && !(item.type === "book" && item.isFree)) return false;
     if (searchState.offlineOnly && !item.isOffline) return false;
+    if (timeWindowMs && !(Number(item.dateMs || 0) >= Date.now() - timeWindowMs)) return false;
     return true;
   });
 
@@ -1544,7 +1583,9 @@ function renderSmartSearchResults() {
     ? [...rankedAll]
     : rankedAll.filter(({ item }) => item.type === searchState.filter);
 
-  if (searchState.sort === "title") {
+  if (searchState.sort === "newest") {
+    matched.sort((a, b) => Number(b.item.dateMs || 0) - Number(a.item.dateMs || 0) || b.score - a.score);
+  } else if (searchState.sort === "title") {
     matched.sort((a, b) => String(a.item.title).localeCompare(String(b.item.title), "ar"));
   } else if (searchState.sort === "title-desc") {
     matched.sort((a, b) => String(b.item.title).localeCompare(String(a.item.title), "ar"));
@@ -2068,6 +2109,89 @@ function bindGlobalEvents() {
     syncSaadSearchUrl();
     renderSmartSearchResults();
   });
+  document.querySelectorAll("[data-search-time]").forEach((btn) => btn.addEventListener("click", () => {
+    searchState.time = btn.getAttribute("data-search-time") || "all";
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
+    renderSmartSearchResults();
+  }));
+  const searchSettingsSheet = document.getElementById("search-settings-sheet");
+  const setSearchSettingsOpen = (open) => {
+    searchSettingsSheet?.classList.toggle("hidden", !open);
+    document.getElementById("btn-search-settings")?.setAttribute("aria-expanded", String(open));
+    document.getElementById("btn-search-options")?.setAttribute("aria-expanded", String(open));
+    if (open) syncSaadSearchControlsUI();
+  };
+  document.getElementById("btn-search-settings")?.addEventListener("click", () =>
+    setSearchSettingsOpen(searchSettingsSheet?.classList.contains("hidden")));
+  document.getElementById("btn-search-options")?.addEventListener("click", () =>
+    setSearchSettingsOpen(searchSettingsSheet?.classList.contains("hidden")));
+  document.getElementById("btn-close-search-settings")?.addEventListener("click", () => setSearchSettingsOpen(false));
+  document.addEventListener("click", (e) => {
+    if (!searchSettingsSheet || searchSettingsSheet.classList.contains("hidden")) return;
+    if (searchSettingsSheet.contains(e.target)) return;
+    if (e.target.closest?.("#btn-search-settings, #btn-search-options")) return;
+    setSearchSettingsOpen(false);
+  });
+  document.getElementById("search-setting-recents")?.addEventListener("change", (e) => {
+    saveSaadSearchSettings({ ...getSaadSearchSettings(), showRecents: e.target.checked });
+    renderSmartSearchResults();
+  });
+  document.getElementById("search-setting-trending")?.addEventListener("change", (e) => {
+    saveSaadSearchSettings({ ...getSaadSearchSettings(), showTrending: e.target.checked });
+    renderSmartSearchResults();
+  });
+  // الكتابة بالصوت في شريط البحث السفلي (سامسونج): تعرّف كلام المتصفح إن توفر
+  let saadSpeechRecognition = null;
+  document.getElementById("btn-search-voice")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      showToast("الكتابة بالصوت غير متاحة في هذا المتصفح، اكتب بحثك أو استخدم ميكروفون لوحة المفاتيح.", "warning", 3600);
+      return;
+    }
+    if (saadSpeechRecognition) { saadSpeechRecognition.stop(); return; }
+    const rec = new Recognition();
+    saadSpeechRecognition = rec;
+    rec.lang = document.documentElement.lang?.startsWith("tr") ? "tr-TR"
+      : document.documentElement.lang?.startsWith("en") ? "en-US" : "ar-SA";
+    rec.interimResults = true;
+    rec.continuous = false;
+    btn.classList.add("is-listening");
+    btn.setAttribute("aria-pressed", "true");
+    rec.onresult = (ev) => {
+      const transcript = [...ev.results].map((r) => r[0]?.transcript || "").join(" ").trim();
+      if (!transcript) return;
+      els.searchInput.value = transcript;
+      searchState.limit = SAAD_SEARCH_STEP;
+      syncSaadSearchUrl();
+      renderSmartSearchResults();
+      if (ev.results[ev.results.length - 1]?.isFinal) recordRecentSearch(transcript).catch(() => {});
+    };
+    const done = () => {
+      saadSpeechRecognition = null;
+      btn.classList.remove("is-listening");
+      btn.setAttribute("aria-pressed", "false");
+      els.searchInput.focus();
+    };
+    rec.onend = done;
+    rec.onerror = (ev) => {
+      if (ev.error !== "aborted") showToast("تعذر التعرف على الصوت، حاول مرة أخرى.", "warning", 3000);
+      done();
+    };
+    try { rec.start(); showToast("تحدث الآن، نكتب بحثك صوتياً…", "default", 2400); }
+    catch (_) { done(); }
+  });
+  // الشريط السفلي العائم يرتفع فوق لوحة المفاتيح بدل أن يختفي خلفها
+  const syncSearchBottomBar = () => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const lift = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty("--search-kb-lift", `${Math.round(lift)}px`);
+  };
+  window.visualViewport?.addEventListener("resize", syncSearchBottomBar);
+  window.visualViewport?.addEventListener("scroll", syncSearchBottomBar);
+  syncSearchBottomBar();
   document.getElementById("btn-search-load-more")?.addEventListener("click", () => {
     searchState.limit += SAAD_SEARCH_STEP;
     renderSmartSearchResults();

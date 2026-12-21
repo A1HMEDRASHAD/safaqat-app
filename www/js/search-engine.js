@@ -7,6 +7,8 @@ export function normalizeSearchText(text) {
   return String(text || "")
     .normalize("NFKC")
     .toLowerCase()
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/[ً-ٰٟـ]/g, "")
     .replace(/[أإآٱ]/g, "ا")
     .replace(/ة/g, "ه")
@@ -66,7 +68,7 @@ export function tokenFieldScore(token, normalizedField) {
     if (word === token) return 100;
     if (word.startsWith(token)) best = Math.max(best, 72);
     else if (token.length >= 3 && word.includes(token)) best = Math.max(best, 48);
-    else if (token.length >= 5) {
+    else if (token.length >= 4) {
       const maxDist = token.length >= 8 ? 2 : 1;
       if (editDistance(token, word, maxDist) <= maxDist) best = Math.max(best, 30);
       else if (isSubsequence(token, word)) best = Math.max(best, 14);
@@ -89,32 +91,38 @@ export function rankSearchItems(items, rawQuery, { limit = 20 } = {}) {
   if (tokens.length === 0 || !Array.isArray(items)) return [];
 
   const scored = [];
+  const partial = [];
   for (const item of items) {
     const title = item._normTitle ?? normalizeSearchText(item.title);
     const subtitle = item._normSubtitle ?? normalizeSearchText(item.subtitle);
     const keywords = item._normKeywords ?? normalizeSearchText(item.keywords);
     let score = 0;
-    let matchedAll = true;
+    let matchedTokens = 0;
     for (const token of tokens) {
       const best = Math.max(
         tokenFieldScore(token, title) * 3,
         tokenFieldScore(token, subtitle) * 1.6,
         tokenFieldScore(token, keywords)
       );
-      if (best <= 0) {
-        matchedAll = false;
-        break;
+      if (best > 0) {
+        matchedTokens += 1;
+        score += best;
       }
-      score += best;
     }
-    if (!matchedAll) continue;
+    if (matchedTokens === 0) continue;
+    if (matchedTokens < tokens.length) {
+      // بحث عميق: لا نتيجة كاملة؟ تُعرض أقرب النتائج الجزئية مرتبة بنسبة المطابقة
+      partial.push({ item, score: (score * matchedTokens) / tokens.length });
+      continue;
+    }
     if (title === normQ) score += 400;
     else if (title.startsWith(normQ)) score += 160;
     else if (normQ.length >= 4 && title.includes(normQ)) score += 70;
     score += Math.min(24, Math.log10(1 + Math.max(0, Number(item.popularity || 0))) * 6);
     scored.push({ item, score });
   }
-  return scored
+  const pool = scored.length ? scored : partial;
+  return pool
     .sort((a, b) => b.score - a.score || String(a.item.title).localeCompare(String(b.item.title), "ar"))
     .slice(0, Math.max(1, limit));
 }

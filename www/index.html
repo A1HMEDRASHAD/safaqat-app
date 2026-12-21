@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="./css/sfq-field.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-card.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-tokens.css?v=1" />
-  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221peek1" />
+  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221search1" />
   <link rel="stylesheet" href="./css/smart-banner.css?v=20261221glass1" />
 </head>
 <body class="saad-body">
@@ -152,40 +152,45 @@
   <!-- الفقاعة الدائرية المغناطيسية العائمة للبودكاست -->
   <div id="podcast-bubble-root" class="podcast-bubble-root hidden" aria-label="مشغل البودكاست المصغر"></div>
 
-  <!-- صفحة البحث الكاملة ملء الشاشة دون إطار بطاقة (تُركَّب عند مسار search) -->
+  <!-- صفحة البحث الكاملة: تجربة سامسونج (فلاتر علوية + شريط سفلي عائم) بأدوات SAAD كاملة -->
   <section id="search-page" class="search-page hidden" aria-label="صفحة البحث">
     <div class="search-panel glass-surface search-page-card">
-      <div class="search-bar-row">
+      <div class="search-topbar">
         <button type="button" id="btn-close-smart-search" class="search-icon-btn search-back-btn" aria-label="رجوع" title="رجوع">
           <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
-        <div class="search-field-shell">
-          <span class="search-field-icon search-leading-icon" aria-hidden="true">
-            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          </span>
-          <input
-            type="search"
-            id="smart-global-search"
-            class="search-input"
-            placeholder="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي..."
-            aria-label="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي"
-            enterkeyhint="search"
-            autocomplete="off"
-            dir="auto"
-          />
-          <button type="button" id="btn-clear-search" class="search-icon-btn search-clear-btn hidden" aria-label="مسح النص" title="مسح النص">
-            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          </button>
-        </div>
+        <h1 class="search-topbar-title">البحث</h1>
+        <button type="button" id="btn-search-settings" class="search-settings-btn" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h13"/><path d="M21 18h-1"/><circle cx="19" cy="18" r="2"/></svg>
+          <span>ضبط البحث</span>
+        </button>
       </div>
       <div class="search-tools" aria-label="أدوات البحث">
-        <div class="search-filter-row" role="group" aria-label="تصفية النتائج حسب النوع">
-          <button type="button" class="filter-chip search-filter-chip is-active" data-search-filter="all" aria-pressed="true"><span>الكل</span></button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="book" aria-pressed="false"><span>الكتب</span></button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="author" aria-pressed="false"><span>المؤلفون</span></button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="podcast" aria-pressed="false"><span>البودكاست</span></button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="episode" aria-pressed="false"><span>الحلقات</span></button>
-          <button type="button" class="filter-chip search-filter-chip" data-search-filter="local" aria-pressed="false"><span>مكتبتي</span></button>
+        <div class="search-filter-card">
+          <div class="search-filter-group">
+            <span class="search-filter-label" id="search-time-label">زمن الإضافة</span>
+            <div class="search-chip-wrap" role="group" aria-labelledby="search-time-label">
+              <button type="button" class="filter-chip search-filter-chip search-time-chip is-active" data-search-time="all" aria-pressed="true"><span>الكل</span></button>
+              <button type="button" class="filter-chip search-filter-chip search-time-chip" data-search-time="today" aria-pressed="false"><span>اليوم</span></button>
+              <button type="button" class="filter-chip search-filter-chip search-time-chip" data-search-time="week" aria-pressed="false"><span>آخر ٧ أيام</span></button>
+              <button type="button" class="filter-chip search-filter-chip search-time-chip" data-search-time="month" aria-pressed="false"><span>آخر ٣٠ يوماً</span></button>
+            </div>
+          </div>
+          <div class="search-filter-group">
+            <span class="search-filter-label" id="search-type-label">نوع المحتوى</span>
+            <div class="search-filter-row search-chip-wrap" role="group" aria-labelledby="search-type-label">
+              <button type="button" class="filter-chip search-filter-chip is-active" data-search-filter="all" aria-pressed="true"><span>الكل</span></button>
+              <button type="button" class="filter-chip search-filter-chip" data-search-filter="book" aria-pressed="false"><span>الكتب</span></button>
+              <button type="button" class="filter-chip search-filter-chip" data-search-filter="author" aria-pressed="false"><span>المؤلفون</span></button>
+              <button type="button" class="filter-chip search-filter-chip" data-search-filter="podcast" aria-pressed="false"><span>البودكاست</span></button>
+              <button type="button" class="filter-chip search-filter-chip" data-search-filter="episode" aria-pressed="false"><span>الحلقات</span></button>
+              <button type="button" class="filter-chip search-filter-chip" data-search-filter="local" aria-pressed="false"><span>مكتبتي</span></button>
+            </div>
+          </div>
+          <div id="search-subtools" class="search-subtools search-chip-wrap hidden" role="group" aria-label="تخصيص النتائج">
+            <button type="button" id="btn-search-free" class="filter-chip search-filter-chip" aria-pressed="false"><span>مجاني فقط</span></button>
+            <button type="button" id="btn-search-offline" class="filter-chip search-filter-chip" aria-pressed="false"><span>محفوظ أوفلاين</span></button>
+          </div>
         </div>
         <div class="search-meta-row">
           <div class="search-meta-primary">
@@ -193,6 +198,7 @@
               <span>الترتيب</span>
               <select id="search-sort" aria-label="ترتيب النتائج">
                 <option value="relevance">الأكثر صلة</option>
+                <option value="newest">الأحدث</option>
                 <option value="popularity">الأكثر قراءة</option>
                 <option value="title">أبجدياً (أ-ي)</option>
                 <option value="title-desc">أبجدياً (ي-أ)</option>
@@ -209,14 +215,49 @@
             </button>
           </div>
         </div>
-        <div id="search-subtools" class="search-subtools hidden" role="group" aria-label="تخصيص النتائج">
-          <button type="button" id="btn-search-free" class="filter-chip search-filter-chip" aria-pressed="false"><span>مجاني فقط</span></button>
-          <button type="button" id="btn-search-offline" class="filter-chip search-filter-chip" aria-pressed="false"><span>محفوظ أوفلاين</span></button>
-        </div>
       </div>
       <div id="smart-global-results" class="search-results"></div>
       <div id="search-load-more-wrap" class="search-load-more-wrap hidden">
         <button type="button" id="btn-search-load-more" class="filter-chip"><span>عرض المزيد</span></button>
+      </div>
+      <div id="search-settings-sheet" class="search-settings-sheet hidden" role="dialog" aria-modal="false" aria-label="ضبط البحث">
+        <div class="search-settings-head">
+          <strong>ضبط البحث</strong>
+          <button type="button" id="btn-close-search-settings" class="search-icon-btn" aria-label="إغلاق ضبط البحث">
+            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <label class="search-setting-row">
+          <span>إظهار عمليات البحث الأخيرة</span>
+          <input type="checkbox" id="search-setting-recents" class="search-switch" checked />
+        </label>
+        <label class="search-setting-row">
+          <span>إظهار الأكثر بحثاً عنها</span>
+          <input type="checkbox" id="search-setting-trending" class="search-switch" checked />
+        </label>
+      </div>
+      <div class="search-bar-row search-bottom-bar">
+        <div class="search-field-shell">
+          <input
+            type="search"
+            id="smart-global-search"
+            class="search-input"
+            placeholder="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي..."
+            aria-label="ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي"
+            enterkeyhint="search"
+            autocomplete="off"
+            dir="auto"
+          />
+          <button type="button" id="btn-clear-search" class="search-icon-btn search-clear-btn hidden" aria-label="مسح النص" title="مسح النص">
+            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+          <button type="button" id="btn-search-voice" class="search-icon-btn search-voice-btn" aria-label="الكتابة بالصوت" title="الكتابة بالصوت" aria-pressed="false">
+            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </button>
+          <button type="button" id="btn-search-options" class="search-icon-btn search-options-btn" aria-label="خيارات البحث" title="ضبط البحث" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="search-chrome-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -227,7 +268,7 @@
   <!-- حاوية الإشعارات العائمة الهادئة -->
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./js/app.js?v=20261221glass1"></script>
+  <script type="module" src="./js/app.js?v=20261221search1"></script>
   <script>window.SAFAQAT_ASSISTANT={mode:"app"}</script>
   <script src="./js/assistant-profile-brain.js" defer></script>
   <script src="./js/assistant.js?v=20261221btn1" defer></script>
