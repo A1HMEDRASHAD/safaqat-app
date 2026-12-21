@@ -1066,6 +1066,7 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
         authorName: ob?.authorName || "",
         coverUrl: ob?.coverUrl || "",
         format: ob?.format || "pdf",
+        hasEbook: true, // نسخة محفوظة على الجهاز تثبت وجود الملف
         // لا نفترض مجانية كتاب غائب عن الكتالوج؛ ختم الاستحقاق يقرر
         isFree: false
       };

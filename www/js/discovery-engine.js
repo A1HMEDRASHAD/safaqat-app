@@ -17,6 +17,8 @@ import {
   isKidsModeActive,
   canReadBookFull,
   isPaperOnlyBook,
+  isReadingFileMissing,
+  READING_FILE_MISSING_LABEL,
   safeHttpUrl,
   getBookCoverUrl,
   getBookBackCoverUrl,
@@ -303,6 +305,7 @@ function openQuickPeekSheet(book, ctx) {
   const cover = getBookCoverUrl(book);
   const fullAccess = canReadBookFull(book);
   const paperOnly = isPaperOnlyBook(book);
+  const readingFileMissing = isReadingFileMissing(book);
   const isFav = Store.favorites.includes(book.id);
   const isLater = Store.readLater.includes(book.id);
 
@@ -324,6 +327,8 @@ function openQuickPeekSheet(book, ctx) {
             ${
               paperOnly
                 ? `<span class="stat-pill neutral">نسخة ورقية</span>`
+                : readingFileMissing
+                ? `<span class="stat-pill neutral">${READING_FILE_MISSING_LABEL}</span>`
                 : book.isFree
                 ? `<span class="stat-pill neutral">مجاني</span>`
                 : fullAccess
@@ -357,10 +362,12 @@ function openQuickPeekSheet(book, ctx) {
       }
 
       <div class="quick-peek-actions">
-        <button type="button" class="btn btn-primary btn-block" id="qp-read-now">
-          <i data-lucide="${"book-open"}"></i>
-          <span>${paperOnly ? "غير متاح للقراءة في التطبيق" : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
-        </button>
+        ${paperOnly || readingFileMissing
+          ? `<div class="stat-pill neutral" role="status" style="justify-content:center;padding:12px;text-align:center;">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
+          : `<button type="button" class="btn btn-primary btn-block" id="qp-read-now">
+          <i data-lucide="book-open"></i>
+          <span>${fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
+        </button>`}
         <div style="display:flex;gap:10px;">
           <button type="button" class="btn btn-ghost sfq-btn sfq-btn--ghost" data-sfq-pilot="btn-ghost-qp-full-page" style="flex:1;" id="qp-full-page">
             <i data-lucide="maximize-2"></i>
@@ -393,6 +400,7 @@ function openQuickPeekSheet(book, ctx) {
   slot.querySelector("#qp-read-now")?.addEventListener("click", () => {
     ctx.closeSheet();
     if (paperOnly) { ctx.showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning"); return; }
+    if (readingFileMissing) { ctx.showToast(READING_FILE_MISSING_LABEL, "warning"); return; }
     ctx.openReader({
       source: "cloud",
       book,
@@ -573,6 +581,8 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
 
   const badgeHtml = isPaperOnlyBook(book)
     ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
+    : isReadingFileMissing(book)
+    ? `<span class="book-badge-top book-badge-paper">للاستعراض والمناقشة</span>`
     : book.isFree
     ? `<span class="book-badge-top book-badge-free">مجاني</span>`
     : full
@@ -1406,6 +1416,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   const backCover = getBookBackCoverUrl(book);
   const fullAccess = canReadBookFull(book);
   const paperOnly = isPaperOnlyBook(book);
+  const readingFileMissing = isReadingFileMissing(book);
   const isFav = Store.favorites.includes(book.id);
   const isLater = Store.readLater.includes(book.id);
   const authorRouteId = resolveAuthorRouteId(book.authorId, book.authorName);
@@ -1416,6 +1427,7 @@ export async function renderBookDetail(container, ctx, bookId) {
 
   const openBookInReader = () => {
     if (paperOnly) { ctx.showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning"); return; }
+    if (readingFileMissing) { ctx.showToast(READING_FILE_MISSING_LABEL, "warning"); return; }
     ctx.openReader({
       source: "cloud",
       book,
@@ -1436,14 +1448,14 @@ export async function renderBookDetail(container, ctx, bookId) {
   const syncContextualDock = (favActive) => {
     ctx.setContextualDock([
       { id: "back", icon: "arrow-right", label: "رجوع", onClick: () => ctx.goBack("discover") },
-      {
+      ...(paperOnly || readingFileMissing ? [] : [{
         id: "read",
         icon: "book-open",
-        label: paperOnly ? "غير متاح في التطبيق" : progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
+        label: progPct > 0 && progPct < 100 ? "أكمل القراءة" : fullAccess ? "اقرأ الآن" : "معاينة مجانية",
         showLabel: true,
         tone: "primary",
         onClick: openBookInReader
-      },
+      }]),
       {
         id: "fav",
         icon: "heart",
@@ -1508,6 +1520,7 @@ export async function renderBookDetail(container, ctx, bookId) {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <span class="stat-pill">${ctx.escapeHtml(book.category || "إصدار")}</span>
           ${paperOnly ? `<span class="stat-pill neutral">نسخة ورقية</span>` : ""}
+          ${readingFileMissing ? `<span class="stat-pill neutral">${READING_FILE_MISSING_LABEL}</span>` : ""}
           ${book.branchName ? `<span class="stat-pill neutral">${ctx.escapeHtml(book.branchName)}</span>` : ""}
           ${(book.tags || []).slice(0, 4).map((t) => `<span class="stat-pill neutral"># ${ctx.escapeHtml(t)}</span>`).join("")}
         </div>
@@ -1531,23 +1544,15 @@ export async function renderBookDetail(container, ctx, bookId) {
         </div>
 
         <div style="display:flex;flex-direction:column;gap:10px;">
-          <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
-            <i data-lucide="${"book-open"}"></i>
-            <span>
-              ${
-                paperOnly
-                  ? "غير متاح للقراءة في التطبيق"
-                  : progPct > 0 && progPct < 100
-                  ? `أكمل القراءة (${progPct}%)`
-                  : fullAccess
-                  ? "ابدأ القراءة الآن"
-                  : `معاينة مجانية (${book.previewPercent}%)`
-              }
-            </span>
-          </button>
+          ${paperOnly || readingFileMissing
+            ? `<div class="stat-pill neutral" role="status" style="justify-content:center;padding:14px;text-align:center;">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
+            : `<button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
+            <i data-lucide="book-open"></i>
+            <span>${progPct > 0 && progPct < 100 ? `أكمل القراءة (${progPct}%)` : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
+          </button>`}
 
           <div class="detail-secondary-actions">
-            ${paperOnly ? "" : `
+            ${paperOnly || readingFileMissing ? "" : `
             <button type="button" class="btn ${offlineCopy ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-detail-offline">
               <i data-lucide="${offlineCopy ? "check-circle-2" : "download"}"></i>
               <span id="offline-btn-label">
@@ -1580,11 +1585,11 @@ export async function renderBookDetail(container, ctx, bookId) {
           </div>
           <div class="meta-tile">
             <small>حالة الوصول</small>
-            <strong>${paperOnly ? "نسخة ورقية" : book.isFree ? "مجاني" : fullAccess ? "متاح بالكامل" : `معاينة ${book.previewPercent}%`}</strong>
+            <strong>${paperOnly ? "نسخة ورقية" : readingFileMissing ? READING_FILE_MISSING_LABEL : book.isFree ? "مجاني" : fullAccess ? "متاح بالكامل" : `معاينة ${book.previewPercent}%`}</strong>
           </div>
           <div class="meta-tile">
             <small>الصيغة</small>
-            <strong>${paperOnly ? "ورقي" : ctx.escapeHtml((book.format || "PDF").toUpperCase())}</strong>
+            <strong>${paperOnly ? "ورقي" : readingFileMissing ? "للاستعراض والمناقشة" : ctx.escapeHtml((book.format || "PDF").toUpperCase())}</strong>
           </div>
         </div>
       </section>

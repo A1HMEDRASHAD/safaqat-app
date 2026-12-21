@@ -477,6 +477,14 @@ export function isPaperOnlyBook(book) {
   return book.hasEbook !== true; // مفتاح الملف في books_private، لا يصل التطبيق
 }
 
+export const READING_FILE_MISSING_LABEL =
+  "غير متاح للقراءة حالياً — متاح للاستعراض والمناقشة";
+
+/** كتاب إلكتروني/مزدوج بلا ملف قراءة مرفوع بعد: بياناته ومناقشته فقط. */
+export function isReadingFileMissing(book) {
+  return Boolean(book) && !isPaperOnlyBook(book) && book.hasEbook !== true;
+}
+
 export function isOwnAuthorBook(book) {
   const profileId = Store.roles?.authorProfile?.id || "";
   return Boolean(profileId && book?.authorId && String(book.authorId) === String(profileId));
@@ -519,7 +527,7 @@ export function verifiedBadgeHtml() {
 }
 
 export function canReadBookFull(book) {
-  if (!book || isPaperOnlyBook(book)) return false;
+  if (!book || isPaperOnlyBook(book) || isReadingFileMissing(book)) return false;
   if (book.isFree === true) return true;
   if (Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff) {
     return true;
@@ -546,7 +554,7 @@ export function subscriptionExpiresAtMs(sub = Store.subscription) {
 }
 
 export function currentEntitlementBasis(book) {
-  if (!book || isPaperOnlyBook(book)) return null;
+  if (!book || isPaperOnlyBook(book) || isReadingFileMissing(book)) return null;
   if (book.isFree === true) return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };
   if (isOwnAuthorBook(book)) {
     return { basis: "freeOrAuthor", subscriptionExpiresAtMs: 0 };

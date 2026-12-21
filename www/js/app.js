@@ -19,6 +19,8 @@ import {
   isKidsModeActive,
   canReadBookFull,
   isPaperOnlyBook,
+  isReadingFileMissing,
+  READING_FILE_MISSING_LABEL,
   safeHttpUrl,
   getActiveProfile,
   saveFamilyProfile,
@@ -412,6 +414,8 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
   const badgeHtml = isPaperOnlyBook(book)
     ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
+    : isReadingFileMissing(book)
+    ? `<span class="book-badge-top book-badge-paper">للاستعراض والمناقشة</span>`
     : book.isFree
     ? `<span class="book-badge-top book-badge-free">مجاني</span>`
     : canReadBookFull(book)
@@ -1702,6 +1706,10 @@ export function getAppContext() {
     openReader: async (opts) => {
       if (opts?.book && isPaperOnlyBook(opts.book)) {
         showToast("هذا الكتاب غير متاح للقراءة في التطبيق.", "warning");
+        return;
+      }
+      if (opts?.book && isReadingFileMissing(opts.book)) {
+        showToast(READING_FILE_MISSING_LABEL, "warning");
         return;
       }
       if (!Engines.reader || typeof Engines.reader.open !== "function") {
