@@ -74,6 +74,18 @@ const episodeCache = new Map(); // episodeId -> Episode
 // حالة التحميل المجزّأ الحيّة («الطبلية والكراتين»)
 const activeDownloadControllers = new Map(); // episodeId -> { paused, cancelled, abortControllers: Set, speedBps, pct, completedChunks, totalChunks, downloadedBytes, totalBytes }
 const downloadErrors = new Map(); // episodeId -> errorMessage
+const interruptedDownloads = new Map(); // episodeId -> { episode, ctx } انقطع نتّها في هذه الجلسة
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    for (const [epId, pending] of [...interruptedDownloads]) {
+      interruptedDownloads.delete(epId);
+      if (!activeDownloadControllers.has(epId)) {
+        pending.ctx?.showToast("عاد الاتصال — جاري استكمال تنزيل الحلقة من حيث توقف.", "default", 2600);
+        startOrResumeChunkedDownload(pending.episode, pending.ctx);
+      }
+    }
+  });
+}
 const downloadUiListeners = new Set();
 
 function notifyDownloadUi() {
@@ -103,6 +115,30 @@ function syncDownloadUiInPlace(container) {
     } else if (task || btn.classList.contains("is-downloading")) {
       needsRepaint = true;
     }
+  });
+  const offlineBtn = container.querySelector("#btn-ep-offline-main[data-ep-id]");
+  if (offlineBtn) {
+    const hasTask = activeDownloadControllers.has(offlineBtn.getAttribute("data-ep-id"));
+    const hasLiveUi = Boolean(container.querySelector("[data-dl-fill],[data-dl-label]"));
+    if (hasTask !== hasLiveUi) needsRepaint = true;
+  }
+  container.querySelectorAll("[data-dl-fill]").forEach((fill) => {
+    const task = activeDownloadControllers.get(fill.getAttribute("data-dl-fill"));
+    if (task) fill.style.width = `${task.pct}%`;
+    else needsRepaint = true;
+  });
+  container.querySelectorAll("[data-dl-label]").forEach((el) => {
+    const task = activeDownloadControllers.get(el.getAttribute("data-dl-label"));
+    if (task) el.textContent = `جاري التنزيل ${task.pct}% (إيقاف مؤقت)`;
+    else needsRepaint = true;
+  });
+  container.querySelectorAll("[data-dl-size]").forEach((el) => {
+    const task = activeDownloadControllers.get(el.getAttribute("data-dl-size"));
+    if (task) {
+      el.textContent = task.totalBytes > 0
+        ? `الحجم: ${formatBytes(task.downloadedBytes)} من ${formatBytes(task.totalBytes)}`
+        : "";
+    } else needsRepaint = true;
   });
   const statusEl = container.querySelector("[data-dl-status-text]");
   if (statusEl) {
@@ -797,6 +833,7 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
       notifyDownloadUi();
 
       if (failedAny && !taskState.paused) {
+        interruptedDownloads.set(epId, { episode, ctx });
         const msg = `توقف الاتصال عند ${taskState.pct}% — تم حفظ ${doneIndices.size} من ${meta.totalChunks} أجزاء ويمكنك الاستكمال لاحقاً.`;
         downloadErrors.set(epId, msg);
         ctx?.showToast(msg, "warning", 4200);
@@ -806,6 +843,7 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
     }
 
     // اكتملت جميع الكراتين — دمجها في ملف واحد وحفظها في المحفوظات أوفلاين
+    interruptedDownloads.delete(epId);
     const saved = await LocalVault.assembleDownloadToOffline(epId);
     downloadErrors.delete(epId);
     activeDownloadControllers.delete(epId);
@@ -3084,6 +3122,48 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
   const cdRadius = 100;
   const cdCirc = 2 * Math.PI * cdRadius;
 
+  // شريط التحكم السفلي يتزامن مع حالة المشغّل لحظياً؛ كان يُرسم مرة
+  // واحدة فيبقى «جاري التحميل» عالقاً رغم توقف الحلقة.
+  let lastDockSig = "";
+  const applyEpisodeDock = (buff, playing, cur) => {
+    const sig = `${buff}|${playing}|${cur > 2}`;
+    if (sig === lastDockSig) return;
+    lastDockSig = sig;
+    ctx.setContextualDock([
+      {
+        id: "back",
+        icon: "arrow-right",
+        label: "رجوع",
+        onClick: () => ctx.goBack(ep.podcastId ? `podcast/${ep.podcastId}` : "podcast")
+      },
+      {
+        id: "play",
+        icon: buff ? "loader-2" : playing ? "pause" : "play",
+        label: buff ? "جاري التحميل..." : playing ? "إيقاف مؤقت" : cur > 2 ? "استكمال" : "تشغيل",
+        showLabel: true,
+        tone: "primary",
+        onClick: async () => {
+          await PodcastPlayer.playEpisode(ep, { ctx });
+        }
+      },
+      {
+        id: "stop",
+        icon: "square",
+        label: "إيقاف",
+        onClick: () => {
+          if (PodcastPlayer.currentEpisode?.id === ep.id) {
+            PodcastPlayer.stopAndDismiss();
+            ctx.showToast("تم إيقاف التشغيل وحفظ موضعك.", "default", 2000);
+            lastDockSig = "";
+            applyEpisodeDock(false, false, PodcastPlayer.currentTime || cur);
+          } else {
+            ctx.goBack("podcast");
+          }
+        }
+      }
+    ]);
+  };
+
   const paintEpisode = async () => {
     if (!container.isConnected) return;
     activeEpPlayerUnsub?.();
@@ -3125,38 +3205,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     const canPrev = isThis ? st.canGoPrevious : Boolean(PodcastPlayer.playbackHistory.length > 0);
     const canNext = isThis ? st.canGoNext : Boolean(Store.podcastQueue.length > 0);
 
-    ctx.setContextualDock([
-      {
-        id: "back",
-        icon: "arrow-right",
-        label: "رجوع",
-        onClick: () => ctx.goBack(ep.podcastId ? `podcast/${ep.podcastId}` : "podcast")
-      },
-      {
-        id: "play",
-        icon: isBuff ? "loader-2" : isPlayingThis ? "pause" : "play",
-        label: isBuff ? "جاري التحميل..." : isPlayingThis ? "إيقاف مؤقت" : displayCur > 2 ? "استكمال" : "تشغيل",
-        showLabel: true,
-        tone: "primary",
-        onClick: async () => {
-          await PodcastPlayer.playEpisode(ep, { ctx });
-          syncStudioUI(PodcastPlayer.getState());
-        }
-      },
-      {
-        id: "stop",
-        icon: "square",
-        label: "إيقاف",
-        onClick: () => {
-          if (PodcastPlayer.currentEpisode?.id === ep.id) {
-            PodcastPlayer.stopAndDismiss();
-            ctx.showToast("تم إيقاف التشغيل وحفظ موضعك.", "default", 2000);
-          } else {
-            ctx.goBack("podcast");
-          }
-        }
-      }
-    ]);
+    applyEpisodeDock(isBuff, isPlayingThis, displayCur);
 
     const dlPct = liveDl
       ? liveDl.pct
@@ -3169,7 +3218,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     const dlLabel = liveDl
       ? `جاري التنزيل ${dlPct}% (إيقاف مؤقت)`
       : offlineCopy
-      ? `محفوظة أوفلاين (${formatBytes(offlineCopy.sizeBytes)})`
+      ? "تم التحميل"
       : partialMeta && partialMeta.completedChunks > 0
       ? `استكمال التنزيل (${dlPct}%)`
       : dlErr
@@ -3338,7 +3387,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
                 ${liveDl || partialMeta ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-ep-dl-cancel">إلغاء وحذف الأجزاء</button>` : ""}
               </div>
               <div class="chunk-bars-strip">
-                <div class="chunk-bars-fill" style="width:${dlPct}%"></div>
+                <div class="chunk-bars-fill" data-dl-fill="${ctx.escapeHtml(ep.id)}" style="width:${dlPct}%"></div>
               </div>
             </div>
           `
@@ -3347,10 +3396,21 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 
           <!-- أدوات الحلقة -->
           <div class="pod-studio-actions-row">
-            <button type="button" class="btn pod-interactive-btn ${offlineCopy || liveDl ? "btn-soft" : "btn-ghost"}" style="flex:1 1 180px;" id="btn-ep-offline-main">
-              <i data-lucide="${liveDl ? "pause" : offlineCopy ? "check-circle-2" : "download"}"></i>
-              <span>${dlLabel}</span>
-            </button>
+            <span style="flex:1 1 180px;display:flex;flex-direction:column;gap:4px;">
+              <button type="button" class="btn pod-interactive-btn ${offlineCopy ? "btn-downloaded" : liveDl ? "btn-soft" : "btn-ghost"}" style="width:100%;" id="btn-ep-offline-main" data-ep-id="${ctx.escapeHtml(ep.id)}">
+                <i data-lucide="${liveDl ? "pause" : offlineCopy ? "check-circle-2" : "download"}"></i>
+                <span ${liveDl ? `data-dl-label="${ctx.escapeHtml(ep.id)}"` : ""}>${dlLabel}</span>
+              </button>
+              <small ${liveDl ? `data-dl-size="${ctx.escapeHtml(ep.id)}"` : ""} style="font-size:0.78rem;color:var(--text-muted);text-align:center;">${
+                offlineCopy
+                  ? `حجم النسخة المحفوظة على جهازك: ${formatBytes(offlineCopy.sizeBytes)}`
+                  : liveDl && liveDl.totalBytes > 0
+                  ? `الحجم: ${formatBytes(liveDl.downloadedBytes)} من ${formatBytes(liveDl.totalBytes)}`
+                  : partialMeta && partialMeta.totalBytes > 0 && partialMeta.completedChunks > 0
+                  ? `الحجم: ${formatBytes(partialMeta.downloadedBytes)} من ${formatBytes(partialMeta.totalBytes)}`
+                  : ""
+              }</small>
+            </span>
 
             <button type="button" class="btn btn-ghost pod-interactive-btn" id="btn-ep-save-file" title="حفظ الملف الصوتي على الجهاز">
               <i data-lucide="hard-drive-download"></i>
@@ -3567,6 +3627,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 
       const buff = nextSt.isBuffering;
       const play = nextSt.isPlaying && !buff;
+      applyEpisodeDock(buff, play, nextSt.currentTime);
 
       cdArt?.classList.toggle("is-spinning", play);
       if (waveCanvas && (evName === "play" || evName === "playing" || evName === "buffering")) {

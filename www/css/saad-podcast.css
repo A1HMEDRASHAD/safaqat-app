@@ -2059,3 +2059,7 @@ html[data-sfq-theme="light"] .pod-float-close-btn {
     -webkit-backdrop-filter: none !important;
   }
 }
+
+/* تنزيل الحلقة اكتمل: بطاقة خضراء «تم التحميل» مثل صفحة الكتاب */
+.btn-downloaded{background:#1e7d46!important;color:#FFF8F4!important;border-color:#1e7d46!important}
+.btn-downloaded svg{color:#FFF8F4!important}

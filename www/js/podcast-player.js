@@ -120,6 +120,8 @@ class PodcastPlayerEngine {
     this.watchdogTimerId = null;
     this.watchdogLastTime = -1;
     this.watchdogStuckTicks = 0;
+    this.loadWatchdogTimerId = null;
+    this.loadFallbackTried = false;
 
     // مؤقت النوم بتلاشٍ ناعم
     this.sleepMode = null; // null | "timed" | "end_of_episode"
@@ -309,6 +311,7 @@ class PodcastPlayerEngine {
     });
 
     a.addEventListener("canplay", () => {
+      this.stopLoadWatchdog();
       this.isBuffering = false;
       this.lastError = "";
       this.emit("canplay");
@@ -351,12 +354,13 @@ class PodcastPlayerEngine {
     });
 
     a.addEventListener("waiting", () => {
-      if (!this.currentEpisode) return;
+      if (!this.currentEpisode || a.paused) return;
       this.isBuffering = true;
       this.emit("buffering");
     });
 
     a.addEventListener("playing", () => {
+      this.stopLoadWatchdog();
       this.isBuffering = false;
       this.isPlaying = true;
       this.lastError = "";
@@ -489,6 +493,48 @@ class PodcastPlayerEngine {
       this.watchdogTimerId = null;
     }
     this.watchdogStuckTicks = 0;
+  }
+
+  // مهلة تحميل صارمة: لا «جاري التحميل» أبدياً. إن لم يصل canplay خلال
+  // 12 ثانية نتراجع من ممر الجسر إلى الرابط المباشر مرة، ثم نعلن الخطأ
+  // ونمسح حالة التحميل ليقدر المستخدم الإيقاف/إعادة المحاولة فوراً.
+  startLoadWatchdog() {
+    this.stopLoadWatchdog();
+    if (this.isOfflinePlayback) return;
+    this.loadWatchdogTimerId = setTimeout(() => {
+      this.loadWatchdogTimerId = null;
+      if (!this.currentEpisode || !this.isBuffering || this.audio.paused) return;
+      if (this.usingBridgeAudio && !this.loadFallbackTried && this.currentEpisode.audioUrl) {
+        this.loadFallbackTried = true;
+        this.usingBridgeAudio = false;
+        this.corsEnabledForCurrent = false;
+        const resumeAt = this.lastGoodTime || this.currentTime || 0;
+        this.resetAudioElementForNonCorsFallback();
+        this.audio.removeAttribute("crossorigin");
+        this.activeAudioSrc = this.currentEpisode.audioUrl;
+        this.audio.src = this.activeAudioSrc;
+        this.audio.addEventListener("loadedmetadata", () => {
+          if (resumeAt > 0) this.audio.currentTime = resumeAt;
+          this.applyPlaybackRate();
+        }, { once: true });
+        this.startLoadWatchdog();
+        this.audio.play().catch(() => {});
+        return;
+      }
+      this.isBuffering = false;
+      this.isPlaying = false;
+      this.lastError = "تعذر بث هذه الحلقة حالياً. تحقق من الاتصال بالإنترنت أو نزّل الحلقة للاستماع أوفلاين.";
+      this.updateMediaSessionState("paused");
+      this.ctx?.showToast(this.lastError, "danger");
+      this.emit("error");
+    }, 12000);
+  }
+
+  stopLoadWatchdog() {
+    if (this.loadWatchdogTimerId) {
+      clearTimeout(this.loadWatchdogTimerId);
+      this.loadWatchdogTimerId = null;
+    }
   }
 
   recoverStalledStream() {
@@ -646,6 +692,7 @@ class PodcastPlayerEngine {
     this.lastPrefetchedByte = 0;
     this.silenceSavedSec = 0;
     this.retryCount = 0;
+    this.loadFallbackTried = false;
     this.lastError = "";
     this.currentEpisode = { ...episode };
     this.duration = Number(episode.durationSec || 0);
@@ -723,9 +770,11 @@ class PodcastPlayerEngine {
 
     this.setupMediaSession();
 
+    this.startLoadWatchdog();
     try {
       await this.audio.play();
     } catch (_) {
+      this.stopLoadWatchdog();
       this.isBuffering = false;
       this.isPlaying = false;
       this.updateMediaSessionState("paused");
@@ -754,18 +803,29 @@ class PodcastPlayerEngine {
     }
     this.isBuffering = this.audio.readyState < 3;
     this.emit("buffering");
+    if (this.isBuffering) this.startLoadWatchdog();
     try {
       await this.audio.play();
-    } catch (_) {
+    } catch (err) {
+      this.stopLoadWatchdog();
       this.isBuffering = false;
+      this.isPlaying = false;
       this.updateMediaSessionState("paused");
-      this.ctx?.showToast("اضغط زر التشغيل مجدداً لاستئناف الصوت.", "default");
+      if (err?.name !== "AbortError") {
+        this.ctx?.showToast("اضغط زر التشغيل مجدداً لاستئناف الصوت.", "default");
+      }
       this.emit("pause");
     }
   }
 
   pause() {
+    // إيقاف فوري حقيقي: نمسح حالة التحميل/التشغيل الآن ولا ننتظر حدث
+    // المتصفح، فلا يبقى «جاري التحميل» عالقاً بعد الإيقاف.
+    this.stopLoadWatchdog();
+    this.isPlaying = false;
+    this.isBuffering = false;
     this.audio.pause();
+    this.emit("pause");
   }
 
   togglePlayPause() {
@@ -839,6 +899,7 @@ class PodcastPlayerEngine {
     this.stopSilenceMonitor();
     this.stopLookaheadMonitor();
     this.stopStallWatchdog();
+    this.stopLoadWatchdog();
     this.cancelSleepTimer(false);
     this.stopLiveWaveLoop();
     this.currentEpisode = null;
