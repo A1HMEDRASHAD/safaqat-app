@@ -57,6 +57,12 @@ import {
   ShareBridge,
   ScreenControl
 } from "./native-bridge.js";
+import {
+  isBiometricLockEnabled,
+  requireFatefulActionGate
+} from "./fateful-gate.js";
+import { isFeatureEnabled } from "./core/feature-flags.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 
 const BRIDGE_ORIGIN = String(
   BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
@@ -742,11 +748,11 @@ function openDeleteAccountSheet(ctx) {
           دون تثبيت التطبيق.
         </p>
         <form id="form-delete-account" style="display:flex;flex-direction:column;gap:12px;">
-          ${
+          <p id="delete-gate-hint">${
             bioEnabled
-              ? `<p>لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.</p>`
-              : ""
-          }
+              ? `لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.`
+              : `لحمايتك سنطلب تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"} أو رمز التحقق بخطوتين قبل الحذف.`
+          }</p>
           ${
             needsPassword
               ? `
@@ -755,9 +761,7 @@ function openDeleteAccountSheet(ctx) {
             <input type="password" id="input-delete-password" class="field-input" dir="ltr"
               autocomplete="current-password" required />
           </div>`
-              : bioEnabled
-              ? ""
-              : `<p>سنطلب منك تأكيد هويتك عبر Google قبل الحذف.</p>`
+              : ""
           }
           <div class="field-group">
             <label class="field-label" for="input-delete-confirm">اكتب «حذف» للتأكيد</label>
@@ -777,6 +781,16 @@ function openDeleteAccountSheet(ctx) {
   if (!slot) return;
   ctx.refreshIcons?.(slot);
 
+  isBiometricLockEnabled({ prefs: Store.prefs, hasCredential: (sc) => Biometrics.hasCredential(sc) })
+    .then((enabled) => {
+      const hint = slot.querySelector("#delete-gate-hint");
+      if (!hint || !hint.isConnected) return;
+      hint.textContent = enabled
+        ? `لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.`
+        : `لحمايتك سنطلب تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"} أو رمز التحقق بخطوتين قبل الحذف.`;
+    })
+    .catch(() => {});
+
   const confirmInput = slot.querySelector("#input-delete-confirm");
   const submitBtn = slot.querySelector("#btn-delete-account-confirm");
   confirmInput?.addEventListener("input", () => {
@@ -789,11 +803,25 @@ function openDeleteAccountSheet(ctx) {
     if (confirmInput.value.trim() !== "حذف") return;
     submitBtn.disabled = true;
     try {
-      if (bioEnabled) {
-        await Biometrics.authenticate("app", "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً");
+      const enteredPassword = slot.querySelector("#input-delete-password")?.value || "";
+      const gateRes = await requireFatefulActionGate({
+        action: "delete_account",
+        title: "تأكيد الهوية لحذف الحساب",
+        reason: "تحقق من هويتك قبل حذف حسابك نهائياً.",
+        biometricReason: "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً",
+        authenticateBiometric: () => Biometrics.authenticate("app", "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً"),
+        user: auth.currentUser,
+        reauthenticate: (opts) => reauthenticateAccountOwner(opts),
+        presetPassword: enteredPassword
+      });
+      if (!gateRes?.ok) {
+        ctx.showToast(gateRes?.message || "أُلغي تأكيد الهوية، لم يُحذف الحساب.", "danger", 4400);
+        submitBtn.disabled = confirmInput.value.trim() !== "حذف";
+        return;
       }
       await deleteCurrentAccount({
-        password: slot.querySelector("#input-delete-password")?.value || ""
+        password: enteredPassword,
+        alreadyReauthenticated: gateRes.method === "reauth" && gateRes.reauthenticated === true
       });
       // تنظيف آثار الحساب المحلية وخزنة الكتب/الحلقات السحابية (لا يمس ملفات المستخدم المحلية).
       await LocalVault.clearCloudVaultData().catch(() => {});
@@ -862,6 +890,9 @@ function organizeSettingsCategories(container, activeProfile) {
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
+    ...(isFeatureEnabled("FEATURE_OPTIONAL_PREFS")
+      ? [["recommendations", "sparkles", PreferencesEngine.tr("prefs.section"), PreferencesEngine.tr("prefs.section_sub"), [slot("set-prefs-slot")]]]
+      : []),
     ["addresses", "map-pin", "عناوين الشحن", "عناوينك المحفوظة وموقعك", [container.querySelector("#set-addresses-section")]],
     ["storage", "hard-drive", "مساحة الجهاز والتنزيلات", "الكتب والحلقات المحفوظة دون إنترنت", [byTitle("مساحة جهازك")]],
     ["support", "message-square-heart", "الدعم والتحديثات والمشاركة", "تواصل، تحديثات، مشاركة التطبيق", [rowById("btn-set-support"), rowById("btn-set-check-update"), rowById("btn-set-share-app")]],
@@ -871,7 +902,7 @@ function organizeSettingsCategories(container, activeProfile) {
   catList.className = "settings-list set-cat-list";
   catList.setAttribute("aria-label", "فئات الإعدادات");
   const panels = [];
-  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["assistant", "profiles", "appearance", "about"]);
+  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["assistant", "profiles", "appearance", "recommendations", "about"]);
   for (const [id, icon, title, sub, nodes] of cats) {
     if (allowed && !allowed.has(id)) { nodes.forEach((n) => n?.remove?.()); continue; }
     const items = nodes.filter(Boolean);
@@ -1456,6 +1487,7 @@ export async function renderSettings(container, ctx) {
   `;
 
   organizeSettingsCategories(container, activeProfile);
+  PreferencesEngine.mountSettingsCard(container, ctx);
   ctx.refreshIcons(container);
   loadSubscriptionDevices(container, ctx);
   loadSavedAddresses(container, ctx);
@@ -1783,6 +1815,18 @@ async function loadSubscriptionDevices(container, ctx) {
       if (!ok) return;
       btn.disabled = true;
       try {
+        const gateRes = await requireFatefulActionGate({
+          action: "revoke_device",
+          title: "تأكيد الهوية لإلغاء الجهاز",
+          reason: "تحقق من هويتك قبل إلغاء الجهاز من اشتراكك.",
+          user: auth.currentUser,
+          reauthenticate: (opts) => reauthenticateAccountOwner(opts)
+        });
+        if (!gateRes?.ok) {
+          btn.disabled = false;
+          ctx.showToast(gateRes?.message || "أُلغي تأكيد الهوية، لم يُلغَ الجهاز.", "danger", 4200);
+          return;
+        }
         await BridgeClient.revokeDevice(deviceId);
         ctx.showToast("تم إلغاء الجهاز وتحرير مقعده.", "success");
         if (Store.deviceAccess?.allowed === false) {

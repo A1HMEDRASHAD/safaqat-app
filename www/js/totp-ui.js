@@ -1,8 +1,13 @@
-import { auth } from "./firebase-config.js";
+import { auth, reauthenticateAccountOwner } from "./firebase-config.js";
 
 import { qrSvg } from "./qr-local.js";
 import { Biometrics, isNativeApp } from "./native-bridge.js";
 import { Store, updatePreferences } from "./core-sync.js";
+import {
+  isBiometricLockEnabled,
+  setUnifiedBiometricLock,
+  requireFatefulActionGate
+} from "./fateful-gate.js";
 const API="https://api.safaqatkitabiya.com";
 const sess=()=>localStorage.getItem("sfq_totp_session")||sessionStorage.getItem("sfq_totp_session")||"";
 async function token(){try{return auth.currentUser?await auth.currentUser.getIdToken():null}catch{return null}}
@@ -74,7 +79,7 @@ async function panel(container){
   if(s.error){const o=mountPage(`${head("الإعدادات والأمان")}<p>${escT(s.error)}</p><button id="tr" style="${btn}">حاول مجدداً</button>`);o.querySelector("#tx").onclick=()=>o.remove();o.querySelector("#tr").onclick=()=>panel();return}
   const email=auth.currentUser.email||s.email||"";
   const isGoogle=(auth.currentUser.providerData||[]).some(p=>p.providerId==="google.com");
-  const bioOn=Boolean(Store.prefs.appBiometricLock&&Biometrics.hasCredential("app"));
+  const bioOn=await isBiometricLockEnabled({prefs:Store.prefs,hasCredential:(sc)=>Biometrics.hasCredential(sc)});
   const bioSup=await Biometrics.isSupported().catch(()=>false);
   const native=isNativeApp();
   const o=mountPage(`${head("الإعدادات والأمان")}
@@ -93,24 +98,45 @@ async function panel(container){
     const b=e.currentTarget;
     busyBtn(b,true);
     try{
-      if(bioOn){await updatePreferences({appBiometricLock:false});Biometrics.removeCredential("app");err("عُطّلت السمات الحيوية وقفل التطبيق.",true);}
-      else{
-        if(!Biometrics.hasCredential("app"))await Biometrics.register("app",email||"قارئ ص");
-        else await Biometrics.authenticate("app","تأكيد تفعيل السمات الحيوية");
-        await updatePreferences({appBiometricLock:true});err("فُعّلت السمات الحيوية وقفل التطبيق.",true);
-      }
-      setTimeout(panel,700);
+      const res=await setUnifiedBiometricLock(!bioOn,{updatePrefs:updatePreferences,userLabel:email||"قارئ ص"});
+      err(res.message,res.ok);
+      if(res.ok)setTimeout(panel,700);
+      else busyBtn(b,false);
     }catch(ex){err("لم يكتمل التحقق بالسمات الحيوية: "+(ex.message||ex));busyBtn(b,false);}
   };
-  o.querySelector("#se-pass").onclick=async()=>{
-    if(isGoogle){window.open("https://myaccount.google.com/signinoptions/password","_blank","noopener");return;}
-    try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");await m.sendPasswordResetEmail(auth,email);err("أُرسل رابط إعادة تعيين كلمة المرور إلى بريدك.",true);}catch(e){err(e.message);}
+  o.querySelector("#se-pass").onclick=async e=>{
+    const b=e.currentTarget;busyBtn(b,true);
+    try{
+      const gateRes=await requireFatefulActionGate({
+        action:"change_password",
+        title:"تأكيد الهوية لتغيير كلمة المرور",
+        reason:"تحقق من هويتك قبل إعادة تعيين أو إدارة كلمة المرور.",
+        biometricEnabled:bioOn,
+        user:auth.currentUser,
+        reauthenticate:(opts)=>reauthenticateAccountOwner(opts)
+      });
+      if(!gateRes.ok){err(gateRes.message,false);return;}
+      if(isGoogle){window.open("https://myaccount.google.com/signinoptions/password","_blank","noopener");return;}
+      const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+      await m.sendPasswordResetEmail(auth,email);
+      err("أُرسل رابط إعادة تعيين كلمة المرور إلى بريدك.",true);
+    }catch(ex){err(ex.message);}finally{busyBtn(b,false);}
   };
   o.querySelector("#se-mail").onclick=()=>{
     o.firstElementChild.innerHTML=`${head("تغيير البريد الإلكتروني")}<p>سنرسل رابط تأكيد إلى البريد الجديد، ولا يتغير بريدك حتى تؤكده من هناك.</p><input id="tmail" type="email" dir="ltr" style="${inp};letter-spacing:0;font-size:16px" placeholder="name@example.com"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">إرسال رابط التأكيد</button>`;
     o.querySelector("#tx").onclick=()=>panel();
     o.querySelector("#tv").onclick=async e=>{const b=e.currentTarget;const ne=o.querySelector("#tmail").value.trim();if(!ne){o.querySelector("#te").textContent="اكتب البريد الجديد أولاً.";return;}busyBtn(b,true);
-      try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+      try{
+        const gateRes=await requireFatefulActionGate({
+          action:"change_email",
+          title:"تأكيد الهوية لتغيير البريد",
+          reason:"تحقق من هويتك قبل إرسال رابط تغيير البريد الإلكتروني.",
+          biometricEnabled:bioOn,
+          user:auth.currentUser,
+          reauthenticate:(opts)=>reauthenticateAccountOwner(opts)
+        });
+        if(!gateRes.ok){o.querySelector("#te").style.color="#B42318";o.querySelector("#te").textContent=gateRes.message;return;}
+        const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
         await m.verifyBeforeUpdateEmail(auth.currentUser,ne);
         o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent="أُرسل رابط تأكيد إلى البريد الجديد؛ أكّده ليتم التغيير.";
       }catch(ex){o.querySelector("#te").textContent=ex.code==="auth/requires-recent-login"?"يلزم تسجيل الدخول من جديد ثم إعادة المحاولة.":"تعذر تغيير البريد: "+ex.message;}finally{busyBtn(b,false)}
@@ -132,10 +158,39 @@ async function panel(container){
     o.querySelector("#tx").onclick=()=>panel();
     o.querySelector("#tv").onclick=async ev=>{const vb=ev.currentTarget;busyBtn(vb,true);try{await fn(o.querySelector("#tc").value);}catch(e){o.querySelector("#te").textContent=e.message;busyBtn(vb,false);}};
   };
-  o.querySelector("#se-rec").onclick=()=>askCode("أكواد استعادة جديدة",async code=>{const c=await call("/totp/backup/regenerate",{code});codesView(o,c.backupCodes,"أكواد استعادة جديدة");});
+  o.querySelector("#se-rec").onclick=async e=>{
+    const rb=e.currentTarget;
+    if(bioOn){
+      busyBtn(rb,true);
+      const gateRes=await requireFatefulActionGate({
+        action:"regenerate_recovery_codes",
+        title:"تأكيد الهوية لتجديد الأكواد",
+        reason:"تحقق ببصمتك أو وجهك قبل تجديد أكواد الاستعادة.",
+        biometricEnabled:true,
+        user:auth.currentUser
+      });
+      busyBtn(rb,false);
+      if(!gateRes.ok){err(gateRes.message,false);return;}
+    }
+    askCode("أكواد استعادة جديدة",async code=>{const c=await call("/totp/backup/regenerate",{code});codesView(o,c.backupCodes,"أكواد استعادة جديدة");});
+  };
   o.querySelector("#se-totp").onclick=async e=>{
     const tb=e.currentTarget;
-    if(s.totpEnabled){askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");codesView(o,[],"عُطّلت المصادقة الثنائية");});return;}
+    if(s.totpEnabled){
+      if(bioOn){
+        busyBtn(tb,true);
+        const gateRes=await requireFatefulActionGate({
+          action:"disable_totp",
+          title:"تأكيد الهوية لتعطيل المصادقة",
+          reason:"تحقق ببصمتك أو وجهك قبل تعطيل تطبيق المصادقة.",
+          biometricEnabled:true,
+          user:auth.currentUser
+        });
+        busyBtn(tb,false);
+        if(!gateRes.ok){err(gateRes.message,false);return;}
+      }
+      askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");codesView(o,[],"عُطّلت المصادقة الثنائية");});return;
+    }
     busyBtn(tb,true);
     const d=await call("/totp/enroll/start",{}).catch(ex=>({error:ex.message}));
     busyBtn(tb,false);
@@ -152,7 +207,7 @@ async function suggestBiometrics(){
   if(bioSuggested||!auth.currentUser)return;
   let role="";try{role=localStorage.getItem("saad_profile_role")||"";}catch{}
   if(role&&role!=="owner")return;
-  if(Store.prefs.appBiometricLock&&Biometrics.hasCredential("app"))return;
+  if(await isBiometricLockEnabled({prefs:Store.prefs,hasCredential:(sc)=>Biometrics.hasCredential(sc)}))return;
   let last=0;try{last=Number(localStorage.getItem("saad_bio_suggest_at")||0);}catch{}
   if(last&&Date.now()-last<14*864e5)return;
   if(!await Biometrics.isSupported().catch(()=>false))return;
@@ -160,7 +215,7 @@ async function suggestBiometrics(){
   const o=el(`<div data-bio-suggest="1" class="glass-card" style="position:fixed;inset-inline:16px;bottom:calc(16px + var(--safe-bottom,0px));z-index:99998;background:var(--glass-bg,var(--sfq-surface,#fff));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);color:var(--sfq-ink,#211417);border:1px solid var(--glass-border,var(--sfq-border,rgba(33,20,23,.12)));border-radius:20px;padding:18px;box-shadow:0 18px 44px rgba(0,0,0,.3);font-family:inherit"><b>فعّل السمات الحيوية</b><p style="opacity:.8;margin:6px 0 12px">اقفل التطبيق ببصمة إصبعك أو وجهك لحماية مكتبتك.</p><button id="bs-yes" style="${btn};margin:0">تفعيل الآن</button><button id="bs-no" style="${ghost}">لاحقاً</button></div>`);
   document.body.appendChild(o);
   o.querySelector("#bs-no").onclick=()=>o.remove();
-  o.querySelector("#bs-yes").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{if(!Biometrics.hasCredential("app"))await Biometrics.register("app",auth.currentUser.email||"قارئ ص");else await Biometrics.authenticate("app","تأكيد تفعيل السمات الحيوية");await updatePreferences({appBiometricLock:true});o.remove();}catch{bioSuggested=false;busyBtn(b,false);o.remove();}};
+  o.querySelector("#bs-yes").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const res=await setUnifiedBiometricLock(true,{updatePrefs:updatePreferences,userLabel:auth.currentUser.email||"قارئ ص"});if(!res.ok)bioSuggested=false;o.remove();}catch{bioSuggested=false;busyBtn(b,false);o.remove();}};
 }
 function boot(){
   window.SaadSecurityPanel=()=>{location.hash="security";};

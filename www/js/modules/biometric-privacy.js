@@ -6,6 +6,15 @@
 import { AppEventBus, APP_EVENTS } from "../core/event-bus.js";
 import { NativeAndroidBridge } from "../core/native-bridge.js";
 import { isFeatureEnabled } from "../core/feature-flags.js";
+import { Store, updatePreferences } from "../core-sync.js";
+import {
+  BIOMETRIC_SYNC_EVENT,
+  isBiometricLockEnabled,
+  setUnifiedBiometricLock,
+  syncBiometricCredentialMarker,
+  emitBiometricSyncEvent,
+  requireFatefulActionGate
+} from "../fateful-gate.js";
 
 export const SEC_MSG = {
   section: "الأمان والخصوصية",
@@ -22,6 +31,7 @@ export const SEC_MSG = {
   notEnrolled: "فعّل قفل شاشة في جهازك أولاً",
   lockOn: "فُعّل قفل البصمة",
   lockOff: "أُوقف قفل البصمة",
+  lockCancelled: "أُلغي التحقق ولم يتغير قفل البصمة",
   autoDisabled: "أُوقف قفل البصمة لأن قفل الجهاز أُزيل",
   webOnly: "قفل البصمة الأصلي يعمل في تطبيق أندرويد"
 };
@@ -101,13 +111,18 @@ function bindSection(view) {
     const want = input.checked;
     input.disabled = true;
     try {
-      const res = await NativeAndroidBridge.securitySetBiometricLock(want).catch(() => null);
+      const res = await setUnifiedBiometricLock(want, {
+        updatePrefs: updatePreferences,
+        userLabel: Store.user?.email || "قارئ ص"
+      });
       await refreshStatus();
-      if (res?.success) {
+      if (res?.ok) {
         NativeAndroidBridge.triggerHaptic("success").catch(() => {});
-        ctx?.showToast?.(want ? SEC_MSG.lockOn : SEC_MSG.lockOff, "success");
-      } else if (res?.reason === "not_enrolled") {
-        ctx?.showToast?.(SEC_MSG.notEnrolled, "warning");
+        ctx?.showToast?.(res.message || (want ? SEC_MSG.lockOn : SEC_MSG.lockOff), "success");
+      } else if (res?.reason === "not_enrolled" || res?.reason === "no_hardware") {
+        ctx?.showToast?.(res.message || SEC_MSG.notEnrolled, "warning");
+      } else {
+        ctx?.showToast?.(res?.message || SEC_MSG.lockCancelled, "warning");
       }
     } finally {
       input.disabled = false;
@@ -167,10 +182,21 @@ export const BiometricPrivacy = {
         flushPending();
       } else if (d.type === "biometricAutoDisabled") {
         locked = false; publish();
+        syncBiometricCredentialMarker(false, { isNative: isNative() });
+        updatePreferences({ appBiometricLock: false }).catch(() => {});
+        emitBiometricSyncEvent(false);
         ctx?.showToast?.(SEC_MSG.autoDisabled, "warning");
         refreshStatus();
       }
     });
+    if (typeof window !== "undefined") {
+      window.addEventListener(BIOMETRIC_SYNC_EVENT, () => {
+        refreshStatus().then(() => {
+          const view = document.getElementById("app-view");
+          if (view) rerender(view);
+        });
+      });
+    }
     refreshStatus().then(() => maybeInject());
     const view = document.getElementById("app-view");
     if (view && typeof MutationObserver !== "undefined") {
@@ -178,10 +204,11 @@ export const BiometricPrivacy = {
     }
     window.addEventListener("hashchange", () => setTimeout(maybeInject, 350));
     if (typeof window !== "undefined") {
-      window.SaadBiometricPrivacy = { isLocked, gateAfterUnlock, refreshStatus };
+      window.SaadBiometricPrivacy = { isLocked, gateAfterUnlock, refreshStatus, isBiometricLockEnabled, setUnifiedBiometricLock, requireFatefulActionGate };
     }
   },
   isLocked, gateAfterUnlock, refreshStatus,
+  isBiometricLockEnabled, setUnifiedBiometricLock, requireFatefulActionGate,
   health() {
     return { engine: isNative() ? "biometric_native" : "web_fallback", locked, status };
   }

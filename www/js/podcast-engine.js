@@ -26,6 +26,7 @@ import {
 import { haptic, ShareBridge, NotificationsBridge, isNativeApp } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
 import { openCastPicker, revealCastButton } from "./modules/auto-cast.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
@@ -2669,13 +2670,46 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
       return;
     }
 
+    const taste = PreferencesEngine.getActiveTasteProfile(Store.books || []);
+    const allCachedShows = Array.from(
+      new Map([...shows, ...Array.from(categoryCache.values()).flat()].map((s) => [String(s.id), s])).values()
+    );
+    const rankedShows = taste.active && taste.hasSignals && !podState.searchQuery
+      ? PreferencesEngine.rankPodcastShows(allCachedShows, taste, {
+          subscriptions: Store.podcastSubscriptions || [],
+          limit: 6,
+          exploreEvery: 4
+        })
+      : [];
+    const suggestedHtml = rankedShows.length > 0
+      ? `
+        <section style="display:flex;flex-direction:column;gap:10px;margin-bottom:6px;">
+          <div class="section-head" style="margin-bottom:0;">
+            <div class="section-title-group">
+              <i data-lucide="sparkles" class="section-title-icon"></i>
+              <h2 class="section-title">${ctx.escapeHtml(PreferencesEngine.tr("prefs.podcast_suggested"))}</h2>
+            </div>
+          </div>
+          <div class="podcasts-grid">
+            ${rankedShows.map((item) => {
+              const label = item.reason?.label || "";
+              const card = renderPodcastCardHtml(item.show, ctx);
+              if (!label) return card;
+              return `<div style="display:flex;flex-direction:column;gap:4px;">${card}<span class="stat-pill neutral" style="width:fit-content;font-size:0.68rem;padding:2px 8px;">${ctx.escapeHtml(label)}</span></div>`;
+            }).join("")}
+          </div>
+        </section>
+      `
+      : "";
+
     gridSlot.innerHTML = `
+      ${suggestedHtml}
       <div class="podcasts-grid">
         ${shows.map((s) => renderPodcastCardHtml(s, ctx)).join("")}
       </div>
     `;
     ctx.refreshIcons(gridSlot);
-    bindShowCardDelegates(gridSlot, shows, ctx, () => renderPodcastHome(appView, ctx));
+    bindShowCardDelegates(gridSlot, allCachedShows, ctx, () => renderPodcastHome(appView, ctx));
   } catch (_) {
     if (!gridSlot.isConnected) return;
     gridSlot.innerHTML = `

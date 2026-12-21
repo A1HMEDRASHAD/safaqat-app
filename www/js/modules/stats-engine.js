@@ -57,6 +57,72 @@ function safeWidgetCoverUrl(raw) {
       || lower.includes("firebasestorage.googleapis.com")) return "";
   return s;
 }
+function cleanWidgetBookId(raw) {
+  const id = String(raw || "").trim();
+  if (!id || id.includes("..") || /[\s<>"'`\\]/.test(id)) return "";
+  return id.slice(0, 200);
+}
+/* Allow-listed in-progress reading list for the large widget (max 4).
+   Only display/progress fields + safe public HTTPS cover URL leave JS. */
+export function buildContinueReadingList(readingProgress, books, lastBook = null, maxItems = 4) {
+  const limit = Math.max(1, Math.min(4, Number(maxItems) || 4));
+  const progMap = readingProgress && typeof readingProgress === "object" ? readingProgress : {};
+  const bookById = new Map();
+  for (const b of Array.isArray(books) ? books : []) {
+    const bid = cleanWidgetBookId(b?.id);
+    if (bid) bookById.set(bid, b);
+  }
+  const lastId = cleanWidgetBookId(lastBook?.id);
+  const candidates = new Map();
+  const addEntry = (rawId, prog, isLast = false) => {
+    const id = cleanWidgetBookId(rawId || prog?.bookId);
+    if (!id || candidates.has(id)) return;
+    const p = prog && typeof prog === "object" ? prog : {};
+    const book = bookById.get(id) || {};
+    const pct = Math.min(100, Math.round(num(p.percent ?? p.progressPercent)));
+    const finished = p.finished === true || pct >= 100;
+    if (finished) return;
+    const page = num(p.page || p.currentPage);
+    const updatedMs = num(
+      p.updatedAtMs || p.lastReadAtMs
+      || (typeof p.updatedAt?.toMillis === "function" ? p.updatedAt.toMillis() : 0)
+      || (typeof p.updatedAt === "number" ? p.updatedAt : 0)
+      || p.timestamp
+    );
+    if (!isLast && pct <= 0 && page <= 0 && updatedMs <= 0) return;
+    const title = String(p.title || book.title || (isLast ? lastBook?.title : "") || "").trim().slice(0, 140);
+    if (!title) return;
+    const author = String(p.authorName || p.author || book.authorName || book.author || "").trim().slice(0, 100);
+    const origin = (id.startsWith("local_") || p.origin === "local_device" || p.isLocal === true
+      || (isLast && lastBook?.origin === "local_device"))
+      ? "local_device" : "safaqat_cloud";
+    candidates.set(id, {
+      item: {
+        bookId: id,
+        origin,
+        title,
+        author,
+        progressPercent: pct,
+        currentPage: page,
+        totalPages: num(p.totalPages || book.pages || book.pageCount),
+        coverUrl: safeWidgetCoverUrl(book.coverUrl || book.cover || p.coverUrl || "")
+      },
+      isLast,
+      updatedMs,
+      pct
+    });
+  };
+  if (lastId) addEntry(lastId, progMap[lastId], true);
+  for (const [key, prog] of Object.entries(progMap)) {
+    addEntry(key, prog, cleanWidgetBookId(key) === lastId);
+  }
+  return Array.from(candidates.values())
+    .sort((a, b) => (Number(b.isLast) - Number(a.isLast))
+      || (b.updatedMs - a.updatedMs)
+      || (b.pct - a.pct))
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
 export function dayKey(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -171,34 +237,50 @@ function scheduleWidgetSync(summary) {
 }
 async function syncWidgets(summary = computeSummary(state)) {
   let continueReading = null;
+  let continueReadingList = [];
   try {
     const sc = JSON.parse(localStorage.getItem("saad_shortcuts_state_v1") || "{}");
     const last = sc.lastBook;
-    if (last?.id) {
-      const prog = Store.readingProgress?.[last.id] || {};
-      const book = (Store.books || []).find((b) => b.id === last.id) || {};
+    continueReadingList = buildContinueReadingList(
+      Store.readingProgress, Store.books, last, 4
+    );
+    const lastId = cleanWidgetBookId(last?.id);
+    if (lastId) {
+      const prog = Store.readingProgress?.[lastId] || {};
+      const book = (Store.books || []).find((b) => String(b?.id || "") === lastId) || {};
       continueReading = {
-        bookId: String(last.id),
-        origin: last.origin === "local_device" ? "local_device" : "safaqat_cloud",
-        title: String(prog.title || book.title || last.title || ""),
-        author: String(prog.authorName || book.authorName || ""),
-        progressPercent: Math.min(100, Math.round(num(prog.percent))),
+        bookId: lastId,
+        origin: last.origin === "local_device" || lastId.startsWith("local_")
+          ? "local_device" : "safaqat_cloud",
+        title: String(prog.title || book.title || last.title || "").trim().slice(0, 140),
+        author: String(prog.authorName || prog.author || book.authorName || book.author || "").trim().slice(0, 100),
+        progressPercent: Math.min(100, Math.round(num(prog.percent ?? prog.progressPercent))),
         currentPage: num(prog.page || prog.currentPage),
-        totalPages: num(prog.totalPages),
-        coverUrl: safeWidgetCoverUrl(book.coverUrl || book.cover)
-        // No excerpt, no file/R2 link: cloud books stay shielded.
+        totalPages: num(prog.totalPages || book.pages || book.pageCount),
+        coverUrl: safeWidgetCoverUrl(book.coverUrl || book.cover || prog.coverUrl || "")
+        // Cloud books stay shielded: display/progress fields only.
       };
+    } else if (continueReadingList.length > 0) {
+      continueReading = continueReadingList[0];
     }
     if (sc.lastEpisode?.id && !lastPodcast) {
-      lastPodcast = { episodeId: String(sc.lastEpisode.id),
-        title: sc.lastEpisode.title || "", showTitle: "", isPlaying: false,
-        positionMs: 0, durationMs: 0, coverUrl: "" };
+      const epId = String(sc.lastEpisode.id);
+      const epProg = Store.podcastProgress?.[epId] || {};
+      lastPodcast = {
+        episodeId: epId,
+        title: String(sc.lastEpisode.title || epProg.episodeTitle || ""),
+        showTitle: String(sc.lastEpisode.podcastTitle || epProg.podcastTitle || ""),
+        isPlaying: false,
+        positionMs: num(epProg.currentTime) * 1000,
+        durationMs: num(epProg.duration) * 1000,
+        coverUrl: safeWidgetCoverUrl(sc.lastEpisode.artwork || epProg.artwork || "")
+      };
     }
   } catch (_) {}
   const loc = locale();
   await NativeAndroidBridge.widgetsSyncSnapshot({
     locale: loc, isRtl: loc === "ar",
-    continueReading, podcast: lastPodcast, stats: summary
+    continueReading, continueReadingList, podcast: lastPodcast, stats: summary
   }).catch(() => {});
 }
 async function mergeNativeDelta() {
@@ -324,11 +406,14 @@ export const StatsEngine = {
       podcastPlaying = d?.state === "playing" || Boolean(d?.isPlaying ?? d?.playing);
       const ep = d?.item || d?.episode;
       if (ep?.id) {
-        lastPodcast = { episodeId: String(ep.id), title: ep.title || "",
-          showTitle: ep.showTitle || ep.podcastTitle || "",
+        const eid = String(ep.id);
+        const keep = lastPodcast && lastPodcast.episodeId === eid ? lastPodcast : null;
+        lastPodcast = { episodeId: eid, title: ep.title || keep?.title || "",
+          showTitle: ep.showTitle || ep.podcastTitle || keep?.showTitle || "",
           isPlaying: podcastPlaying,
-          positionMs: num(d?.positionMs), durationMs: num(d?.durationMs),
-          coverUrl: safeWidgetCoverUrl(ep.coverUrl || ep.artwork || ep.image || d?.artwork) };
+          positionMs: d?.positionMs != null ? num(d.positionMs) : num(keep?.positionMs),
+          durationMs: d?.durationMs != null ? num(d.durationMs) : num(keep?.durationMs),
+          coverUrl: safeWidgetCoverUrl(ep.coverUrl || ep.artwork || ep.image || d?.artwork || keep?.coverUrl) };
       } else if (lastPodcast) lastPodcast.isPlaying = podcastPlaying;
       if (!podcastPlaying) { tick(); mergeNativeDelta(); }
       publish();
@@ -356,5 +441,5 @@ export const StatsEngine = {
     }
   },
   summary: () => computeSummary(state || load()),
-  migrateStats, computeSummary
+  migrateStats, computeSummary, buildContinueReadingList
 };

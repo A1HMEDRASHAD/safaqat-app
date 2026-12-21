@@ -263,7 +263,7 @@ export async function reauthenticateAccountOwner({ password = "" } = {}) {
   return true;
 }
 
-export async function deleteCurrentAccount({ password = "" } = {}) {
+export async function deleteCurrentAccount({ password = "", alreadyReauthenticated = false } = {}) {
   const user = auth.currentUser;
   if (!user) {
     const err = new Error("لا يوجد حساب مسجّل الدخول لحذفه.");
@@ -272,7 +272,9 @@ export async function deleteCurrentAccount({ password = "" } = {}) {
   }
   // إعادة المصادقة أولاً: لا حذف قبل تأكد حديث من الهوية
   // (كلمة المرور أو Google)، والجسر يتحقق من حداثتها خادمياً.
-  await reauthenticateCurrentUser(user, password);
+  if (!alreadyReauthenticated) {
+    await reauthenticateCurrentUser(user, password);
+  }
 
   // الحذف خادمياً عبر الجسر بحساب الخدمة: قواعد Firestore تمنع العميل
   // من حذف اشتراكه وتذاكره وأجهزته وتحديث مجاميع تقييم الكتب، فكان

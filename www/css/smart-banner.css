@@ -1,63 +1,85 @@
-/* بانر ذكي متكيف — Gemini Neon مرتفع، هوية Garnet الحالية الأخف #C4324B */
-.site-banner,.saad-header,.app-banner,.site-header{transition:opacity 180ms ease}
-.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner,.site-header .header-island{transition:min-block-size 180ms ease,padding 180ms ease,background-color 180ms ease}
-.banner-logo-link,.header-brand,.banner-logo-btn,.brand-cluster{transition:transform 180ms ease;transform-origin:right center}
+/* بانر ذكي متكيف — هوية SAAD الورقية/القرمزية الزجاجية العائمة (#C4324B) */
+html{scroll-padding-top:calc(var(--header-height,78px) + var(--safe-top,0px) + 18px)}
+.site-banner,.saad-header,.app-banner,.site-header{transition:transform 260ms cubic-bezier(.22,1,.36,1),opacity 220ms ease}
+.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner,.site-header .header-island{transition:transform 240ms cubic-bezier(.22,1,.36,1),background-color 220ms ease,box-shadow 220ms ease}
+.banner-logo-link,.header-brand,.banner-logo-btn,.brand-cluster{transition:transform 220ms cubic-bezier(.22,1,.36,1);transform-origin:right center}
 html[dir="ltr"] .banner-logo-link,html[dir="ltr"] .header-brand,html[dir="ltr"] .banner-logo-btn,html[dir="ltr"] .brand-cluster{transform-origin:left center}
-[data-banner-mode="compact"] .banner-inner,[data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .banner-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:52px!important;padding-block:4px!important}
-[data-banner-mode="compact"] .banner-logo-link,[data-banner-mode="compact"] .header-brand,[data-banner-mode="compact"] .banner-logo-btn,[data-banner-mode="compact-route"] .banner-logo-link,[data-banner-mode="compact-route"] .header-brand,[data-banner-mode="compact-route"] .banner-logo-btn{transform:scale(.8)}
+
+/* لا تغيير في ارتفاع التدفق أثناء التمرير: صفر قفز في المحتوى أسفل الهيدر */
+[data-banner-mode="compact"] .banner-inner,[data-banner-mode="compact-route"] .banner-inner{min-block-size:52px!important;padding-block:4px!important}
+[data-banner-mode="compact"] .banner-logo-link,[data-banner-mode="compact"] .banner-logo-btn,[data-banner-mode="compact-route"] .banner-logo-link,[data-banner-mode="compact-route"] .banner-logo-btn{transform:scale(.9)}
 [data-banner-mode="focus"] #btn-store-theme,[data-banner-mode="focus"] #btn-open-smart-search,[data-banner-mode="focus"] #btn-saad-theme,[data-banner-mode="focus"] #btn-kontrol-theme,[data-banner-mode="focus"] #btn-open-search-overlay{display:none!important}
 /*reader-white-fix: إخفاء البانر وحده، لا html الذي يحمل السمة أيضاً*/
 .site-banner[data-banner-mode="hidden"],.saad-header[data-banner-mode="hidden"],.app-banner[data-banner-mode="hidden"],.site-header[data-banner-mode="hidden"]{display:none!important}
+
 /* سلة صريحة دائماً في المتجر، لا داخل الملف الشخصي */
 #btn-banner-cart{position:relative;flex-shrink:0}
 #btn-banner-cart svg{inline-size:22px;block-size:22px}
 #header-cart-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;min-inline-size:18px;block-size:18px;padding-inline:4px;border-radius:999px;background:#A3243A;color:#FFF8F4;font-size:11px;font-weight:700;line-height:18px;text-align:center}
-@media(max-width:380px){
- .site-banner .banner-logo-link{max-width:calc(100vw - 236px)!important}
- .saad-header .header-brand,.app-banner .banner-logo-btn{max-width:calc(100vw - 188px)!important}
- .banner-actions,.header-actions{gap:4px!important}
-}
-@media(prefers-reduced-motion:reduce){.site-banner,.saad-header,.app-banner,.site-header,.banner-logo-link,.header-brand,.banner-logo-btn{transition:none!important}}
-/* شعار أكبر بوضوح — أمر أحمد 2026-12-20: 52←68 مكتب، 46←58 جوال، مضغوط .8←.9 */
-.saad-header .header-inner{min-block-size:78px!important}
-.saad-header .header-brand{height:68px!important;max-width:360px!important}
-.saad-header .header-logo-img{height:100%!important;width:auto;max-width:100%;object-fit:contain}
-[data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:64px!important}
-[data-banner-mode="compact"] .header-brand,[data-banner-mode="compact-route"] .header-brand{transform:scale(.9)}
-@media(max-width:480px){.saad-header .header-inner{min-block-size:72px!important}.saad-header .header-brand{height:58px!important;max-width:none!important}}
-@media(max-width:380px){.saad-header .header-brand{height:54px!important;max-width:none!important}}
 
-/*banner-fit-guard: لا قص ولا أيقونة فارغة في أي سطح*/
-.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;align-items:center;gap:8px;overflow:visible}
-.banner-logo-link,.header-brand,.banner-logo-btn{flex:1 1 auto;min-width:0;overflow:hidden}
-.banner-logo-img,.header-logo-img{max-width:100%!important;object-fit:contain}
+/*banner-fit-guard: شعار واضح كبير بلا قص ولا أيقونة فارغة في أي سطح (360px آمن)*/
+.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;overflow:visible}
+.banner-logo-link,.header-brand,.banner-logo-btn{flex:1 1 auto;min-width:0;display:inline-flex;align-items:center;justify-content:flex-start;padding:0;overflow:visible}
+.banner-logo-img,.header-logo-img{height:100%!important;width:auto;max-width:100%!important;display:block;object-fit:contain}
+.saad-header .header-logo-img{object-position:right center!important;background:transparent!important;border:0!important;box-shadow:none!important}
+html[dir="ltr"] .saad-header .header-logo-img{object-position:left center!important}
 .banner-actions,.header-actions{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-width:0;transform:none!important}
 .banner-circle-btn,.header-circle-btn,.header-avatar-btn{flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;display:grid!important;place-items:center;padding:0;overflow:hidden;position:relative}
 .banner-circle-btn svg,.header-circle-btn svg,.header-avatar-btn svg{width:22px;height:22px;display:block;flex:none}
 .banner-user-avatar,.header-avatar-img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
 .header-avatar-placeholder{display:grid;place-items:center;width:100%;height:100%}
-@media(max-width:480px){.site-banner .banner-logo-link{max-width:calc(100vw - 224px)!important}.saad-header .header-brand,.app-banner .banner-logo-btn{max-width:calc(100vw - 176px)!important}}
+
+/* شعار كنترول الرسمي فقط وأكبر بوضوح وبثبات ارتفاع لمنع القفز */
+.saad-header{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important;padding-inline:12px;padding-block-end:6px;will-change:transform,opacity}
+.saad-header .header-inner{min-block-size:78px!important;padding-block:5px!important;padding-inline:14px!important;border-radius:26px;background:rgba(30,21,25,.58)!important;backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,248,244,.16)!important;box-shadow:0 12px 32px rgba(20,10,14,.28),inset 0 1px 0 rgba(255,255,255,.14)}
+html[data-sfq-theme="light"] .saad-header .header-inner{background:rgba(255,252,248,.66)!important;border-color:rgba(163,36,58,.14)!important;box-shadow:0 12px 32px rgba(126,20,40,.14),inset 0 1px 0 rgba(255,255,255,.75)}
+.saad-header .header-brand{height:68px!important;max-width:360px!important}
+.saad-header .header-circle-btn,.saad-header .header-avatar-btn{background:rgba(255,255,255,.10)!important;border-color:rgba(255,248,244,.18)!important;color:#FFF8F4!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+html[data-sfq-theme="light"] .saad-header .header-circle-btn,html[data-sfq-theme="light"] .saad-header .header-avatar-btn{background:rgba(255,255,255,.55)!important;border-color:rgba(163,36,58,.14)!important;color:#211417!important}
+
+/* أوضاع التكيف الذكي: لا يتغير الارتفاع، بل transform/opacity فقط */
+.saad-header[data-banner-mode="compact"] .header-inner{transform:scale(.988);box-shadow:0 14px 34px rgba(20,10,14,.32),inset 0 1px 0 rgba(255,255,255,.16)}
+html[data-sfq-theme="light"] .saad-header[data-banner-mode="compact"] .header-inner{box-shadow:0 14px 34px rgba(126,20,40,.16),inset 0 1px 0 rgba(255,255,255,.8)}
+.saad-header[data-banner-mode="compact"] .header-brand{transform:scale(.9)}
+.saad-header[data-banner-mode="minimal"] .header-inner{opacity:.94}
+.saad-header[data-banner-mode="minimal"] .header-brand{transform:scale(.88)}
+.saad-header[data-banner-mode="stable"] .header-brand{transform:none}
+
+/* يختفي عند التمرير لأسفل ويعود عند الصعود أو بلوغ الأعلى أو التركيز */
+.saad-header[data-banner-mode="tucked"]{transform:translateY(calc(-100% - 14px));opacity:0;pointer-events:none}
+.saad-header[data-banner-mode="tucked"]:focus-within{transform:none;opacity:1;pointer-events:auto}
+
+/*guest-icon-contrast: أيقونة الضيف الافتراضية واضحة في الليلي والنهاري*/
+.saad-header .header-avatar-placeholder{color:inherit!important}
+.saad-header .header-avatar-placeholder svg{stroke:currentColor}
+
+/* جوال و360px: شعار كامل 58px دون قص مع أزرار لمس 44px متوازنة */
+@media(max-width:480px){
+ .site-banner .banner-logo-link{max-width:calc(100vw - 224px)!important}
+ .app-banner .banner-logo-btn{max-width:calc(100vw - 176px)!important}
+ .saad-header{padding-inline:10px}
+ .saad-header .header-inner{min-block-size:70px!important;padding-inline:10px!important;padding-block:5px!important;gap:6px}
+ .saad-header .header-brand{height:58px!important;max-width:none!important}
+ .saad-header .header-actions{gap:5px!important}
+}
+@media(max-width:380px){
+ .site-banner .banner-logo-link{max-width:calc(100vw - 236px)!important}
+ .app-banner .banner-logo-btn{max-width:calc(100vw - 188px)!important}
+ .saad-header{padding-inline:8px}
+ .saad-header .header-inner{min-block-size:68px!important;padding-inline:8px!important;padding-block:4px!important;gap:6px}
+ .saad-header .header-brand{height:58px!important;max-width:none!important}
+ .banner-actions,.header-actions{gap:4px!important}
+}
 
 /*dock-badge-fit*/
 .morphing-dock{max-width:calc(100vw - 16px)!important;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
 .morphing-dock::-webkit-scrollbar{display:none}
 .book-badge-top{max-width:calc(100% - 64px);white-space:normal;line-height:1.35;text-align:center}
 
-/* بانر زجاجي ذكي 2026-12-21: لا جدار خلف البانر، البانر نفسه زجاجي عائم */
-.saad-header{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important;transition:transform 280ms ease,opacity 220ms ease}
-.saad-header .header-inner{background:rgba(30,21,25,.58)!important;backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,248,244,.16)!important;box-shadow:0 12px 32px rgba(20,10,14,.28),inset 0 1px 0 rgba(255,255,255,.14)}
-html[data-sfq-theme="light"] .saad-header .header-inner{background:rgba(255,252,248,.66)!important;border-color:rgba(163,36,58,.14)!important;box-shadow:0 12px 32px rgba(126,20,40,.14),inset 0 1px 0 rgba(255,255,255,.75)}
-.saad-header .header-circle-btn,.saad-header .header-avatar-btn{background:rgba(255,255,255,.10)!important;border-color:rgba(255,248,244,.18)!important;color:#FFF8F4!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-html[data-sfq-theme="light"] .saad-header .header-circle-btn,html[data-sfq-theme="light"] .saad-header .header-avatar-btn{background:rgba(255,255,255,.55)!important;border-color:rgba(163,36,58,.14)!important;color:#211417!important}
-/* يختفي عند التمرير لأسفل ويعود عند الصعود أو بلوغ الأعلى */
-.saad-header[data-banner-mode="tucked"]{transform:translateY(calc(-100% - 14px));opacity:0;pointer-events:none}
-.saad-header[data-banner-mode="tucked"]:focus-within{transform:none;opacity:1;pointer-events:auto}
-@media(prefers-reduced-motion:reduce){.saad-header{transition:none!important}}
-@media(prefers-reduced-transparency:reduce){.saad-header .header-inner{background:var(--bg-elevated)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
-
-/*guest-icon-contrast: أيقونة الضيف الافتراضية واضحة في الليلي والنهاري*/
-.saad-header .header-avatar-placeholder{color:inherit!important}
-.saad-header .header-avatar-placeholder svg{stroke:currentColor}
-
-/* شعار الكنترول الرسمي بلا صندوق أبيض في الليلي */
-.saad-header .header-logo-img{background:transparent!important;border:0!important;box-shadow:none!important}
+@media(prefers-reduced-motion:reduce){
+ .site-banner,.saad-header,.app-banner,.site-header,.site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner,.site-header .header-island,.banner-logo-link,.header-brand,.banner-logo-btn,.brand-cluster{transition:none!important}
+ .saad-header[data-banner-mode="compact"] .header-inner{transform:none}
+}
+@media(prefers-reduced-transparency:reduce){
+ .saad-header .header-inner{background:var(--bg-elevated)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+}

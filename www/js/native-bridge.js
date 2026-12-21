@@ -585,6 +585,132 @@ export const BackButton = {
 let notificationsInitialized = false;
 let notificationTopics = ["saad_all", "new_books", "app_updates"];
 let pushRegistered = false;
+let richNotifCounter = 0;
+
+export function generateGeneralNotifId() {
+  richNotifCounter = (richNotifCounter + 1) & 0x3f;
+  return 20000 + ((Date.now() & 0x3fffffff) % 500000) * 100 + richNotifCounter;
+}
+
+export function safeExternalHttpsUrl(rawUrl) {
+  const str = String(rawUrl || "").trim();
+  if (!str || /[\u0000-\u001F\u007F]/.test(str)) return "";
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== "https:" || !parsed.hostname) return "";
+    return parsed.toString();
+  } catch (_) {
+    return "";
+  }
+}
+
+export function extractNotificationImageUrl(notif = {}) {
+  const data = notif?.data && typeof notif.data === "object" ? notif.data : (notif || {});
+  const candidates = [
+    data.imageUrl,
+    data.coverUrl,
+    data.image,
+    notif?.imageUrl,
+    notif?.image,
+    notif?.bigPicture
+  ];
+  for (const c of candidates) {
+    const safe = safeExternalHttpsUrl(c);
+    if (safe) return safe;
+  }
+  return "";
+}
+
+const APP_DEEP_LINK_PATHS = new Set([
+  "book", "author", "podcast", "episode", "bundle", "package",
+  "packages", "subscriptions", "offers", "discover", "library",
+  "settings", "my-works", "read", "continue-reading",
+  "continue-podcast", "import-local", "search"
+]);
+
+function safeNotifId(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.includes("..") || /[\u0000-\u001F\u007F\s<>"'`\\]/.test(s) || /^[a-z][a-z0-9+.-]*:/i.test(s)) {
+    return "";
+  }
+  return s.slice(0, 200);
+}
+
+function resolveSingleUrlCandidate(rawCandidate) {
+  const str = String(rawCandidate || "").trim();
+  if (!str || /[\u0000-\u001F\u007F]/.test(str) || str.startsWith("//")) {
+    return { kind: "none" };
+  }
+
+  // Internal relative path (/book/.. or book/..)
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(str)) {
+    const internal = sanitizeInternalRoute(str);
+    return internal ? { kind: "internal", route: internal } : { kind: "none" };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch (_) {
+    return { kind: "none" };
+  }
+
+  const proto = parsed.protocol.toLowerCase();
+  if (proto === "saad:") {
+    const route = sanitizeInternalRoute(DeepLinksBridge.parseAppUrlToRoute(str));
+    return route ? { kind: "internal", route } : { kind: "none" };
+  }
+
+  // Reject non-https schemes (http:, javascript:, file:, intent:, content:, data:, vbscript:, ...)
+  if (proto !== "https:") return { kind: "none" };
+
+  const host = parsed.hostname.toLowerCase();
+  const isApiHost = host === "api.safaqatkitabiya.com";
+  const isSafaqatHost =
+    host === "safaqatkitabiya.com" ||
+    host === "www.safaqatkitabiya.com" ||
+    host === "app.safaqatkitabiya.com" ||
+    host.endsWith(".safaqatkitabiya.com");
+
+  if (isSafaqatHost) {
+    const pathLower = parsed.pathname.toLowerCase();
+    const firstSeg = pathLower.replace(/^\/+/, "").split("/")[0] || "";
+    const looksLikeBinaryDownload =
+      pathLower.startsWith("/public/apk/") ||
+      pathLower.endsWith(".apk") ||
+      pathLower.endsWith(".aab");
+    if (!looksLikeBinaryDownload && (!isApiHost || APP_DEEP_LINK_PATHS.has(firstSeg))) {
+      const route = sanitizeInternalRoute(DeepLinksBridge.parseAppUrlToRoute(str));
+      if (route) return { kind: "internal", route };
+    }
+  }
+
+  const safeExt = safeExternalHttpsUrl(parsed.toString());
+  return safeExt ? { kind: "external", url: safeExt } : { kind: "none" };
+}
+
+export function resolveNotificationTarget(rawData) {
+  if (!rawData || typeof rawData !== "object") return { kind: "none" };
+
+  const directRoute = sanitizeInternalRoute(rawData.route);
+  if (directRoute) return { kind: "internal", route: directRoute };
+
+  const bookId = safeNotifId(rawData.bookId);
+  if (bookId) return { kind: "internal", route: `book/${encodeURIComponent(bookId)}` };
+
+  const episodeId = safeNotifId(rawData.episodeId);
+  if (episodeId) return { kind: "internal", route: `episode/${encodeURIComponent(episodeId)}` };
+
+  const podcastId = safeNotifId(rawData.podcastId);
+  if (podcastId) return { kind: "internal", route: `podcast/${encodeURIComponent(podcastId)}` };
+
+  for (const candidate of [rawData.url, rawData.link]) {
+    const resolved = resolveSingleUrlCandidate(candidate);
+    if (resolved.kind !== "none") return resolved;
+  }
+
+  return { kind: "none" };
+}
 
 async function registerPushIfGranted(nb) {
   if (!nb?.isNative || !nb.PushNotifications || pushRegistered) return false;
@@ -599,6 +725,29 @@ async function registerPushIfGranted(nb) {
 }
 
 export const NotificationsBridge = {
+  async openExternalUrl(rawUrl, { onToast } = {}) {
+    const safeUrl = safeExternalHttpsUrl(rawUrl);
+    if (!safeUrl) {
+      onToast?.("الرابط غير صالح أو غير آمن للفتح.", "warning");
+      return false;
+    }
+    const nb = getNativeBridge();
+    if (nb?.isNative && nb.SaadNative?.openExternalUrl) {
+      try {
+        const res = await nb.SaadNative.openExternalUrl({ url: safeUrl });
+        if (res?.opened === true) return true;
+      } catch (_) {}
+      onToast?.("تعذر فتح الرابط الخارجي على هذا الجهاز.", "warning");
+      return false;
+    }
+    try {
+      const win = typeof window !== "undefined" ? window.open(safeUrl, "_blank", "noopener,noreferrer") : null;
+      if (win) return true;
+    } catch (_) {}
+    onToast?.("تعذر فتح الرابط الخارجي حالياً.", "warning");
+    return false;
+  },
+
   async requestPermissions() {
     const nb = getNativeBridge();
     if (nb?.isNative) {
@@ -624,13 +773,30 @@ export const NotificationsBridge = {
     return false;
   },
 
-  async init({ topic = "saad_all", topics = null, onNavigateRoute } = {}) {
+  async init({ topic = "saad_all", topics = null, onNavigateRoute, onToast } = {}) {
     notificationTopics = [...new Set([topic, ...(topics || []), "saad_all", "new_books", "app_updates"].filter(Boolean))];
     if (notificationsInitialized) return;
     notificationsInitialized = true;
 
     const nb = getNativeBridge();
     if (!nb?.isNative) return;
+
+    const dispatchTarget = (rawData) => {
+      const target = resolveNotificationTarget(rawData);
+      if (target.kind === "none") return;
+      const run = () => {
+        if (target.kind === "internal") {
+          if (typeof onNavigateRoute === "function") onNavigateRoute(target.route);
+        } else if (target.kind === "external") {
+          NotificationsBridge.openExternalUrl(target.url, { onToast }).catch(() => {});
+        }
+      };
+      if (typeof window !== "undefined" && typeof window.SaadBiometricPrivacy?.gateAfterUnlock === "function") {
+        window.SaadBiometricPrivacy.gateAfterUnlock(run);
+      } else {
+        run();
+      }
+    };
 
     try {
       if (nb.LocalNotifications?.createChannel) {
@@ -645,11 +811,24 @@ export const NotificationsBridge = {
       }
 
       nb.LocalNotifications?.addListener("localNotificationActionPerformed", (ev) => {
-        const route = sanitizeInternalRoute(ev?.notification?.extra?.route);
-        if (route && typeof onNavigateRoute === "function") {
-          onNavigateRoute(route);
-        }
+        dispatchTarget(ev?.notification?.extra || {});
       });
+    } catch (_) {}
+
+    try {
+      if (nb.SaadNative?.addListener) {
+        nb.SaadNative.addListener("nativeEvent", (d) => {
+          if (d?.type === "notificationTapped") {
+            dispatchTarget({ route: d.route, link: d.link, url: d.url });
+          }
+        });
+      }
+      if (nb.SaadNative?.consumePendingNotificationTarget) {
+        const pending = await nb.SaadNative.consumePendingNotificationTarget().catch(() => null);
+        if (pending?.hasTarget) {
+          dispatchTarget({ route: pending.route, link: pending.link, url: pending.url });
+        }
+      }
     } catch (_) {}
 
     try {
@@ -659,42 +838,72 @@ export const NotificationsBridge = {
         await registerPushIfGranted(nb).catch(() => {});
 
         nb.PushNotifications.addListener("pushNotificationReceived", (ev) => {
-          // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً
+          // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً مع الصورة والرابط
           const n = ev?.notification || ev || {};
-          const safeRoute = sanitizeInternalRoute(n.data?.route) || (n.data?.type === "app_update" ? "settings" : "podcast?tab=inbox");
-          NotificationsBridge.showLocal({ title: n.title || "SAAD", body: n.body || "", route: safeRoute }).catch(() => {});
+          const data = n.data && typeof n.data === "object" ? n.data : {};
+          const target = resolveNotificationTarget(data);
+          const fallbackRoute = data.type === "app_update" ? "settings" : "podcast?tab=inbox";
+          const route = target.kind === "internal" ? target.route : (target.kind === "external" ? "" : fallbackRoute);
+          const link = target.kind === "external" ? target.url : "";
+          const imageUrl = extractNotificationImageUrl(n);
+          NotificationsBridge.showLocal({
+            title: n.title || "SAAD",
+            body: n.body || "",
+            route,
+            link,
+            imageUrl
+          }).catch(() => {});
         });
         nb.PushNotifications.addListener("pushNotificationActionPerformed", (ev) => {
           const data = ev?.notification?.data || {};
-          const targetRoute =
-            sanitizeInternalRoute(data.route) ||
-            (data.bookId ? `book/${encodeURIComponent(data.bookId)}` : "") ||
-            (data.episodeId ? `episode/${encodeURIComponent(data.episodeId)}` : "") ||
-            (data.podcastId ? `podcast/${encodeURIComponent(data.podcastId)}` : "") ||
-            (data.url ? DeepLinksBridge.parseAppUrlToRoute(data.url) : "");
-          if (targetRoute && typeof onNavigateRoute === "function") {
-            onNavigateRoute(targetRoute);
-          }
+          dispatchTarget(data);
         });
       }
     } catch (_) {}
   },
 
-  async showLocal({ title = "SAAD", body = "", route = "podcast?tab=inbox", id } = {}) {
+  async showLocal({ title = "SAAD", body = "", route = "podcast?tab=inbox", link = "", imageUrl = "", id } = {}) {
     const nb = getNativeBridge();
+    const safeRoute = sanitizeInternalRoute(route);
+    const safeLink = safeExternalHttpsUrl(link);
+    const linkAsInternal = !safeRoute && !safeLink ? resolveSingleUrlCandidate(link) : { kind: "none" };
+    const finalRoute = safeRoute || (linkAsInternal.kind === "internal" ? linkAsInternal.route : "");
+    const finalLink = safeLink || (linkAsInternal.kind === "external" ? linkAsInternal.url : "");
+    const safeImage = safeExternalHttpsUrl(imageUrl);
+    const numericId = Number(id);
+    const notifId = Number.isFinite(numericId) && numericId >= 20000
+      ? Math.floor(numericId)
+      : generateGeneralNotifId();
+
+    if (nb?.isNative && nb.SaadNative?.showRichNotification) {
+      try {
+        const res = await nb.SaadNative.showRichNotification({
+          title,
+          body,
+          imageUrl: safeImage,
+          route: finalRoute,
+          link: finalLink,
+          id: notifId
+        });
+        if (res?.shown === true) return true;
+      } catch (_) {}
+    }
 
     if (nb?.isNative && nb.LocalNotifications) {
       try {
         const perm = await nb.LocalNotifications.checkPermissions();
         if (perm?.display !== "granted") return false;
+        const extra = {};
+        if (finalRoute) extra.route = finalRoute;
+        if (finalLink) extra.link = finalLink;
         await nb.LocalNotifications.schedule({
           notifications: [
             {
-              id: Number(id || Math.floor(Date.now() % 2147483000)),
+              id: notifId,
               title,
               body,
               channelId: NOTIF_CHANNEL_ID,
-              extra: { route }
+              extra
             }
           ]
         });
@@ -706,7 +915,7 @@ export const NotificationsBridge = {
 
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
       try {
-        new Notification(title, { body });
+        new Notification(title, { body, ...(safeImage ? { icon: safeImage } : {}) });
         return true;
       } catch (_) {}
     }
@@ -725,7 +934,11 @@ const ALLOWED_INTERNAL_ROUTES = new Set([
 ]);
 
 export function sanitizeInternalRoute(rawRoute) {
-  const clean = String(rawRoute || "").trim().replace(/^#?\/+/, "");
+  const raw = String(rawRoute || "").trim();
+  if (!raw || raw.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.includes("..") || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return "";
+  }
+  const clean = raw.replace(/^#?\/+/, "");
   if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith("//") || clean.includes("..")) {
     return "";
   }

@@ -587,7 +587,23 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       .sort(function (a, b) { return b.score - a.score; });
   }
   function buildQuoteQueue() {
-    /* خلط موزون بلا إحلال: الأعلى ذوقاً يميل للتقدم، ولا تكرار حتى نهاية الدورة */
+    /* ذوق على الجهاز فقط: يحترم إيقاف التخصيص وإعادة الضبط ووضع الأطفال والتنوع */
+    if (window.SaadPrefsEngine && typeof window.SaadPrefsEngine.rankQuotes === "function") {
+      quoteQueue = window.SaadPrefsEngine.rankQuotes(state.quotes.slice(), {
+        lang: uiLang(),
+        seenIds: quoteSeen,
+        lastId: quoteLastId
+      });
+      if (!quoteQueue.length && state.quotes.length) {
+        quoteSeen = {};
+        quoteQueue = window.SaadPrefsEngine.rankQuotes(state.quotes.slice(), {
+          lang: uiLang(),
+          seenIds: {},
+          lastId: quoteLastId
+        });
+      }
+      return quoteQueue;
+    }
     var ranked = rankedQuotes();
     var unseen = ranked.filter(function (x) { return !quoteSeen[x.q.id]; });
     if (!unseen.length && ranked.length) { quoteSeen = {}; unseen = ranked; }
@@ -1609,6 +1625,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
       window.visualViewport.addEventListener("scroll", syncChatHeight);
     }
     window.addEventListener("saad:langchange", function () { var q = quoteNode(); if (q) q.dataset.quoteSig = ""; buildQuoteQueue(); paintQuote(true); paint(); syncDock(); });
+    window.addEventListener("saad:prefs-changed", function () { loadQuotePrefs(); var q = quoteNode(); if (q) q.dataset.quoteSig = ""; buildQuoteQueue(); paintQuote(true); });
     window.SafaqatAssistant = { open: function () { toggleAssistant(); }, mode: MODE, language: uiLang,
       quotes: { current: currentQuote, ranked: function () { return rankedQuotes().map(function (x) { return { quote: x.q, score: x.score }; }); },
         next: function () { advanceQuote(); paintQuote(true); return currentQuote(); },

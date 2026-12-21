@@ -6,7 +6,9 @@ import { DeepLinksShortcuts } from "./modules/deep-links-shortcuts.js";
 import { DownloadsRemindersStorage } from "./modules/downloads-reminders-storage.js";
 import { StatsEngine } from "./modules/stats-engine.js";
 import { BiometricPrivacy } from "./modules/biometric-privacy.js";
+import { BIOMETRIC_SYNC_EVENT, syncBiometricCredentialMarker } from "./fateful-gate.js";
 import { SystemTouches } from "./modules/system-touches.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -2302,6 +2304,24 @@ function unlockAppUi() {
 
 async function enforceBiometricLockIfNeeded() {
   if (appUnlocked) return true;
+  const nb = getNativeBridge();
+  if (nb?.isNative && nb.SaadNative?.securityGetStatus) {
+    const sec = await nb.SaadNative.securityGetStatus().catch(() => null);
+    if (sec && typeof sec.biometricLockEnabled === "boolean") {
+      if (sec.biometricLockEnabled) {
+        syncBiometricCredentialMarker(true, { isNative: true });
+        if (!Store.prefs.appBiometricLock) {
+          updatePreferences({ appBiometricLock: true }).catch(() => {});
+        }
+      } else if (Store.prefs.appBiometricLock) {
+        syncBiometricCredentialMarker(false, { isNative: true });
+        updatePreferences({ appBiometricLock: false }).catch(() => {});
+      }
+      // Native Task 11 veil already guards Android launch/relock; avoid double prompt.
+      unlockAppUi();
+      return true;
+    }
+  }
   if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) {
     unlockAppUi();
     return true;
@@ -2336,6 +2356,9 @@ async function enforceBiometricLockIfNeeded() {
 }
 
 function initBiometricRelockListeners() {
+  const nb = getNativeBridge();
+  // On native Android, SaadBiometricLockManager handles pause/resume relock natively.
+  if (nb?.isNative && nb.SaadNative?.securityGetStatus) return;
   const onBackground = () => {
     if (Store.prefs.appBiometricLock && Biometrics.hasCredential("app")) {
       lastBackgroundAtMs = Date.now();
@@ -2355,7 +2378,6 @@ function initBiometricRelockListeners() {
     if (document.hidden) onBackground();
     else onForeground();
   });
-  const nb = getNativeBridge();
   nb?.App?.addListener?.("appStateChange", ({ isActive }) => {
     if (isActive) onForeground();
     else onBackground();
@@ -2980,7 +3002,13 @@ async function bootstrap() {
   DownloadsRemindersStorage.init(getAppContext());
   StatsEngine.init(getAppContext());
   BiometricPrivacy.init(getAppContext());
+  window.addEventListener(BIOMETRIC_SYNC_EVENT, (ev) => {
+    if (typeof ev?.detail?.enabled === "boolean") {
+      Store.prefs = { ...Store.prefs, appBiometricLock: ev.detail.enabled };
+    }
+  });
   SystemTouches.init(getAppContext());
+  PreferencesEngine.init(Store, isKidsModeActive);
   applyAppChrome();
   refreshIcons(document.body);
 
@@ -2998,15 +3026,22 @@ async function bootstrap() {
 
   await renderCurrentRoute({ restoreScroll: false });
 
+  // ضمان تحديث حالة القفل الأصلي قبل استهلاك روابط/إشعارات البدء البارد
+  await BiometricPrivacy.refreshStatus?.().catch(() => {});
+
   // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
+  const routeFromBridge = async (targetRoute) => {
+    if (!(await DeepLinksShortcuts.handleRoute(targetRoute))) navigate(targetRoute);
+  };
   DeepLinksBridge.init({
-    onRoute: async (targetRoute) => { if (!(await DeepLinksShortcuts.handleRoute(targetRoute))) navigate(targetRoute); },
+    onRoute: routeFromBridge,
     onIncomingFile: (fileObj) => handleIncomingExternalFile(fileObj)
   }).catch(() => {});
 
   NotificationsBridge.init({
     topic: "saad_all", topics: ["new_books", "app_updates"],
-    onNavigateRoute: (targetRoute) => navigate(targetRoute)
+    onNavigateRoute: routeFromBridge,
+    onToast: (msg, variant) => showToast(msg, variant)
   }).catch(() => {});
 
   consumePendingRedirectAuth().catch(() => {});

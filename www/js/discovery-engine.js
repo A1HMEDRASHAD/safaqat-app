@@ -52,6 +52,7 @@ import {
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
 import { shareContent } from "./modules/file-gateways.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -175,35 +176,51 @@ function buildPersonalizedRows(books) {
   const rows = [];
   if (books.length === 0) return rows;
 
-  const affinity = buildUserAffinityProfile(books);
-  const hasPersonalSignals =
-    affinity.catWeights.size > 0 || affinity.authorWeights.size > 0 || affinity.tagWeights.size > 0;
+  const taste = PreferencesEngine.getActiveTasteProfile(books);
+  const activePersonal = Boolean(taste.active && taste.hasSignals);
 
-  const recommended = [...books]
-    .sort((a, b) => scoreBookForUser(b, affinity) - scoreBookForUser(a, affinity))
-    .slice(0, 10);
+  const ranked = PreferencesEngine.rankBooksWithDiversity(books, taste, {
+    readingProgress: Store.readingProgress,
+    limit: 10,
+    exploreEvery: 5
+  });
 
-  if (recommended.length > 0) {
+  if (ranked.length > 0) {
     rows.push({
       id: "for_you",
-      title: hasPersonalSignals ? "مختارات على ذوقك" : "مختارات SAAD",
+      title: activePersonal ? PreferencesEngine.tr("prefs.for_you") : PreferencesEngine.tr("prefs.saad_picks"),
       icon: "sparkles",
-      books: recommended
+      subtitle: taste.active ? "" : (taste.isKids ? "" : PreferencesEngine.tr("prefs.off_badge")),
+      books: ranked.map((x) => x.book),
+      reasons: new Map(ranked.map((x) => [x.book.id, x.reason]))
     });
   }
 
-  const activeIds = getReadOrActiveBookIds();
-  const anchorId = activeIds[0] || Store.favorites[0] || "";
-  const anchorBook = anchorId ? books.find((b) => b.id === anchorId) : null;
-  if (anchorBook) {
-    const similar = getSimilarBooks(anchorBook, books, 8);
-    if (similar.length > 0) {
-      rows.push({
-        id: "because_you_read",
-        title: `لأنك تفاعلت مع «${anchorBook.title}»`,
-        icon: "compass",
-        books: similar
-      });
+  if (taste.active) {
+    if (taste.readAnchor?.book) {
+      const anchorBook = taste.readAnchor.book;
+      const similar = getSimilarBooks(anchorBook, books, 8);
+      if (similar.length > 0) {
+        rows.push({
+          id: "because_you_read",
+          title: PreferencesEngine.tr("prefs.because_read_title", { title: anchorBook.title }),
+          icon: "compass",
+          books: similar
+        });
+      }
+    } else if (taste.listenAnchor?.title) {
+      const listenMatches = ranked
+        .filter((x) => x.reason?.type === "listened")
+        .slice(0, 8)
+        .map((x) => x.book);
+      if (listenMatches.length > 0) {
+        rows.push({
+          id: "because_you_listened",
+          title: PreferencesEngine.tr("prefs.because_listened_title", { title: taste.listenAnchor.title }),
+          icon: "headphones",
+          books: listenMatches
+        });
+      }
     }
   }
 
@@ -254,7 +271,7 @@ function getDerivedCategories(books) {
 }
 
 function filterAndSortBooks(books) {
-  const affinity = buildUserAffinityProfile(books);
+  const taste = PreferencesEngine.getActiveTasteProfile(books);
 
   const filtered = books.filter((b) => {
     if (discoverState.category !== "all") {
@@ -286,18 +303,22 @@ function filterAndSortBooks(books) {
     }
   });
 
-  return filtered.sort((a, b) => {
-    if (discoverState.sortBy === "newest") return b.createdMs - a.createdMs;
-    if (discoverState.sortBy === "top_rated") {
-      return Number(b.ratingAvg || 0) - Number(a.ratingAvg || 0) || Number(b.ratingCount || 0) - Number(a.ratingCount || 0);
-    }
-    if (discoverState.sortBy === "most_active") {
+  if (discoverState.sortBy === "newest") return filtered.sort((a, b) => b.createdMs - a.createdMs);
+  if (discoverState.sortBy === "top_rated") {
+    return filtered.sort((a, b) => Number(b.ratingAvg || 0) - Number(a.ratingAvg || 0) || Number(b.ratingCount || 0) - Number(a.ratingCount || 0));
+  }
+  if (discoverState.sortBy === "most_active") {
+    return filtered.sort((a, b) => {
       const actA = Number(a.readsCount || 0) * 3 + Number(a.favoritesCount || 0) * 4 + Number(a.viewsCount || 0);
       const actB = Number(b.readsCount || 0) * 3 + Number(b.favoritesCount || 0) * 4 + Number(b.viewsCount || 0);
       return actB - actA;
-    }
-    return scoreBookForUser(b, affinity) - scoreBookForUser(a, affinity);
-  });
+    });
+  }
+  return PreferencesEngine.rankBooksWithDiversity(filtered, taste, {
+    readingProgress: Store.readingProgress,
+    limit: filtered.length,
+    exploreEvery: 6
+  }).map((x) => x.book);
 }
 
 /* ============================================================================
@@ -578,12 +599,22 @@ function resolveAuthorRouteId(authorId, authorName) {
   return byName?.id || authorId || authorName;
 }
 
-function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true } = {}) {
+function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true, reason = null } = {}) {
   const cover = getBookCoverUrl(book);
   const isFav = Store.favorites.includes(book.id);
   const prog = Store.readingProgress[book.id];
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
   const full = canReadBookFull(book);
+  const reasonTag =
+    reason && (reason.type === "read" || reason.type === "listened" || reason.type === "explore")
+      ? `<span class="stat-pill neutral prefs-reason-pill" style="width:fit-content;font-size:0.68rem;padding:2px 8px;margin-top:2px;">${ctx.escapeHtml(
+          reason.type === "read"
+            ? PreferencesEngine.tr("prefs.because_read")
+            : reason.type === "listened"
+            ? PreferencesEngine.tr("prefs.because_listened")
+            : PreferencesEngine.tr("prefs.explore_pick")
+        )}</span>`
+      : "";
 
 
   return `
@@ -631,6 +662,7 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
               : ""
           }
         </div>
+        ${reasonTag}
       </div>
     </article>
   `;
@@ -1005,6 +1037,7 @@ export async function renderDiscover(container, ctx, params) {
               <div class="section-title-group">
                 <i data-lucide="${row.icon}" class="section-title-icon"></i>
                 <h2 class="section-title">${ctx.escapeHtml(row.title)}</h2>
+                ${row.subtitle ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(row.subtitle)}</span>` : ""}
               </div>
               <button type="button" class="section-action-btn" data-row-sort="${row.id}">
                 <span>عرض الكل</span>
@@ -1012,7 +1045,7 @@ export async function renderDiscover(container, ctx, params) {
               </button>
             </div>
             <div class="books-rail">
-              ${row.books.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true })).join("")}
+              ${row.books.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true, reason: row.reasons?.get(b.id) || null })).join("")}
             </div>
           </section>
         `
