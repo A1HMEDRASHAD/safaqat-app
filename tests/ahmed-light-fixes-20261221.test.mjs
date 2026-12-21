@@ -16,7 +16,7 @@ test("profile PIN accepts exactly 4 digits", () => {
 
 test("language capsules equal in one row, count pill never wraps", () => {
   assert.match(css, /#saad-lang-row\{flex-direction:column/);
-  assert.match(css, /\.saad-lang-capsules\{display:grid;grid-template-columns:repeat\(3,1fr\)/);
+  assert.match(css, /\.saad-lang-capsules\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css, /\.stat-pill\{white-space:nowrap;flex:none\}/);
 });
 

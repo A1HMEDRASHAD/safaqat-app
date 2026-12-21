@@ -929,7 +929,7 @@ mark.saad-search-hit {
 .reader-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 35;
+  z-index: 40;
   background: rgba(16, 12, 11, 0.44);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -1226,5 +1226,5 @@ html[data-sfq-theme="dark"] .reader-loading-title,html[data-sfq-theme="dark"] .r
 .reader-page-placeholder{min-height:300px;color:inherit}
 
 .saad-cloud-shield-active .reader-stage,.saad-cloud-shield-active .reader-viewport{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.saad-shield-curtain{position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem;background:rgba(20,14,16,.88);color:#F5ECE6;backdrop-filter:blur(14px);font-size:1.05rem;line-height:1.9}
+.saad-shield-curtain{position:absolute;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem;background:rgba(20,14,16,.88);color:#F5ECE6;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:1.05rem;line-height:1.9}
 @media print{.saad-cloud-shield-active{display:none!important}}

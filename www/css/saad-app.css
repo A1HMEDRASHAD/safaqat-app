@@ -23,7 +23,7 @@
 
   --text-primary: #1F1918;
   --text-secondary: #5B504E;
-  --text-muted: #8A7D7A;
+  --text-muted: #7A6268;
   --text-inverse: #FFFFFF;
 
   --border-hairline: rgba(31, 25, 24, 0.07);
@@ -33,7 +33,7 @@
   /* ألوان الحالات الدلالية */
   --success: #1E7E4C;
   --success-soft: rgba(30, 126, 76, 0.1);
-  --warning: #B76E14;
+  --warning: #9A4406;
   --warning-soft: rgba(183, 110, 20, 0.12);
   --danger: #B91C1C;
   --danger-soft: rgba(185, 28, 28, 0.1);
@@ -62,7 +62,7 @@
   --radius-xl: 32px;
   --radius-pill: 9999px;
 
-  --header-height: 64px;
+  --header-height: 78px;
   --dock-height: 64px;
   /* أندرويد (Capacitor SystemBars) يحقن --safe-area-inset-* لأن env() صفر في WebView؛ الويب/iOS يسقطان إلى env() */
   --saad-inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
@@ -2245,7 +2245,7 @@ svg.lucide {
 .saad-pinpad-key{width:64px;height:64px;border-radius:50%;border:1px solid var(--border,#eadfd8);background:var(--bg-surface,#fff);color:var(--text-primary,#211417);font:700 1.35rem/1 "IBM Plex Sans Arabic",sans-serif;cursor:pointer;transition:.15s}
 .saad-pinpad-key:hover{border-color:var(--brand-500,#c4324b)}
 .saad-pinpad-key:active{transform:scale(.93);background:var(--brand-500,#c4324b);color:#fff}
-.saad-pinpad-back{display:grid;place-items:center;color:var(--brand-600,#a3243a)}
+.saad-pinpad-back{display:grid;place-items:center;color:var(--sfq-brand,var(--brand-600,#a3243a))}
 .saad-pin-recovery-note{padding:14px;border-radius:16px;background:rgba(196,50,75,.08);color:var(--text-secondary);line-height:1.7}
 @media(max-width:360px){.saad-pinpad-grid{grid-template-columns:repeat(3,56px)}.saad-pinpad-key{width:56px;height:56px}}
 

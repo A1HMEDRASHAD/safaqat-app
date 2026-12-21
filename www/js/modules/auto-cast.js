@@ -20,7 +20,7 @@ export const CAST_MSG = {
 
 function bridgeAudioUrl(raw) {
   const clean = String(raw || "").trim();
-  if (!clean || clean.startsWith("file:") || clean.includes("/podcast/audio")) return clean;
+  if (!clean || clean.startsWith("file:") || clean.startsWith("content:") || clean.includes("/podcast/audio")) return clean;
   return `https://api.safaqatkitabiya.com/podcast/audio?url=${encodeURIComponent(clean)}`;
 }
 
@@ -51,7 +51,7 @@ export async function syncAutoCatalog(episodes = []) {
       ? bridgeAudioUrl(ep.audioUrl || ep.streamUrl || ep.enclosureUrl) : "",
     coverUrl: ep.artwork || ep.coverUrl || "",
     positionMs: Math.round(Number(ep.positionMs ?? (Number(ep.currentTime || 0) * 1000)) || 0)
-  })).filter((i) => i.id && i.audioUrl && !i.audioUrl.startsWith("file:"));
+  })).filter((i) => i.id && i.audioUrl && !i.audioUrl.startsWith("file:") && !i.audioUrl.startsWith("content:"));
   if (!items.length) return null;
   return NativeAndroidBridge.podcastSyncAutoCatalog(items).catch(() => null);
 }
@@ -97,26 +97,42 @@ export async function openCastPicker(ctx) {
   const overlay = document.createElement("div");
   overlay.className = "saad-cast-picker";
   overlay.setAttribute("role", "dialog");
-  overlay.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45)";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)";
   const sheet = document.createElement("div");
-  sheet.style.cssText = "width:min(480px,100%);max-height:60dvh;overflow:auto;border-radius:20px 20px 0 0;padding:18px;background:var(--surface,#1f1619);color:var(--text,#f5ece6)";
+  sheet.className = "glass-surface";
+  sheet.style.cssText = "width:min(480px,100%);max-height:60dvh;overflow:auto;border-radius:24px 24px 0 0;padding:18px 18px calc(18px + var(--safe-bottom,0px));background:var(--glass-bg,var(--sfq-surface-raised,#1f1619));backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);border:1px solid var(--glass-border,var(--sfq-border,rgba(245,236,230,.18)));color:var(--sfq-ink,var(--text-primary,#f5ece6))";
+  const closeOverlay = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (ev) => { if (ev.key === "Escape") closeOverlay(); };
+  document.addEventListener("keydown", onKey);
   const title = document.createElement("strong");
   title.textContent = CAST_MSG.cast;
   sheet.appendChild(title);
   for (const route of routes) {
     const b = document.createElement("button");
     b.type = "button";
+    b.className = "btn btn-ghost btn-block";
     b.textContent = route.name || CAST_MSG.cast;
-    b.style.cssText = "display:block;width:100%;min-height:48px;margin-top:10px;border-radius:14px;text-align:start;padding:0 14px";
+    b.style.cssText = "display:flex;justify-content:flex-start;width:100%;min-height:48px;margin-top:10px;border-radius:14px;text-align:start;padding:0 14px";
     b.addEventListener("click", async () => {
+      const origLabel = b.textContent;
+      b.disabled = true;
       b.textContent = CAST_MSG.connecting;
-      await NativeAndroidBridge.podcastCastSelectRoute(route.id).catch(() => {});
-      overlay.remove();
+      const sel = await NativeAndroidBridge.podcastCastSelectRoute(route.id).catch(() => null);
+      if (!sel || sel.selected === false) {
+        b.disabled = false;
+        b.textContent = origLabel;
+        ctx?.showToast?.(CAST_MSG.noDevices, "danger");
+        return;
+      }
+      closeOverlay();
       setTimeout(() => revealCastButton().catch(() => {}), 1500);
     });
     sheet.appendChild(b);
   }
   overlay.appendChild(sheet);
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeOverlay(); });
   document.body.appendChild(overlay);
 }

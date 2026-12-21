@@ -55,7 +55,7 @@ assert.ok(js.indexOf('aria-label="وسوم رائجة"') < js.indexOf('aria-labe
 // زجاج شفاف: كبسولات وشريط عائم بلا شريط خلفه
 assert.match(css, /\.search-bottom-bar \.search-field-shell\{background:rgba\(36,26,30,\.32\)!important;backdrop-filter:blur\(28px\)/);
 assert.match(css, /search-bottom-bar::before,body\.is-search-page \.search-page \.search-bar-row\.search-bottom-bar::after\{content:none!important/);
-assert.match(css, /\.search-voice-lang-chip\.is-active\{background:rgba\(196,50,75,\.55\)!important/);
+assert.match(css, /\.search-voice-lang-chip\.is-active\{background:rgba\(163,36,58,\.90\)!important/);
 
 console.log("saad samsung search OK");
 

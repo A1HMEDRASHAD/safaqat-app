@@ -89,7 +89,7 @@ export const ReaderErgonomics = {
       state.readerOpen = false; observer?.disconnect(); observer = null; releaseAll();
     });
     AppEventBus.on(APP_EVENTS.PODCAST_STATE_CHANGED, (d) => {
-      state.podcastPlaying = d?.state === "playing";
+      state.podcastPlaying = d?.state === "playing" || Boolean(d?.isPlaying ?? d?.playing);
       if (state.readerOpen) applyVolume();
     });
     AppEventBus.on(APP_EVENTS.NATIVE_EVENT_RECEIVED, (d) => {

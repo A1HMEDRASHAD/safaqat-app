@@ -124,9 +124,10 @@ async function saveReminder(patch) {
   reminder = { ...reminder, ...patch };
   savePrefs({ reminder });
   if (reminder.enabled) await NativeAndroidBridge.notificationsRequestPermission().catch(() => null);
-  await NativeAndroidBridge.reminderSetConfig(reminder).catch(() => null);
+  const res = await NativeAndroidBridge.reminderSetConfig(reminder).catch(() => null);
   publish();
-  ctx?.showToast?.(DL_MSG.reminderSaved, "success");
+  if (!isNative() || res) ctx?.showToast?.(DL_MSG.reminderSaved, "success");
+  else ctx?.showToast?.(DL_MSG.downloadFailed, "danger");
 }
 
 function queueHtml() {
@@ -141,13 +142,13 @@ function queueHtml() {
         </div>
       </div>
       ${q.status === "downloading" || q.status === "queued"
-        ? `<button type="button" data-dl-pause="${esc(q.id)}">${DL_MSG.pause}</button>` : ""}
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-dl-pause="${esc(q.id)}" style="min-height:44px">${DL_MSG.pause}</button>` : ""}
       ${q.status === "paused" || q.status === "failed" || q.status === "cancelled"
-        ? `<button type="button" data-dl-resume="${esc(q.id)}">${DL_MSG.resume}</button>` : ""}
+        ? `<button type="button" class="btn btn-soft btn-sm" data-dl-resume="${esc(q.id)}" style="min-height:44px">${DL_MSG.resume}</button>` : ""}
       ${q.status !== "completed"
-        ? `<button type="button" data-dl-cancel="${esc(q.id)}">${DL_MSG.cancel}</button>` : ""}
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-dl-cancel="${esc(q.id)}" style="min-height:44px">${DL_MSG.cancel}</button>` : ""}
       ${q.status === "completed"
-        ? `<button type="button" data-dl-delete="${esc(q.id)}">${DL_MSG.deleteOffline}</button>` : ""}
+        ? `<button type="button" class="btn btn-danger-soft btn-sm" data-dl-delete="${esc(q.id)}" style="min-height:44px">${DL_MSG.deleteOffline}</button>` : ""}
     </div>`).join("");
 }
 function renderQueue() {
@@ -180,34 +181,34 @@ function sectionHtml() {
   const p = prefs();
   const time = `${String(reminder.hour).padStart(2, "0")}:${String(reminder.minute).padStart(2, "0")}`;
   return `
-  <section id="saad-downloads-settings" style="margin:16px;padding:16px;border-radius:20px;background:var(--surface,rgba(128,128,128,.12))">
+  <section id="saad-downloads-settings" class="glass-card" style="margin:16px 0;padding:16px;border-radius:22px">
     <h3 style="margin:0 0 12px">${DL_MSG.section}</h3>
     <label style="display:flex;justify-content:space-between;align-items:center;min-height:48px">
       <span>${DL_MSG.wifiOnly}</span>
-      <input type="checkbox" id="saad-dl-wifi" ${p.wifiOnly ? "checked" : ""} style="width:24px;height:24px">
+      <input type="checkbox" id="saad-dl-wifi" ${p.wifiOnly ? "checked" : ""} style="width:24px;height:24px;accent-color:#C4324B">
     </label>
     <label style="display:flex;justify-content:space-between;align-items:center;min-height:48px">
       <span>${DL_MSG.reminder}</span>
-      <input type="checkbox" id="saad-reminder-enabled" ${reminder.enabled ? "checked" : ""} style="width:24px;height:24px">
+      <input type="checkbox" id="saad-reminder-enabled" ${reminder.enabled ? "checked" : ""} style="width:24px;height:24px;accent-color:#C4324B">
     </label>
     <label style="display:flex;justify-content:space-between;align-items:center;min-height:48px">
       <span>${DL_MSG.reminderTime}</span>
-      <input type="time" id="saad-reminder-time" value="${time}" style="min-height:44px">
+      <input type="time" id="saad-reminder-time" class="field-input" value="${time}" style="min-height:44px;width:auto">
     </label>
     <label style="display:flex;justify-content:space-between;align-items:center;min-height:48px">
       <span>${DL_MSG.skipIfRead}</span>
-      <input type="checkbox" id="saad-reminder-skip" ${reminder.skipIfReadToday ? "checked" : ""} style="width:24px;height:24px">
+      <input type="checkbox" id="saad-reminder-skip" ${reminder.skipIfReadToday ? "checked" : ""} style="width:24px;height:24px;accent-color:#C4324B">
     </label>
-    <button type="button" id="saad-notif-settings" style="min-height:48px;width:100%">${DL_MSG.channelSettings}</button>
+    <button type="button" id="saad-notif-settings" class="btn btn-soft btn-block" style="min-height:48px;margin-top:8px">${DL_MSG.channelSettings}</button>
     <div id="saad-dl-queue">${queueHtml()}</div>
   </section>
-  <section id="saad-storage-settings" style="margin:16px;padding:16px;border-radius:20px;background:var(--surface,rgba(128,128,128,.12))">
+  <section id="saad-storage-settings" class="glass-card" style="margin:16px 0;padding:16px;border-radius:22px">
     <h3 style="margin:0 0 12px">${DL_MSG.storage}</h3>
     <div id="saad-storage-breakdown">${storageHtml()}</div>
     <div style="display:grid;gap:8px;margin-top:12px">
-      <button type="button" data-clear="cache" style="min-height:48px">${DL_MSG.clearCache}</button>
-      <button type="button" data-clear="podcast_downloads" style="min-height:48px">${DL_MSG.clearPodcast}</button>
-      <button type="button" data-clear="cloud_books_offline" style="min-height:48px">${DL_MSG.clearCloud}</button>
+      <button type="button" class="btn btn-ghost btn-block" data-clear="cache" style="min-height:48px">${DL_MSG.clearCache}</button>
+      <button type="button" class="btn btn-ghost btn-block" data-clear="podcast_downloads" style="min-height:48px">${DL_MSG.clearPodcast}</button>
+      <button type="button" class="btn btn-danger-soft btn-block" data-clear="cloud_books_offline" style="min-height:48px">${DL_MSG.clearCloud}</button>
     </div>
   </section>`;
 }
@@ -225,7 +226,7 @@ function bindSection(root) {
     saveReminder({ skipIfReadToday: e.target.checked }));
   root.querySelector("#saad-notif-settings")?.addEventListener("click", () =>
     NativeAndroidBridge.openSystemNotificationSettings().catch(() => null));
-  root.addEventListener("click", async (e) => {
+  const onDelegatedClick = async (e) => {
     const pause = e.target.closest("[data-dl-pause]");
     const resume = e.target.closest("[data-dl-resume]");
     const cancel = e.target.closest("[data-dl-cancel]");
@@ -238,10 +239,18 @@ function bindSection(root) {
     else if (clear) {
       if (clear.dataset.armed !== "1") {
         clear.dataset.armed = "1";
+        if (!clear.dataset.origLabel) clear.dataset.origLabel = clear.textContent;
         clear.textContent = DL_MSG.confirmClear;
-        setTimeout(() => { clear.dataset.armed = ""; }, 4000);
+        setTimeout(() => {
+          if (clear.dataset.armed === "1") {
+            clear.dataset.armed = "";
+            if (clear.dataset.origLabel) clear.textContent = clear.dataset.origLabel;
+          }
+        }, 4000);
         return;
       }
+      clear.dataset.armed = "";
+      if (clear.dataset.origLabel) clear.textContent = clear.dataset.origLabel;
       storage = await NativeAndroidBridge.storageClearCategory(clear.dataset.clear).catch(() => null) || storage;
       NativeAndroidBridge.triggerHaptic("success").catch(() => null);
       ctx?.showToast?.(DL_MSG.cleaned, "success");
@@ -249,7 +258,9 @@ function bindSection(root) {
       return;
     } else return;
     refreshQueue();
-  });
+  };
+  root.querySelector("#saad-downloads-settings")?.addEventListener("click", onDelegatedClick);
+  root.querySelector("#saad-storage-settings")?.addEventListener("click", onDelegatedClick);
 }
 
 function maybeInject() {

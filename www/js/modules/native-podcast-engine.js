@@ -150,15 +150,17 @@ export const NativePodcastEngine = {
     syncAutoCatalog([episode]).catch(() => {});
     return state;
   },
-  async play() { applyState(await NativeAndroidBridge.podcastPlay()); },
-  async pause() { applyState(await NativeAndroidBridge.podcastPause()); },
-  async toggle() { applyState(await NativeAndroidBridge.podcastTogglePlay()); },
+  async play() { const s = await NativeAndroidBridge.podcastPlay().catch(() => null); if (s) applyState(s); },
+  async pause() { const s = await NativeAndroidBridge.podcastPause().catch(() => null); if (s) applyState(s); },
+  async toggle() { const s = await NativeAndroidBridge.podcastTogglePlay().catch(() => null); if (s) applyState(s); },
   async stop() { lastState = null; await NativeAndroidBridge.podcastStop().catch(() => {}); },
   async seekTo(seconds) {
-    applyState(await NativeAndroidBridge.podcastSeekTo(Math.round(Math.max(0, seconds) * 1000)));
+    const s = await NativeAndroidBridge.podcastSeekTo(Math.round(Math.max(0, seconds) * 1000)).catch(() => null);
+    if (s) applyState(s);
   },
   async skipBy(deltaSeconds) {
-    applyState(await NativeAndroidBridge.podcastSkipBy(Math.round(deltaSeconds * 1000)));
+    const s = await NativeAndroidBridge.podcastSkipBy(Math.round(deltaSeconds * 1000)).catch(() => null);
+    if (s) applyState(s);
   },
   async setSpeed(speed) { await NativeAndroidBridge.podcastSetSpeed(speed).catch(() => {}); },
   async setSleepTimer(minutes, endOfEpisode) {

@@ -15,12 +15,12 @@
     if (document.getElementById("saad-gate-banner")) return;
     var el = document.createElement("div");
     el.id = "saad-gate-banner"; el.setAttribute("role", "alert");
-    el.style.cssText = "position:fixed;inset-inline:16px;top:calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);z-index:9999;background:#C4324B;color:#fff;padding:14px 18px;border-radius:20px;font:600 15px system-ui;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.25)";
+    el.style.cssText = "position:fixed;inset-inline:16px;top:calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);z-index:9999;background:rgba(163,36,58,.90);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,255,255,.28);color:#FFF8F4;padding:14px 18px;border-radius:20px;font:600 15px system-ui;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.28)";
     el.textContent = text;
     var close = document.createElement("button");
     close.type = "button"; close.textContent = "إغلاق";
     close.setAttribute("aria-label", "إغلاق التنبيه");
-    close.style.cssText = "display:block;margin:10px auto 0;background:#fff;color:#A3243A;border:0;border-radius:999px;padding:8px 18px;font-weight:700;cursor:pointer";
+    close.style.cssText = "display:block;min-height:44px;margin:10px auto 0;background:rgba(255,248,244,.95);color:#8F1D31;border:0;border-radius:999px;padding:8px 22px;font-weight:700;cursor:pointer";
     close.addEventListener("click", function () { el.remove(); });
     el.appendChild(close);
     document.body.appendChild(el);

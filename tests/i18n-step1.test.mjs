@@ -68,7 +68,7 @@ test("zero-leak: section titles, ratings, taxonomy, no mixed Arabic", () => {
 test("glass dock, glass red capsules, reading-missing pill fits", () => {
   const css = read("../www/css/saad-redesign.css");
   assert.ok(css.includes("blur(30px) saturate(1.7)"), "frosted dock");
-  assert.ok(css.includes("rgba(217,79,103,.84)"), "glass red capsules");
+  assert.ok(css.includes("rgba(163,36,58,.90)"), "glass red capsules");
   assert.ok(css.includes(".stat-pill.reading-missing-pill"), "pill class");
   assert.ok(css.includes("text-wrap:balance"), "balanced two-line wrap");
   const discovery = read("../www/js/discovery-engine.js");

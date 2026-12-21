@@ -50,7 +50,8 @@ import {
   removeRecentSearch,
   revalidateAllOfflineEntitlements,
   updatePreferences
-} from "./core-sync.js?v=20261221logo2";
+} from "./core-sync.js";
+import { saadShareUrl } from "./deep-link-url.js";
 import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
 import {
   haptic,
@@ -61,12 +62,12 @@ import {
   DeepLinksBridge,
   getNativeBridge
 } from "./native-bridge.js";
-import { DiscoveryEngine } from "./discovery-engine.js?v=20261221dl1";
-import { ReaderEngine } from "./reader-engine.js?v=20261221task04";
-import { PodcastEngine } from "./podcast-engine.js?v=20261221podsearch1";
+import { DiscoveryEngine } from "./discovery-engine.js";
+import { ReaderEngine } from "./reader-engine.js";
+import { PodcastEngine } from "./podcast-engine.js";
 import { LibraryEngine } from "./library-engine.js";
-import { AuthorPortal } from "./author-portal.js?v=20261221r2";
-import { SettingsEngine } from "./settings-engine.js?v=20261221delacct1";
+import { AuthorPortal } from "./author-portal.js";
+import { SettingsEngine } from "./settings-engine.js";
 import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
 /* انعكاس ضغطة فوري لكل زر في التطبيق */
@@ -89,7 +90,6 @@ const els = {
   btnCloseAnnouncement: document.getElementById("btn-close-announcement"),
   bannerLogoLink: document.getElementById("banner-logo-link"),
   bannerLogoImg: document.getElementById("banner-logo-img"),
-  bannerLogoFallback: document.getElementById("banner-logo-fallback"),
   btnTheme: document.getElementById("btn-saad-theme"),
   btnOpenSearch: document.getElementById("btn-open-smart-search"),
   btnAccountHub: document.getElementById("btn-account-hub"),
@@ -883,7 +883,7 @@ function initReaderSecurityGuard() {
       requestAnimationFrame(() => {
         if (els.readerRoot.classList.contains("hidden") && !ReaderEngine.isOpen()) {
           ScreenControl.setScreenshotProtection(false).catch(() => {});
-          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: false }).catch(() => {});
+          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: document.documentElement.dataset.sfqTheme === "light" }).catch(() => {});
         }
       });
     }
@@ -2858,7 +2858,7 @@ function bindGlobalEvents() {
   });
   document.getElementById("btn-search-share")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
-    const url = `${location.origin}${location.pathname}#${buildSaadSearchHash()}`;
+    const url = saadShareUrl(buildSaadSearchHash());
     runButtonAction(btn, async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -2986,7 +2986,7 @@ async function bootstrap() {
 
   // الوضع الافتراضي خارج القارئ السحابي: التصوير متاح للتسويق والكتب المحلية
   ScreenControl.setScreenshotProtection(false).catch(() => {});
-  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: false }).catch(() => {});
+  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: document.documentElement.dataset.sfqTheme === "light" }).catch(() => {});
 
   Engines.podcast?.player?.bindContext?.(getAppContext());
 

@@ -291,8 +291,8 @@
   padding: 12px;
   font-weight: 700;
   font-size: 0.86rem;
-  color: var(--crimson-deep);
-  background: linear-gradient(145deg, #FDF2F2, #EFE5DC);
+  color: var(--sfq-brand, var(--crimson-deep));
+  background: linear-gradient(145deg, var(--sfq-brand-soft, #FDF2F2), var(--sfq-surface-raised, #EFE5DC));
 }
 
 .quick-peek-meta {

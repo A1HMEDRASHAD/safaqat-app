@@ -153,7 +153,11 @@ export async function shareContent(item = {}, options = {}) {
     if (native?.shared) return { ok: true, method: "native" };
   }
   if (options.file) return ShareBridge.shareFile({ file: options.file, title, text: options.text || "" });
-  return ShareBridge.shareLink({ title, text: options.text || "", url: options.url || "" });
+  const rawUrl = String(options.url || "").trim();
+  const safeUrl = /^https:\/\//i.test(rawUrl)
+    && !/\.(r2\.dev|cloudflarestorage\.com)|firebasestorage\.googleapis\.com/i.test(rawUrl)
+    ? rawUrl : "";
+  return ShareBridge.shareLink({ title, text: options.text || "", url: safeUrl });
 }
 
 export const FileGateways = {
@@ -161,16 +165,23 @@ export const FileGateways = {
     ctxRef = ctx || ctxRef;
     if (started || !isFeatureEnabled("task05")) return;
     started = true;
+    const intake = (detail) => {
+      if (typeof window !== "undefined" && window.SaadBiometricPrivacy?.isLocked?.()) {
+        window.SaadBiometricPrivacy.gateAfterUnlock(() => handleIncomingPayload(detail));
+        return;
+      }
+      handleIncomingPayload(detail);
+    };
     if (typeof window !== "undefined") {
-      window.addEventListener("saad:incoming-file", (e) => handleIncomingPayload(e.detail));
+      window.addEventListener("saad:incoming-file", (e) => intake(e.detail));
       window.__SAAD_FILE_GATEWAYS__ = { ready: true };
     }
     AppEventBus.on(APP_EVENTS.NATIVE_EVENT_RECEIVED, (d) => {
-      if (d?.type === "incomingFileReady") handleIncomingPayload(d);
+      if (d?.type === "incomingFileReady") intake(d);
     });
     AppEventBus.on(APP_EVENTS.APP_READY, async () => {
       const pending = await NativeAndroidBridge.consumePendingIncomingFile().catch(() => null);
-      if (pending?.hasFile || pending?.errorCode) handleIncomingPayload(pending);
+      if (pending?.hasFile || pending?.errorCode) intake(pending);
       const status = await NativeAndroidBridge.getFileGatewaysStatus().catch(() => null);
       if (typeof window !== "undefined" && status) {
         const books = await LocalVault.listLocalBooks().catch(() => []);

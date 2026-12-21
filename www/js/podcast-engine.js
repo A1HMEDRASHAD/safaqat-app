@@ -1382,8 +1382,9 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
   if (!slot) return;
 
   slot.querySelector("#sw-pod-notifs")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     await togglePodcastNotifications(ctx);
-    e.currentTarget.classList.toggle("on", Boolean(Store.prefs.podcastNotificationsEnabled));
+    btn.classList.toggle("on", Boolean(Store.prefs.podcastNotificationsEnabled));
   });
 
   slot.querySelector("#form-add-rss")?.addEventListener("submit", async (e) => {
@@ -2499,9 +2500,10 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
     ctx.refreshIcons(bodySlot);
 
     bodySlot.querySelector("#sw-pod-auto-delete")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const next = !Store.prefs.podcastAutoDeletePlayed;
       await updatePreferences({ podcastAutoDeletePlayed: next });
-      e.currentTarget.classList.toggle("on", next);
+      btn.classList.toggle("on", next);
       haptic("light");
     });
 

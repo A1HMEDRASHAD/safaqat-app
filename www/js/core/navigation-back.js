@@ -9,7 +9,7 @@ export function initNavigationBack({ navigate, goBack, parseRoute, showToast, ex
   if (started) return;
   started = true;
   AppEventBus.on(APP_EVENTS.BACK_PRESSED, () => {
-    const sheet = document.querySelector(".sheet-root .sheet-card, .sheet-root[aria-modal='true']");
+    const sheet = document.querySelector(".sheet-root:not(.hidden) .sheet-card, .sheet-root:not(.hidden)");
     const searchOpen = parseRoute().page === "search";
     if (sheet && typeof closeSheet === "function") { closeSheet(); return; }
     if (searchOpen) { goBack("discover"); return; }

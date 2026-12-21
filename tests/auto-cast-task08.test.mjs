@@ -32,7 +32,7 @@ test("task08 Android Auto + Cast podcast only, no-GMS safe, prior tasks intact",
   assert.ok(flags.includes("task08: true") && flags.includes("FEATURE_ANDROID_AUTO_CAST: true"));
   for (const loc of ["ar","en","tr"]) {
     const d = JSON.parse(read(`www/locales/${loc}.json`));
-    assert.equal(Object.keys(d.phrases).length, 3621, loc);
+    assert.equal(Object.keys(d.phrases).length, 3652, loc);
     assert.ok(d.phrases["بث إلى جهاز"], loc);
   }
 });

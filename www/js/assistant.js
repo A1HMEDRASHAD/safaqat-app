@@ -1191,7 +1191,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     }
     if (has("مقوله", "اقتباس", "حكمه")) {
       var ranked = rankedQuotes(); var item = ranked.length ? ranked[0].q : null; var loc = item ? quoteText(item) : null;
-      return { text: item ? ("❝ " + loc.text + " ❞" + (loc.author ? " — " + loc.author : "") + (!loc.translated ? " (" + L("", "Arabic", "Arapça") + ")" : "")) : L("المقولات الموثقة تظهر أعلى الصفحة وتتبدل كل دقيقتين.", "Verified quotes appear at the top of the page and rotate periodically.", "Doğrulanmış alıntılar sayfanın üstünde görünür ve belirli aralıklarla değişir.") };
+      return { text: item ? ("« " + loc.text + " »" + (loc.author ? " — " + loc.author : "") + (!loc.translated ? " (" + L("", "Arabic", "Arapça") + ")" : "")) : L("المقولات الموثقة تظهر أعلى الصفحة وتتبدل كل دقيقتين.", "Verified quotes appear at the top of the page and rotate periodically.", "Doğrulanmış alıntılar sayfanın üstünde görünür ve belirli aralıklarla değişir.") };
     }
     if (has("سلام", "مرحبا", "اهلا", "هلا") && q.length < 30) {
       return { text: meta().shortGreeting, actions: navActions("library").concat(navActions("subscriptions")) };

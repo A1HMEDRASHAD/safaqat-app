@@ -42,9 +42,20 @@ const seenPages = new Set();
 
 function locale() {
   try {
-    const l = document.documentElement.lang || localStorage.getItem("saad_locale_v1") || "ar";
+    const l = (typeof window !== "undefined" && window.SaadI18n?.lang?.())
+      || document.documentElement.lang
+      || localStorage.getItem("saad-lang")
+      || "ar";
     return LABELS[l] ? l : "ar";
   } catch (_) { return "ar"; }
+}
+function safeWidgetCoverUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!/^https:\/\//i.test(s)) return "";
+  const lower = s.toLowerCase();
+  if (lower.includes(".r2.dev") || lower.includes("r2.cloudflarestorage.com")
+      || lower.includes("firebasestorage.googleapis.com")) return "";
+  return s;
 }
 export function dayKey(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
@@ -174,7 +185,7 @@ async function syncWidgets(summary = computeSummary(state)) {
         progressPercent: Math.min(100, Math.round(num(prog.percent))),
         currentPage: num(prog.page || prog.currentPage),
         totalPages: num(prog.totalPages),
-        coverUrl: String(book.coverUrl || book.cover || "")
+        coverUrl: safeWidgetCoverUrl(book.coverUrl || book.cover)
         // No excerpt, no file/R2 link: cloud books stay shielded.
       };
     }
@@ -246,12 +257,12 @@ function renderIntoSettings(summary) {
   const bars = summary.last7Days.map((d) =>
     `<span title="${d.date}" style="display:inline-block;width:10px;margin-inline:2px;vertical-align:bottom;height:${Math.max(3, Math.round((d.totalMinutes / max7) * 36))}px;border-radius:3px;background:${d.goalMet ? "#C4324B" : "rgba(196,50,75,.35)"}"></span>`).join("");
   const goalBtns = GOALS.map((g) =>
-    `<button type="button" data-stats-goal="${g}" style="padding:4px 10px;border-radius:999px;border:1px solid rgba(196,50,75,.4);background:${g === summary.dailyGoalMinutes ? "#C4324B" : "transparent"};color:${g === summary.dailyGoalMinutes ? "#fff" : "inherit"}">${g}</button>`).join(" ");
+    `<button type="button" data-stats-goal="${g}" style="min-height:44px;min-width:44px;padding:6px 12px;border-radius:999px;border:1px solid ${g === summary.dailyGoalMinutes ? "rgba(255,255,255,.35)" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.dailyGoalMinutes ? "linear-gradient(150deg,rgba(196,50,75,.92),rgba(143,29,49,.92))" : "var(--glass-bg,transparent)"};color:${g === summary.dailyGoalMinutes ? "#FFF8F4" : "inherit"};cursor:pointer">${g}</button>`).join(" ");
   const pin = NativeAndroidBridge.isNative()
-    ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-        <button type="button" data-pin-widget="reading">${m.widgetReading}</button>
-        <button type="button" data-pin-widget="podcast">${m.widgetPodcast}</button>
-        <button type="button" data-pin-widget="stats">${m.widgetStats}</button></div>`
+    ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="btn btn-soft btn-sm" data-pin-widget="reading" style="min-height:44px">${m.widgetReading}</button>
+        <button type="button" class="btn btn-soft btn-sm" data-pin-widget="podcast" style="min-height:44px">${m.widgetPodcast}</button>
+        <button type="button" class="btn btn-soft btn-sm" data-pin-widget="stats" style="min-height:44px">${m.widgetStats}</button></div>`
     : "";
   box.innerHTML = `
     <div style="margin-top:10px">
@@ -310,14 +321,14 @@ export const StatsEngine = {
       publish();
     });
     AppEventBus.on(APP_EVENTS.PODCAST_STATE_CHANGED, (d) => {
-      podcastPlaying = Boolean(d?.isPlaying || d?.playing);
+      podcastPlaying = d?.state === "playing" || Boolean(d?.isPlaying ?? d?.playing);
       const ep = d?.item || d?.episode;
       if (ep?.id) {
         lastPodcast = { episodeId: String(ep.id), title: ep.title || "",
           showTitle: ep.showTitle || ep.podcastTitle || "",
           isPlaying: podcastPlaying,
           positionMs: num(d?.positionMs), durationMs: num(d?.durationMs),
-          coverUrl: ep.coverUrl || ep.image || "" };
+          coverUrl: safeWidgetCoverUrl(ep.coverUrl || ep.artwork || ep.image || d?.artwork) };
       } else if (lastPodcast) lastPodcast.isPlaying = podcastPlaying;
       if (!podcastPlaying) { tick(); mergeNativeDelta(); }
       publish();
@@ -334,13 +345,14 @@ export const StatsEngine = {
       if (document.visibilityState === "visible") { lastTickMs = Date.now(); mergeNativeDelta(); }
       else tick();
     });
-    if (typeof MutationObserver !== "undefined") {
+    const viewHost = document.getElementById("app-view");
+    if (viewHost && typeof MutationObserver !== "undefined") {
       new MutationObserver(() => {
-        if (document.querySelector(".stats-widget") &&
-            !document.querySelector(".saad-stats-engine")) {
+        if (viewHost.querySelector(".stats-widget") &&
+            !viewHost.querySelector(".saad-stats-engine")) {
           renderIntoSettings(computeSummary(state));
         }
-      }).observe(document.body, { childList: true, subtree: true });
+      }).observe(viewHost, { childList: true });
     }
   },
   summary: () => computeSummary(state || load()),

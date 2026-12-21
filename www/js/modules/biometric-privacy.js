@@ -70,18 +70,18 @@ function sectionHtml() {
   const relock = Number(s.relockTimeoutSec ?? 60);
   const opt = (sec, label) =>
     `<button type="button" data-relock="${sec}" aria-pressed="${relock === sec}"
-      style="min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--border,rgba(128,128,128,.4));${relock === sec ? "background:#C4324B;color:#fff" : ""}">${label}</button>`;
+      style="min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid ${relock === sec ? "rgba(255,255,255,.35)" : "var(--glass-border,rgba(128,128,128,.35))"};${relock === sec ? "background:linear-gradient(150deg,rgba(196,50,75,.92),rgba(143,29,49,.92));color:#FFF8F4" : "background:transparent;color:inherit"}">${label}</button>`;
   return `
-  <section id="saad-security-settings" style="margin:16px;padding:16px;border-radius:20px;background:var(--surface,rgba(128,128,128,.12))">
+  <section id="saad-security-settings" class="glass-card" style="margin:16px 0;padding:16px;border-radius:22px">
     <h3 style="margin:0 0 12px">${SEC_MSG.section}</h3>
     ${isNative() ? "" : `<p>${SEC_MSG.webOnly}</p>`}
     <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px">
       <span>${SEC_MSG.lock}<br><small>${SEC_MSG.lockSub}</small></span>
-      <input type="checkbox" id="saad-sec-lock" ${s.biometricLockEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"}>
+      <input type="checkbox" id="saad-sec-lock" ${s.biometricLockEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"} style="width:22px;height:22px;accent-color:#C4324B">
     </label>
     ${s.hardwareStatus === "not_enrolled" || s.hardwareStatus === "no_hardware"
       ? `<p>${SEC_MSG.notEnrolled}</p>
-         <button type="button" id="saad-sec-setup" style="min-height:48px;width:100%">${SEC_MSG.setupDevice}</button>` : ""}
+         <button type="button" id="saad-sec-setup" class="btn btn-soft btn-block" style="min-height:48px">${SEC_MSG.setupDevice}</button>` : ""}
     <div id="saad-sec-relock" style="display:${s.biometricLockEnabled ? "block" : "none"}">
       <p style="margin:12px 0 8px">${SEC_MSG.relock}</p>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -90,24 +90,29 @@ function sectionHtml() {
     </div>
     <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px">
       <span>${SEC_MSG.recents}<br><small>${SEC_MSG.recentsSub}</small></span>
-      <input type="checkbox" id="saad-sec-recents" ${s.recentsPrivacyEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"}>
+      <input type="checkbox" id="saad-sec-recents" ${s.recentsPrivacyEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"} style="width:22px;height:22px;accent-color:#C4324B">
     </label>
   </section>`;
 }
 
 function bindSection(view) {
   view.querySelector("#saad-sec-lock")?.addEventListener("change", async (e) => {
-    const want = e.target.checked;
-    e.target.disabled = true;
-    const res = await NativeAndroidBridge.securitySetBiometricLock(want).catch(() => null);
-    await refreshStatus();
-    if (res?.success) {
-      NativeAndroidBridge.triggerHaptic("success").catch(() => {});
-      ctx?.showToast?.(want ? SEC_MSG.lockOn : SEC_MSG.lockOff, "success");
-    } else if (res?.reason === "not_enrolled") {
-      ctx?.showToast?.(SEC_MSG.notEnrolled, "warning");
+    const input = e.currentTarget;
+    const want = input.checked;
+    input.disabled = true;
+    try {
+      const res = await NativeAndroidBridge.securitySetBiometricLock(want).catch(() => null);
+      await refreshStatus();
+      if (res?.success) {
+        NativeAndroidBridge.triggerHaptic("success").catch(() => {});
+        ctx?.showToast?.(want ? SEC_MSG.lockOn : SEC_MSG.lockOff, "success");
+      } else if (res?.reason === "not_enrolled") {
+        ctx?.showToast?.(SEC_MSG.notEnrolled, "warning");
+      }
+    } finally {
+      input.disabled = false;
+      rerender(view);
     }
-    rerender(view);
   });
   view.querySelector("#saad-sec-recents")?.addEventListener("change", async (e) => {
     await NativeAndroidBridge.securitySetRecentsPrivacy(e.target.checked).catch(() => null);

@@ -2,6 +2,7 @@
 .site-banner,.saad-header,.app-banner,.site-header{transition:opacity 180ms ease}
 .site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner,.site-header .header-island{transition:min-block-size 180ms ease,padding 180ms ease,background-color 180ms ease}
 .banner-logo-link,.header-brand,.banner-logo-btn,.brand-cluster{transition:transform 180ms ease;transform-origin:right center}
+html[dir="ltr"] .banner-logo-link,html[dir="ltr"] .header-brand,html[dir="ltr"] .banner-logo-btn,html[dir="ltr"] .brand-cluster{transform-origin:left center}
 [data-banner-mode="compact"] .banner-inner,[data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .banner-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:52px!important;padding-block:4px!important}
 [data-banner-mode="compact"] .banner-logo-link,[data-banner-mode="compact"] .header-brand,[data-banner-mode="compact"] .banner-logo-btn,[data-banner-mode="compact-route"] .banner-logo-link,[data-banner-mode="compact-route"] .header-brand,[data-banner-mode="compact-route"] .banner-logo-btn{transform:scale(.8)}
 [data-banner-mode="focus"] #btn-store-theme,[data-banner-mode="focus"] #btn-open-smart-search,[data-banner-mode="focus"] #btn-saad-theme,[data-banner-mode="focus"] #btn-kontrol-theme,[data-banner-mode="focus"] #btn-open-search-overlay{display:none!important}
@@ -23,8 +24,8 @@
 .saad-header .header-logo-img{height:100%!important;width:auto;max-width:100%;object-fit:contain}
 [data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:64px!important}
 [data-banner-mode="compact"] .header-brand,[data-banner-mode="compact-route"] .header-brand{transform:scale(.9)}
-@media(max-width:480px){.saad-header .header-inner{min-block-size:72px!important}.saad-header .header-brand{height:58px!important;max-width:calc(100vw - 176px)!important}}
-@media(max-width:380px){.saad-header .header-brand{height:54px!important;max-width:calc(100vw - 184px)!important}}
+@media(max-width:480px){.saad-header .header-inner{min-block-size:72px!important}.saad-header .header-brand{height:58px!important;max-width:none!important}}
+@media(max-width:380px){.saad-header .header-brand{height:54px!important;max-width:none!important}}
 
 /*banner-fit-guard: لا قص ولا أيقونة فارغة في أي سطح*/
 .site-banner .banner-inner,.saad-header .header-inner,.app-banner .banner-inner{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;align-items:center;gap:8px;overflow:visible}

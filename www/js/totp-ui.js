@@ -13,7 +13,7 @@ const card=`max-width:640px;width:100%;margin:0 auto;box-sizing:border-box;paddi
 const btn=`display:block;background:var(--sfq-brand-strong,#A3243A);color:var(--sfq-brand-ink,#FFF8F4);border:0;border-radius:16px;padding:15px 20px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;width:100%;box-sizing:border-box;margin-top:14px;text-align:center;white-space:normal;overflow-wrap:break-word`;
 const ghost=`${btn};background:var(--sfq-surface,#fff);color:var(--sfq-ink,#211417);border:1.5px solid var(--sfq-text-muted,#7A6268)`;
 const inp=`width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid var(--sfq-text-muted,#7A6268);background:var(--sfq-surface,#fff);color:var(--sfq-ink,#211417);text-align:center;font:inherit;font-size:20px;letter-spacing:4px;margin:12px 0`;
-const sec=(title,desc,action)=>`<section style="background:var(--sfq-surface,#fff);border:1px solid var(--sfq-border,rgba(33,20,23,.12));border-radius:22px;padding:18px;margin:0 0 14px;text-align:start;box-shadow:0 6px 20px rgba(33,20,23,.06)"><h3 style="margin:0 0 6px;font-size:18px;line-height:1.5;color:var(--sfq-ink,#211417)">${title}</h3><div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7;font-size:15px">${desc}</div>${action}</section>`;
+const sec=(title,desc,action)=>`<section class="glass-card" style="background:var(--glass-bg,var(--sfq-surface,#fff));backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);border:1px solid var(--glass-border,var(--sfq-border,rgba(33,20,23,.12)));border-radius:22px;padding:18px;margin:0 0 14px;text-align:start;box-shadow:0 6px 20px rgba(33,20,23,.06)"><h3 style="margin:0 0 6px;font-size:18px;line-height:1.5;color:var(--sfq-ink,#211417)">${title}</h3><div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7;font-size:15px">${desc}</div>${action}</section>`;
 function overlay(inner){document.querySelectorAll("[data-totp-overlay]").forEach(x=>x.remove());const o=el(`<div data-totp-overlay="1" style="${css}"><div style="${card}" role="dialog" aria-modal="true">${inner}</div></div>`);document.body.appendChild(o);return o}
 let pageContainer=null;
 function mountPage(inner){const o=el(`<div data-security-page="1" style="color:var(--sfq-ink,#211417)"><div style="${card}">${inner}</div></div>`);pageContainer.innerHTML="";pageContainer.appendChild(o);window.scrollTo({top:0});const origRemove=o.remove.bind(o);o.remove=()=>{if(location.hash.replace(/^#\/?/,"")==="security")history.back();else origRemove();};return o}
@@ -49,7 +49,7 @@ function authenticatorApps(){const ua=navigator.userAgent||"";const ios=/iPhone|
  if(!apps.length)apps.push(["Google Authenticator — Google Play","https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"],["Google Authenticator — App Store","https://apps.apple.com/app/google-authenticator/id388497605"],["Microsoft Authenticator","https://www.microsoft.com/security/mobile-authenticator-app"]);
  return apps.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener" style="display:block;padding:10px 12px;border:1.5px solid var(--sfq-text-muted,#7A6268);background:var(--sfq-surface,#fff);border-radius:16px;text-align:center;color:var(--sfq-ink,#211417);text-decoration:none;font-weight:700">${n}</a>`).join("");}
 function codesView(o,codes,title){codes=Array.isArray(codes)?codes:[];
-  o.firstElementChild.innerHTML=`<h2 style="color:var(--sfq-ink,#211417)">${title}</h2><p>احفظ أكواد الاستعادة في مكان آمن، لن تظهر مجدداً:</p><pre dir="ltr" style="background:var(--sfq-bg-alt,#F4ECE4);color:var(--sfq-ink,#211417);padding:14px;border-radius:12px">${codes.join("\n")}</pre><button id="tdl" style="${btn}">تنزيل الأكواد ملفاً</button><button id="tx" style="${ghost}">حفظتها</button>`;
+  o.firstElementChild.innerHTML=`<h2 style="color:var(--sfq-ink,#211417)">${escT(title)}</h2><p>احفظ أكواد الاستعادة في مكان آمن، لن تظهر مجدداً:</p><pre dir="ltr" style="background:var(--sfq-bg-alt,#F4ECE4);color:var(--sfq-ink,#211417);padding:14px;border-radius:12px">${codes.map(escT).join("\n")}</pre><button id="tdl" style="${btn}">تنزيل الأكواد ملفاً</button><button id="tx" style="${ghost}">حفظتها</button>`;
   o.querySelector("#tdl").onclick=()=>downloadCodes(codes);o.querySelector("#tx").onclick=()=>panel();
 }
 async function gate(){
@@ -58,16 +58,17 @@ async function gate(){
   if(!s.enabled||s.verified)return true;
   const o=overlay(`<h2 style="color:var(--sfq-ink,#211417)">التحقق بخطوتين</h2><p>أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.</p><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="trem"> تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</label><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تحقق</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button>`);
   const rem=()=>o.querySelector("#trem").checked;
-  o.querySelector("#tv").onclick=async e=>{busyBtn(e.currentTarget,true);try{const d=await call("/totp/verify",{code:o.querySelector("#tc").value,remember:rem()});saveSession(d,rem());o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(e.currentTarget,false)}};
-  o.querySelector("#tem").onclick=async e=>{busyBtn(e.currentTarget,true);try{const d=await call("/totp/email/send",{});o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent=d.message;}catch(err){o.querySelector("#te").textContent=err.message}finally{busyBtn(e.currentTarget,false)}};
-  const pk=o.querySelector("#tpk");if(pk)pk.onclick=async e=>{busyBtn(e.currentTarget,true);try{const d=await passkeyAuth(rem());saveSession(d,rem());o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(e.currentTarget,false)}};
+  o.querySelector("#tv").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/verify",{code:o.querySelector("#tc").value,remember:rem()});saveSession(d,rem());o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(b,false)}};
+  o.querySelector("#tem").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/email/send",{});o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent=d.message;}catch(err){o.querySelector("#te").textContent=err.message}finally{busyBtn(b,false)}};
+  const pk=o.querySelector("#tpk");if(pk)pk.onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await passkeyAuth(rem());saveSession(d,rem());o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(b,false)}};
   return true;
 }
-const head=(title)=>`<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><button id="tx" aria-label="رجوع" style="flex:0 0 auto;background:var(--sfq-surface,#fff);border:1.5px solid var(--sfq-text-muted,#7A6268);border-radius:999px;width:44px;height:44px;font-size:20px;cursor:pointer;color:var(--sfq-ink,#211417)">→</button><h2 style="margin:0;font-size:26px;line-height:1.4;color:var(--sfq-ink,#211417);font-family:var(--sfq-font-heading,inherit)">${title}</h2></div>`;
+const head=(title)=>`<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><button id="tx" aria-label="رجوع" style="flex:0 0 auto;background:var(--sfq-surface,#fff);border:1.5px solid var(--sfq-text-muted,#7A6268);border-radius:999px;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;color:var(--sfq-ink,#211417)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button><h2 style="margin:0;font-size:26px;line-height:1.4;color:var(--sfq-ink,#211417);font-family:var(--sfq-font-heading,inherit)">${title}</h2></div>`;
 async function panel(container){
   if(container)pageContainer=container;
   if(!pageContainer||location.hash.replace(/^#\/?/,"")!=="security"){location.hash="security";return;}
-  const role=localStorage.getItem("saad_profile_role");if(role&&role!== "owner")return;
+  let role="";try{role=localStorage.getItem("saad_profile_role")||"";}catch{}
+  if(role&&role!=="owner")return;
   if(!auth.currentUser){const o=mountPage(`${head("الإعدادات والأمان")}<p>سجل الدخول أولاً.</p>`);o.querySelector("#tx").onclick=()=>o.remove();return}
   const s=await call("/totp/status").catch(e=>({error:e.message}));
   if(s.error){const o=mountPage(`${head("الإعدادات والأمان")}<p>${escT(s.error)}</p><button id="tr" style="${btn}">حاول مجدداً</button>`);o.querySelector("#tx").onclick=()=>o.remove();o.querySelector("#tr").onclick=()=>panel();return}
@@ -89,7 +90,8 @@ async function panel(container){
   const err=(m,ok)=>{const e=o.querySelector("#te");e.textContent=m;e.style.color=ok?"#166534":"#B42318";};
   o.querySelector("#tx").onclick=()=>o.remove();
   o.querySelector("#se-bio").onclick=async e=>{
-    busyBtn(e.currentTarget,true);
+    const b=e.currentTarget;
+    busyBtn(b,true);
     try{
       if(bioOn){await updatePreferences({appBiometricLock:false});Biometrics.removeCredential("app");err("عُطّلت السمات الحيوية وقفل التطبيق.",true);}
       else{
@@ -98,7 +100,7 @@ async function panel(container){
         await updatePreferences({appBiometricLock:true});err("فُعّلت السمات الحيوية وقفل التطبيق.",true);
       }
       setTimeout(panel,700);
-    }catch(ex){err("لم يكتمل التحقق بالسمات الحيوية: "+(ex.message||ex));busyBtn(e.currentTarget,false);}
+    }catch(ex){err("لم يكتمل التحقق بالسمات الحيوية: "+(ex.message||ex));busyBtn(b,false);}
   };
   o.querySelector("#se-pass").onclick=async()=>{
     if(isGoogle){window.open("https://myaccount.google.com/signinoptions/password","_blank","noopener");return;}
@@ -107,53 +109,58 @@ async function panel(container){
   o.querySelector("#se-mail").onclick=()=>{
     o.firstElementChild.innerHTML=`${head("تغيير البريد الإلكتروني")}<p>سنرسل رابط تأكيد إلى البريد الجديد، ولا يتغير بريدك حتى تؤكده من هناك.</p><input id="tmail" type="email" dir="ltr" style="${inp};letter-spacing:0;font-size:16px" placeholder="name@example.com"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">إرسال رابط التأكيد</button>`;
     o.querySelector("#tx").onclick=()=>panel();
-    o.querySelector("#tv").onclick=async e=>{const ne=o.querySelector("#tmail").value.trim();if(!ne){o.querySelector("#te").textContent="اكتب البريد الجديد أولاً.";return;}busyBtn(e.currentTarget,true);
+    o.querySelector("#tv").onclick=async e=>{const b=e.currentTarget;const ne=o.querySelector("#tmail").value.trim();if(!ne){o.querySelector("#te").textContent="اكتب البريد الجديد أولاً.";return;}busyBtn(b,true);
       try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
         await m.verifyBeforeUpdateEmail(auth.currentUser,ne);
         o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent="أُرسل رابط تأكيد إلى البريد الجديد؛ أكّده ليتم التغيير.";
-      }catch(ex){o.querySelector("#te").textContent=ex.code==="auth/requires-recent-login"?"يلزم تسجيل الدخول من جديد ثم إعادة المحاولة.":"تعذر تغيير البريد: "+ex.message;}finally{busyBtn(e.currentTarget,false)}
+      }catch(ex){o.querySelector("#te").textContent=ex.code==="auth/requires-recent-login"?"يلزم تسجيل الدخول من جديد ثم إعادة المحاولة.":"تعذر تغيير البريد: "+ex.message;}finally{busyBtn(b,false)}
     };
   };
   const pk=o.querySelector("#se-pk");if(pk)pk.onclick=async()=>{try{const d=await passkeyRegister();saveSession(d,false);err("سُجّل مفتاح المرور.",true);setTimeout(panel,700);}catch(e){err(e.message);}};
   o.querySelector("#se-em").onclick=async e=>{
-    busyBtn(e.currentTarget,true);
+    const b=e.currentTarget;
+    busyBtn(b,true);
     try{
       const d=await call("/totp/email/send",{});
       o.firstElementChild.innerHTML=`${head("رمز البريد الاحتياطي")}<p>${escT(d.message||"أُرسل الرمز إلى بريد حسابك.")}</p><p style="opacity:.75">أدخل الرمز هنا للتأكد أنه وصلك ويعمل:</p><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تحقق من الرمز</button>`;
       o.querySelector("#tx").onclick=()=>panel();
-      o.querySelector("#tv").onclick=async ev=>{busyBtn(ev.currentTarget,true);try{const v=await call("/totp/verify",{code:o.querySelector("#tc").value});saveSession(v,false);o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent="الرمز صحيح ويعمل.";}catch(ex){o.querySelector("#te").textContent=ex.message;busyBtn(ev.currentTarget,false);}};
-    }catch(ex){err(ex.message);busyBtn(e.currentTarget,false);}
+      o.querySelector("#tv").onclick=async ev=>{const vb=ev.currentTarget;busyBtn(vb,true);try{const v=await call("/totp/verify",{code:o.querySelector("#tc").value});saveSession(v,false);o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent="الرمز صحيح ويعمل.";}catch(ex){o.querySelector("#te").textContent=ex.message;}finally{busyBtn(vb,false);}};
+    }catch(ex){err(ex.message);busyBtn(b,false);}
   };
   const askCode=async(title,fn)=>{
     o.firstElementChild.innerHTML=`${head(title)}<input id="tc" style="${inp}" placeholder="رمز أو كود احتياطي"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تأكيد</button>`;
     o.querySelector("#tx").onclick=()=>panel();
-    o.querySelector("#tv").onclick=async()=>{try{await fn(o.querySelector("#tc").value);}catch(e){o.querySelector("#te").textContent=e.message;}};
+    o.querySelector("#tv").onclick=async ev=>{const vb=ev.currentTarget;busyBtn(vb,true);try{await fn(o.querySelector("#tc").value);}catch(e){o.querySelector("#te").textContent=e.message;busyBtn(vb,false);}};
   };
   o.querySelector("#se-rec").onclick=()=>askCode("أكواد استعادة جديدة",async code=>{const c=await call("/totp/backup/regenerate",{code});codesView(o,c.backupCodes,"أكواد استعادة جديدة");});
-  o.querySelector("#se-totp").onclick=async()=>{
+  o.querySelector("#se-totp").onclick=async e=>{
+    const tb=e.currentTarget;
     if(s.totpEnabled){askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");codesView(o,[],"عُطّلت المصادقة الثنائية");});return;}
-    const d=await call("/totp/enroll/start",{}).catch(e=>({error:e.message}));
+    busyBtn(tb,true);
+    const d=await call("/totp/enroll/start",{}).catch(ex=>({error:ex.message}));
+    busyBtn(tb,false);
     if(d.error){err(d.error);return;}
     if(!d.otpauth||!d.secretFormatted){err("تعذر بدء ربط المصادقة، حاول مجدداً.");return;}
-    o.firstElementChild.innerHTML=`${head("اربط تطبيق المصادقة")}<p>اضغط فتح التطبيق، أو امسح الرمز، أو انسخ المفتاح والصقه في تطبيق المصادقة:</p><div style="text-align:center">${qrSvg(d.otpauth)}</div><p dir="ltr" style="word-break:break-all;background:var(--sfq-bg-alt,#F4ECE4);color:var(--sfq-ink,#211417);padding:12px;border-radius:12px;font-weight:700;text-align:center">${d.secretFormatted}</p><button id="tcopy" style="${btn}">نسخ المفتاح</button><a href="${d.otpauth}" style="display:block;text-align:center;background:#A3243A;color:#fff;border-radius:999px;padding:12px 20px;font-weight:700;text-decoration:none;margin-top:8px">فتح في تطبيق المصادقة على هذا الجهاز</a><p style="margin:14px 0 8px;font-weight:700">ليس عندك تطبيق مصادقة؟ اختر المناسب لجهازك:</p><div style="display:grid;gap:8px">${authenticatorApps()}</div><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="رمز 6 أرقام"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تأكيد وتفعيل</button>`;
+    o.firstElementChild.innerHTML=`${head("اربط تطبيق المصادقة")}<p>اضغط فتح التطبيق، أو امسح الرمز، أو انسخ المفتاح والصقه في تطبيق المصادقة:</p><div style="text-align:center">${qrSvg(d.otpauth)}</div><p dir="ltr" style="word-break:break-all;background:var(--sfq-bg-alt,#F4ECE4);color:var(--sfq-ink,#211417);padding:12px;border-radius:12px;font-weight:700;text-align:center">${escT(d.secretFormatted)}</p><button id="tcopy" style="${btn}">نسخ المفتاح</button><a href="${escT(d.otpauth)}" style="display:block;text-align:center;background:#A3243A;color:#fff;border-radius:999px;padding:12px 20px;font-weight:700;text-decoration:none;margin-top:8px">فتح في تطبيق المصادقة على هذا الجهاز</a><p style="margin:14px 0 8px;font-weight:700">ليس عندك تطبيق مصادقة؟ اختر المناسب لجهازك:</p><div style="display:grid;gap:8px">${authenticatorApps()}</div><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="رمز 6 أرقام"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تأكيد وتفعيل</button>`;
     o.querySelector("#tx").onclick=()=>panel();
-    o.querySelector("#tcopy").onclick=async e=>{const ok=await copyText((d.secret||d.secretFormatted||"").replace(/\s+/g,""));e.currentTarget.textContent=ok?"تم نسخ المفتاح ✓":"تعذر النسخ — انسخه يدوياً";};
-    o.querySelector("#tv").onclick=async()=>{try{const c=await call("/totp/enroll/confirm",{code:o.querySelector("#tc").value});saveSession(c,false);codesView(o,c.backupCodes,"تم التفعيل");}catch(e){o.querySelector("#te").textContent=e.message}};
+    o.querySelector("#tcopy").onclick=async ev=>{const cb=ev.currentTarget;const ok=await copyText((d.secret||d.secretFormatted||"").replace(/\s+/g,""));cb.textContent=ok?"تم نسخ المفتاح":"تعذر النسخ — انسخه يدوياً";};
+    o.querySelector("#tv").onclick=async ev=>{const vb=ev.currentTarget;busyBtn(vb,true);try{const c=await call("/totp/enroll/confirm",{code:o.querySelector("#tc").value});saveSession(c,false);codesView(o,c.backupCodes,"تم التفعيل");}catch(ex){o.querySelector("#te").textContent=ex.message;busyBtn(vb,false);}};
   };
 }
 let bioSuggested=false;
 async function suggestBiometrics(){
   if(bioSuggested||!auth.currentUser)return;
-  const role=localStorage.getItem("saad_profile_role");if(role&&role!=="owner")return;
+  let role="";try{role=localStorage.getItem("saad_profile_role")||"";}catch{}
+  if(role&&role!=="owner")return;
   if(Store.prefs.appBiometricLock&&Biometrics.hasCredential("app"))return;
-  const last=Number(localStorage.getItem("saad_bio_suggest_at")||0);
+  let last=0;try{last=Number(localStorage.getItem("saad_bio_suggest_at")||0);}catch{}
   if(last&&Date.now()-last<14*864e5)return;
   if(!await Biometrics.isSupported().catch(()=>false))return;
-  bioSuggested=true;localStorage.setItem("saad_bio_suggest_at",String(Date.now()));
-  const o=el(`<div data-bio-suggest="1" style="position:fixed;inset-inline:16px;bottom:calc(16px + var(--safe-bottom,0px));z-index:99998;background:var(--sfq-surface,#fff);color:var(--sfq-ink,#211417);border:1px solid var(--sfq-border,rgba(33,20,23,.12));border-radius:20px;padding:18px;box-shadow:0 18px 44px rgba(0,0,0,.3);font-family:inherit"><b>فعّل السمات الحيوية</b><p style="opacity:.8;margin:6px 0 12px">اقفل التطبيق ببصمة إصبعك أو وجهك لحماية مكتبتك.</p><button id="bs-yes" style="${btn};margin:0">تفعيل الآن</button><button id="bs-no" style="${ghost}">لاحقاً</button></div>`);
+  bioSuggested=true;try{localStorage.setItem("saad_bio_suggest_at",String(Date.now()));}catch{}
+  const o=el(`<div data-bio-suggest="1" class="glass-card" style="position:fixed;inset-inline:16px;bottom:calc(16px + var(--safe-bottom,0px));z-index:99998;background:var(--glass-bg,var(--sfq-surface,#fff));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);color:var(--sfq-ink,#211417);border:1px solid var(--glass-border,var(--sfq-border,rgba(33,20,23,.12)));border-radius:20px;padding:18px;box-shadow:0 18px 44px rgba(0,0,0,.3);font-family:inherit"><b>فعّل السمات الحيوية</b><p style="opacity:.8;margin:6px 0 12px">اقفل التطبيق ببصمة إصبعك أو وجهك لحماية مكتبتك.</p><button id="bs-yes" style="${btn};margin:0">تفعيل الآن</button><button id="bs-no" style="${ghost}">لاحقاً</button></div>`);
   document.body.appendChild(o);
   o.querySelector("#bs-no").onclick=()=>o.remove();
-  o.querySelector("#bs-yes").onclick=async e=>{busyBtn(e.currentTarget,true);try{if(!Biometrics.hasCredential("app"))await Biometrics.register("app",auth.currentUser.email||"قارئ ص");else await Biometrics.authenticate("app","تأكيد تفعيل السمات الحيوية");await updatePreferences({appBiometricLock:true});o.remove();}catch{bioSuggested=false;o.remove();}};
+  o.querySelector("#bs-yes").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{if(!Biometrics.hasCredential("app"))await Biometrics.register("app",auth.currentUser.email||"قارئ ص");else await Biometrics.authenticate("app","تأكيد تفعيل السمات الحيوية");await updatePreferences({appBiometricLock:true});o.remove();}catch{bioSuggested=false;busyBtn(b,false);o.remove();}};
 }
 function boot(){
   window.SaadSecurityPanel=()=>{location.hash="security";};

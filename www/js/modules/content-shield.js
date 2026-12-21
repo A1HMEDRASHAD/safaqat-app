@@ -7,7 +7,7 @@ import { NativeAndroidBridge } from "../core/native-bridge.js";
 import { isFeatureEnabled } from "../core/feature-flags.js";
 
 const MSG = "محتوى هذا الكتاب محمي — يُرجى إيقاف تسجيل الشاشة لمتابعة القراءة";
-let active = false, curtain = null;
+let active = false, curtain = null, shieldSeq = 0;
 const block = (e) => { if (active) e.preventDefault(); };
 const EVENTS = ["copy", "cut", "contextmenu", "dragstart"];
 
@@ -22,12 +22,17 @@ function setCurtain(on) {
 }
 async function enable(item) {
   if (!isFeatureEnabled("task03")) return;
+  const mySeq = ++shieldSeq;
   active = true;
   const r = root(); r?.classList.add("saad-cloud-shield-active");
   EVENTS.forEach((t) => r?.addEventListener(t, block, true));
   await NativeAndroidBridge.enableContentShield(item?.id || "").catch(() => {});
+  if (mySeq !== shieldSeq && !active) {
+    await NativeAndroidBridge.disableContentShield().catch(() => {});
+  }
 }
 async function disable() {
+  shieldSeq += 1;
   const was = active; active = false; setCurtain(false);
   const r = root(); r?.classList.remove("saad-cloud-shield-active");
   EVENTS.forEach((t) => r?.removeEventListener(t, block, true));

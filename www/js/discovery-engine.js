@@ -1684,12 +1684,21 @@ export async function renderBookDetail(container, ctx, bookId) {
 
   container.querySelector("#btn-detail-fav")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
+    const prev = btn.classList.contains("active");
     haptic("light");
-    btn.classList.toggle("active"); btn.setAttribute("aria-pressed", btn.classList.contains("active"));
-    const added = await toggleFavoriteBook(book.id);
-    btn.classList.toggle("active", added); btn.setAttribute("aria-pressed", added);
-    syncContextualDock(added);
-    ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
+    btn.classList.toggle("active", !prev);
+    btn.setAttribute("aria-pressed", String(!prev));
+    try {
+      const added = await toggleFavoriteBook(book.id);
+      btn.classList.toggle("active", added);
+      btn.setAttribute("aria-pressed", String(added));
+      syncContextualDock(added);
+      ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
+    } catch (err) {
+      btn.classList.toggle("active", prev);
+      btn.setAttribute("aria-pressed", String(prev));
+      ctx.showToast(err?.message || "تعذر تحديث المفضلة حالياً.", "danger");
+    }
   });
 
   container.querySelector("#btn-detail-later")?.addEventListener("click", async (e) => {
@@ -1730,17 +1739,19 @@ export async function renderBookDetail(container, ctx, bookId) {
       try {
         await LocalVault.deleteOfflineCloudBook(book.id);
         currentOfflineRecord = null;
-        offlineBtn.className = "btn btn-ghost";
-        offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
-        const sizeNoteDel = container.querySelector("#offline-size-note");
+        const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+        liveBtn.className = "btn btn-ghost";
+        liveBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+        const sizeNoteDel = document.querySelector("#offline-size-note") || container.querySelector("#offline-size-note");
         if (sizeNoteDel) { sizeNoteDel.hidden = true; sizeNoteDel.textContent = ""; }
-        ctx.refreshIcons(offlineBtn);
+        ctx.refreshIcons(liveBtn);
         ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
       } catch (err) {
         ctx.showToast(err?.message || "تعذر حذف النسخة المحفوظة حالياً.", "danger");
       } finally {
-        offlineBtn.disabled = false;
-        offlineBtn.removeAttribute("aria-busy");
+        const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+        liveBtn.disabled = false;
+        liveBtn.removeAttribute("aria-busy");
       }
       return;
     }
@@ -1780,10 +1791,12 @@ export async function renderBookDetail(container, ctx, bookId) {
           clear: () => LocalVault.deleteBookDownload(freshBook.id)
         },
         onProgress: (pct, loaded, total) => {
-          const labelNode = (document.querySelector("#btn-detail-offline") || offlineBtn).querySelector("span");
+          const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+          liveBtn.classList.add("is-downloading");
+          const labelNode = liveBtn.querySelector("span");
           if (labelNode) labelNode.textContent = `جاري التحميل ${pct}%`;
-          offlineBtn.style.setProperty("--dl-pct", pct + "%");
-          const sizeNoteDl = container.querySelector("#offline-size-note");
+          liveBtn.style.setProperty("--dl-pct", pct + "%");
+          const sizeNoteDl = document.querySelector("#offline-size-note") || container.querySelector("#offline-size-note");
           if (sizeNoteDl && total > 0) { sizeNoteDl.hidden = false; sizeNoteDl.textContent = `الحجم: ${formatBytes(loaded)} من ${formatBytes(total)}`; }
         }
       });
@@ -1818,12 +1831,14 @@ export async function renderBookDetail(container, ctx, bookId) {
       const kept = await LocalVault.getBookDownloadMeta(book.id).catch(() => null);
       const keptPct = kept?.total > 0 ? Math.min(99, Math.round((kept.downloadedBytes / kept.total) * 100)) : 0;
       ctx.showToast(keptPct > 0 ? `انقطع التحميل عند ${keptPct}% — الجزء المحمّل محفوظ، اضغط استكمال عند عودة الإنترنت.` : (err?.message || "تعذر تحميل الكتاب حالياً."), "danger");
-      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">${keptPct > 0 ? `استكمال التحميل (${keptPct}%)` : "حفظ للقراءة بدون إنترنت"}</span>`;
-      ctx.refreshIcons(offlineBtn);
+      const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+      liveBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">${keptPct > 0 ? `استكمال التحميل (${keptPct}%)` : "حفظ للقراءة بدون إنترنت"}</span>`;
+      ctx.refreshIcons(liveBtn);
     } finally {
-      offlineBtn.disabled = false;
-      offlineBtn.classList.remove("is-downloading");
-      offlineBtn.removeAttribute("aria-busy");
+      const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+      liveBtn.disabled = false;
+      liveBtn.classList.remove("is-downloading");
+      liveBtn.removeAttribute("aria-busy");
     }
   });
 

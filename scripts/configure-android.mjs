@@ -29,11 +29,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.app.Service;
 import android.content.BroadcastReceiver;
-import android.content.pm.PackageInfo;
-import android.content.res.Configuration;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
@@ -476,6 +473,7 @@ public class SaadMediaService extends Service {
     }
 
     private Bitmap downloadBitmap(String urlStr) {
+        if (urlStr == null || !urlStr.startsWith("https://")) return null;
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
@@ -583,6 +581,10 @@ public class SaadMediaService extends Service {
             }
             mediaSession = null;
         }
+        if (currentArtworkBitmap != null) {
+            try { currentArtworkBitmap.recycle(); } catch (Exception ignored) {}
+            currentArtworkBitmap = null;
+        }
         artworkExecutor.shutdownNow();
         super.onDestroy();
     }
@@ -648,6 +650,8 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.Map;
 
 public class SaadMediaSessionService extends MediaLibraryService {
@@ -660,11 +664,15 @@ public class SaadMediaSessionService extends MediaLibraryService {
     private static volatile long sleepDeadlineMs = 0L;
     private static volatile boolean sleepAtEnd = false;
     private Runnable sleepRunnable;
+    private final ExecutorService statsExecutor = Executors.newSingleThreadExecutor();
+    private long lastWidgetBroadcastMs = 0L;
     private final Runnable listeningTick = new Runnable() {
         @Override public void run() {
             if (player != null && player.isPlaying()) {
-                com.safaqatkitabiya.saad.widgets.SaadWidgetDataStore
-                    .addListeningSeconds(SaadMediaSessionService.this, 15L);
+                final boolean broadcast = (System.currentTimeMillis() - lastWidgetBroadcastMs) >= 60000L;
+                if (broadcast) lastWidgetBroadcastMs = System.currentTimeMillis();
+                statsExecutor.execute(() -> com.safaqatkitabiya.saad.widgets.SaadWidgetDataStore
+                    .addListeningSeconds(SaadMediaSessionService.this, 15L, broadcast));
                 handler.postDelayed(this, 15000L);
             }
         }
@@ -953,6 +961,8 @@ public class SaadMediaSessionService extends MediaLibraryService {
     @Override
     public void onDestroy() {
         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
+        handler.removeCallbacks(listeningTick);
+        statsExecutor.shutdown();
         if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
         if (player != null) { player.release(); player = null; }
         instance = null;
@@ -1229,6 +1239,7 @@ import android.os.StatFs;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -1254,7 +1265,7 @@ public final class SaadDownloadStore {
     }
     public static String safeId(String id) {
         String s = id == null ? "" : id.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (s.isEmpty() || s.contains("..")) s = "item_" + Math.abs(s.hashCode());
+        if (s.isEmpty() || s.contains("..")) s = "item_" + (s.hashCode() & 0x7fffffff);
         return s.length() > 120 ? s.substring(0, 120) : s;
     }
     public static String safeExt(String ext, String type) {
@@ -1274,11 +1285,18 @@ public final class SaadDownloadStore {
         try {
             File f = indexFile(ctx);
             if (!f.exists()) return new JSONArray();
-            byte[] buf = new byte[(int) Math.min(f.length(), 4_000_000L)];
-            try (FileInputStream in = new FileInputStream(f)) {
-                int n = in.read(buf);
-                if (n <= 0) return new JSONArray();
-                return new JSONArray(new String(buf, 0, n, StandardCharsets.UTF_8));
+            long maxLen = 4_000_000L;
+            if (f.length() > maxLen) return new JSONArray();
+            try (FileInputStream in = new FileInputStream(f);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    if (out.size() > maxLen) return new JSONArray();
+                }
+                if (out.size() == 0) return new JSONArray();
+                return new JSONArray(new String(out.toByteArray(), StandardCharsets.UTF_8));
             }
         } catch (Exception e) { return new JSONArray(); }
     }
@@ -1545,13 +1563,17 @@ public class SaadDownloadWorker extends Worker {
         return PendingIntent.getBroadcast(ctx, id.hashCode() * 31 + salt, i,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
+    private int notifId(String id, boolean done) {
+        int base = done ? 9800 : 9400;
+        return base + ((id.hashCode() & 0x7fffffff) % 350);
+    }
     private void foreground(String id, String title, int percent) {
         try {
             Notification n = buildNotification(id, title, percent, false);
+            int nid = notifId(id, false);
             ForegroundInfo info = Build.VERSION.SDK_INT >= 29
-                ? new ForegroundInfo(9200 + Math.abs(id.hashCode() % 500), n,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                : new ForegroundInfo(9200 + Math.abs(id.hashCode() % 500), n);
+                ? new ForegroundInfo(nid, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                : new ForegroundInfo(nid, n);
             setForegroundAsync(info);
         } catch (Exception ignored) {}
     }
@@ -1660,12 +1682,13 @@ public class SaadDownloadWorker extends Worker {
             try {
                 android.app.NotificationManager nm = (android.app.NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) nm.notify(9200 + Math.abs(id.hashCode() % 500),
+                if (nm != null) nm.notify(notifId(id, true),
                     buildNotification(id, title, 100, true));
             } catch (Exception ignored) {}
             SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "completed", 100);
             return Result.success();
         } catch (Exception e) {
+            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "retrying", 0);
             return Result.retry();
         } finally {
             if (conn != null) conn.disconnect();
@@ -1682,6 +1705,8 @@ import android.content.Context;
 import android.content.Intent;
 
 import androidx.work.WorkManager;
+
+import com.safaqatkitabiya.saad.SaadNativePlugin;
 
 import org.json.JSONObject;
 
@@ -1707,8 +1732,10 @@ public class SaadDownloadActionReceiver extends BroadcastReceiver {
                 new File(fin.getParentFile(), fin.getName() + ".part").delete();
             }
             SaadDownloadStore.patch(ctx, id, "status", "cancelled");
+            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "cancelled", 0);
         } else {
             SaadDownloadStore.patch(ctx, id, "status", "paused");
+            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "paused", 0);
         }
     }
 }
@@ -1901,7 +1928,7 @@ public class SaadReminderWorker extends Worker {
                 .build();
             NotificationManager nm =
                 (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(9300, n);
+            if (nm != null) nm.notify(8300, n);
         } catch (Exception ignored) {
         } finally {
             if (!snooze) {
@@ -1960,13 +1987,14 @@ import android.graphics.BitmapFactory;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -1979,20 +2007,40 @@ public final class SaadWidgetDataStore {
     public static File statsFile(Context ctx) {
         return new File(ctx.getFilesDir(), "saad_stats_store.json");
     }
+    private static String readUtf8(File f) throws Exception {
+        try (FileInputStream in = new FileInputStream(f);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+    private static void writeUtf8Atomic(File tmp, File dest, String content) throws Exception {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(bytes);
+            out.flush();
+        }
+        if (!tmp.renameTo(dest)) {
+            try (FileOutputStream out = new FileOutputStream(dest)) {
+                out.write(bytes);
+                out.flush();
+            }
+            tmp.delete();
+        }
+    }
     public static synchronized JSONObject snapshot(Context ctx) {
         try {
             File f = snapshotFile(ctx);
             if (!f.exists()) return new JSONObject();
-            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return new JSONObject(readUtf8(f));
         } catch (Exception e) { return new JSONObject(); }
     }
     public static synchronized void saveSnapshot(Context ctx, JSONObject snap) {
         try {
             File tmp = new File(ctx.getFilesDir(), "saad_widgets_snapshot.json.tmp");
-            Files.write(tmp.toPath(), snap.toString().getBytes(StandardCharsets.UTF_8));
-            if (!tmp.renameTo(snapshotFile(ctx))) {
-                Files.write(snapshotFile(ctx).toPath(), snap.toString().getBytes(StandardCharsets.UTF_8));
-            }
+            writeUtf8Atomic(tmp, snapshotFile(ctx), snap.toString());
             ctx.getSharedPreferences("saad_widgets", Context.MODE_PRIVATE).edit()
                 .putLong("lastUpdateMs", System.currentTimeMillis()).apply();
         } catch (Exception ignored) {}
@@ -2003,13 +2051,16 @@ public final class SaadWidgetDataStore {
         try {
             File f = statsFile(ctx);
             if (!f.exists()) return new JSONObject().put("days", new JSONObject()).put("seq", 0);
-            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return new JSONObject(readUtf8(f));
         } catch (Exception e) {
             try { return new JSONObject().put("days", new JSONObject()).put("seq", 0); }
             catch (Exception x) { return new JSONObject(); }
         }
     }
     public static synchronized void addListeningSeconds(Context ctx, long seconds) {
+        addListeningSeconds(ctx, seconds, true);
+    }
+    public static synchronized void addListeningSeconds(Context ctx, long seconds, boolean broadcast) {
         if (seconds <= 0) return;
         try {
             JSONObject root = statsStore(ctx);
@@ -2019,10 +2070,7 @@ public final class SaadWidgetDataStore {
             days.put(today, days.optLong(today, 0) + seconds);
             root.put("seq", root.optLong("seq", 0) + 1);
             File tmp = new File(ctx.getFilesDir(), "saad_stats_store.json.tmp");
-            Files.write(tmp.toPath(), root.toString().getBytes(StandardCharsets.UTF_8));
-            if (!tmp.renameTo(statsFile(ctx))) {
-                Files.write(statsFile(ctx).toPath(), root.toString().getBytes(StandardCharsets.UTF_8));
-            }
+            writeUtf8Atomic(tmp, statsFile(ctx), root.toString());
             // Reflect today's native minutes into the widget snapshot.
             JSONObject snap = snapshot(ctx);
             JSONObject stats = snap.optJSONObject("stats");
@@ -2038,12 +2086,15 @@ public final class SaadWidgetDataStore {
                 saveSnapshot(ctx, snap);
             }
         } catch (Exception ignored) {}
-        updateAll(ctx);
+        if (broadcast) updateAll(ctx);
     }
     /* Downscaled cover thumb (<35KB, max 160x220) so RemoteViews never
-       risks TransactionTooLargeException. Public covers only. */
+       risks TransactionTooLargeException. Public HTTPS covers only. */
     public static String cacheThumb(Context ctx, String key, String url) {
-        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return "";
+        if (url == null || !url.startsWith("https://")) return "";
+        String lower = url.toLowerCase(Locale.US);
+        if (lower.contains(".r2.dev") || lower.contains("r2.cloudflarestorage.com")
+                || lower.contains("firebasestorage.googleapis.com")) return "";
         try {
             File thumbs = new File(ctx.getFilesDir(), "widget_thumbs");
             if (!thumbs.exists()) thumbs.mkdirs();
@@ -2065,12 +2116,14 @@ public final class SaadWidgetDataStore {
             }
         } catch (Exception e) { return ""; }
     }
-    public static Bitmap thumbBitmap(String path) {
+    public static Bitmap thumbBitmap(Context ctx, String path) {
         try {
             if (path == null || path.isEmpty()) return null;
+            File thumbs = new File(ctx.getFilesDir(), "widget_thumbs");
             File f = new File(path);
             if (!f.exists() || f.length() > 60000) return null;
-            return BitmapFactory.decodeFile(path);
+            if (!f.getCanonicalPath().startsWith(thumbs.getCanonicalPath() + File.separator)) return null;
+            return BitmapFactory.decodeFile(f.getAbsolutePath());
         } catch (Exception e) { return null; }
     }
     public static void updateAll(Context ctx) {
@@ -2128,9 +2181,10 @@ abstract class SaadWidgetBase extends AppWidgetProvider {
         return PendingIntent.getActivity(ctx, code, i,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
-    protected void setThumb(RemoteViews v, int viewId, String path) {
-        Bitmap bmp = SaadWidgetDataStore.thumbBitmap(path);
+    protected void setThumb(Context ctx, RemoteViews v, int viewId, String path, int fallbackDrawable) {
+        Bitmap bmp = SaadWidgetDataStore.thumbBitmap(ctx, path);
         if (bmp != null) v.setImageViewBitmap(viewId, bmp);
+        else v.setImageViewResource(viewId, fallbackDrawable);
     }
     protected String fmtTime(long ms) {
         long s = Math.max(0, ms / 1000);
@@ -2152,9 +2206,12 @@ public class SaadContinueReadingWidgetProvider extends SaadWidgetBase {
             v.setTextViewText(R.id.widget_subtitle, "");
             v.setProgressBar(R.id.widget_progress, 100, 0, false);
             v.setTextViewText(R.id.widget_percent, "");
+            v.setImageViewResource(R.id.widget_cover, R.drawable.ic_widget_book);
+            v.setViewVisibility(R.id.widget_action, View.GONE);
             v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, "saad://library", 10101));
             return v;
         }
+        v.setViewVisibility(R.id.widget_action, View.VISIBLE);
         v.setTextViewText(R.id.widget_title, book.optString("title"));
         v.setTextViewText(R.id.widget_subtitle, book.optString("author"));
         int pct = (int) Math.max(0, Math.min(100, book.optLong("progressPercent", 0)));
@@ -2162,7 +2219,7 @@ public class SaadContinueReadingWidgetProvider extends SaadWidgetBase {
         String page = book.optLong("currentPage", 0) > 0
             ? " · " + book.optLong("currentPage") : "";
         v.setTextViewText(R.id.widget_percent, pct + "%" + page);
-        setThumb(v, R.id.widget_cover, book.optString("coverThumbPath"));
+        setThumb(ctx, v, R.id.widget_cover, book.optString("coverThumbPath"), R.drawable.ic_widget_book);
         String uri = "saad://continue-reading?id=" + Uri.encode(book.optString("bookId"))
             + "&origin=" + Uri.encode(book.optString("origin", "safaqat_cloud"));
         v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, uri, 10102));
@@ -2205,6 +2262,7 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
             v.setTextViewText(R.id.widget_subtitle, "");
             v.setTextViewText(R.id.widget_percent, "");
             v.setProgressBar(R.id.widget_progress, 100, 0, false);
+            v.setImageViewResource(R.id.widget_cover, R.drawable.ic_widget_podcast);
             v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, "saad://podcast", 10201));
         } else {
             v.setTextViewText(R.id.widget_title, ep.optString("title"));
@@ -2213,12 +2271,14 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
             v.setProgressBar(R.id.widget_progress, 100,
                 dur > 0 ? (int) Math.min(100, pos * 100 / dur) : 0, false);
             v.setTextViewText(R.id.widget_percent, fmtTime(pos) + " / " + fmtTime(dur));
-            setThumb(v, R.id.widget_cover, ep.optString("coverThumbPath"));
+            setThumb(ctx, v, R.id.widget_cover, ep.optString("coverThumbPath"), R.drawable.ic_widget_podcast);
             v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx,
                 "saad://continue-podcast?id=" + Uri.encode(ep.optString("episodeId")), 10202));
         }
         v.setImageViewResource(R.id.widget_toggle,
             playing ? R.drawable.ic_widget_pause : R.drawable.ic_widget_play);
+        v.setContentDescription(R.id.widget_toggle,
+            ctx.getString(playing ? R.string.saad_widget_pause : R.string.saad_widget_play));
         v.setOnClickPendingIntent(R.id.widget_rewind,
             action(ctx, SaadWidgetActionReceiver.ACTION_REWIND, 10203));
         v.setOnClickPendingIntent(R.id.widget_toggle,
@@ -2285,12 +2345,14 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import com.safaqatkitabiya.saad.MainActivity;
 import com.safaqatkitabiya.saad.media.SaadMediaSessionService;
 import com.safaqatkitabiya.saad.widgets.SaadWidgetDataStore;
 
@@ -2316,11 +2378,24 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
                 try {
                     MediaController c = future.get();
                     if (ACTION_TOGGLE.equals(action)) {
-                        if (c.isPlaying()) c.pause(); else c.play();
+                        if (c.getCurrentMediaItem() == null) {
+                            JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
+                            JSONObject ep = snap.optJSONObject("podcast");
+                            String id = ep == null ? "" : ep.optString("episodeId", "");
+                            Intent open = new Intent(ctx, MainActivity.class)
+                                .setAction(Intent.ACTION_VIEW)
+                                .setData(Uri.parse(id.isEmpty() ? "saad://podcast"
+                                    : "saad://continue-podcast?id=" + Uri.encode(id)))
+                                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                            ctx.startActivity(open);
+                            return;
+                        }
+                        boolean nextPlaying = !c.isPlaying();
+                        if (nextPlaying) c.play(); else c.pause();
                         JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
                         JSONObject ep = snap.optJSONObject("podcast");
                         if (ep != null) {
-                            ep.put("isPlaying", !c.isPlaying());
+                            ep.put("isPlaying", nextPlaying);
                             snap.put("podcast", ep);
                             SaadWidgetDataStore.saveSnapshot(ctx, snap);
                         }
@@ -2333,6 +2408,7 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
                     }
                 } catch (Exception ignored) {
                 } finally {
+                    try { MediaController.releaseFuture(future); } catch (Exception ignored) {}
                     SaadWidgetDataStore.updateAll(ctx);
                     pending.finish();
                 }
@@ -2345,7 +2421,8 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
 `;
   fs.writeFileSync(path.join(dir, "SaadWidgetActionReceiver.java"), receiver, "utf8");
 
-  // Widget resources: RemoteViews layouts, provider info, colors, icons.
+  // Widget resources: transparent frosted-glass RemoteViews layouts,
+  // compact spacing (zero clipping at 4x2), labeled stats, AA contrast light+night.
   const layoutDir = path.join(RES_DIR, "layout"); ensureDir(layoutDir);
   const drawableDir2 = path.join(RES_DIR, "drawable"); ensureDir(drawableDir2);
   const xmlDir2 = path.join(RES_DIR, "xml"); ensureDir(xmlDir2);
@@ -2353,89 +2430,207 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root" android:layout_width="match_parent"
     android:layout_height="match_parent" android:orientation="horizontal"
-    android:padding="14dp" android:background="@drawable/widget_bg">
+    android:gravity="center_vertical"
+    android:paddingStart="12dp" android:paddingEnd="12dp"
+    android:paddingTop="8dp" android:paddingBottom="8dp"
+    android:background="@drawable/widget_bg">
 ${inner}
 </LinearLayout>
 `;
-  const cover = `    <ImageView android:id="@+id/widget_cover" android:layout_width="56dp"
-        android:layout_height="76dp" android:scaleType="centerCrop"
+  const coverReading = `    <ImageView android:id="@+id/widget_cover" android:layout_width="50dp"
+        android:layout_height="68dp" android:scaleType="centerCrop"
+        android:background="@drawable/widget_cover_bg" android:clipToOutline="true"
+        android:padding="1dp"
         android:src="@drawable/ic_widget_book" android:contentDescription="@null" />`;
-  const texts = (extra="") => `    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-        android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="12dp">
+  const coverPodcast = `    <ImageView android:id="@+id/widget_cover" android:layout_width="54dp"
+        android:layout_height="54dp" android:scaleType="centerCrop"
+        android:background="@drawable/widget_cover_bg" android:clipToOutline="true"
+        android:padding="1dp"
+        android:src="@drawable/ic_widget_podcast" android:contentDescription="@null" />`;
+  const textsCompact = (bottomRow) => `    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="10dp">
         <TextView android:id="@+id/widget_title" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end"
-            android:textSize="16sp" android:textStyle="bold" android:textColor="@color/widget_text" />
+            android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+            android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
         <TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
-            android:textSize="13sp" android:textColor="@color/widget_muted" />
+            android:textSize="11.5sp" android:textColor="@color/widget_muted"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
         <ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent" android:layout_height="6dp"
-            android:layout_marginTop="8dp" android:max="100" android:progress="0"
-            android:progressTint="#C4324B" />
-        <TextView android:id="@+id/widget_percent" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:textSize="12sp"
-            android:textColor="@color/widget_muted" />
-${extra}
+            android:layout_width="match_parent" android:layout_height="5dp"
+            android:layout_marginTop="5dp" android:max="100" android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_bg" />
+${bottomRow}
     </LinearLayout>`;
+  const readingRow = `        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="5dp">
+            <TextView android:id="@+id/widget_percent" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:textSize="11sp" android:maxLines="1"
+                android:textColor="@color/widget_muted"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
+            <Button android:id="@+id/widget_action" android:layout_width="wrap_content"
+                android:layout_height="30dp" android:minHeight="0dp" android:minWidth="0dp"
+                android:paddingStart="14dp" android:paddingEnd="14dp"
+                android:paddingTop="0dp" android:paddingBottom="0dp"
+                android:insetTop="0dp" android:insetBottom="0dp"
+                android:textAllCaps="false" android:textSize="11.5sp" android:textStyle="bold"
+                android:text="@string/saad_widget_continue"
+                android:textColor="#FFF8F4" android:background="@drawable/widget_btn_bg" />
+        </LinearLayout>`;
   fs.writeFileSync(path.join(layoutDir, "widget_continue_reading.xml"),
-    card(cover + texts(`        <Button android:id="@+id/widget_action" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:text="@string/saad_widget_continue"
-            android:textColor="#FFFFFF" android:backgroundTint="#C4324B" />`)), "utf8");
-  const podBtns = `        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <ImageButton android:id="@+id/widget_rewind" android:layout_width="48dp" android:layout_height="48dp"
-                android:src="@drawable/ic_widget_rewind" android:background="?android:attr/selectableItemBackgroundBorderless"
+    card(coverReading + textsCompact(readingRow)), "utf8");
+  const podBtns = `        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp">
+            <TextView android:id="@+id/widget_percent" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:textSize="10.5sp" android:maxLines="1"
+                android:textColor="@color/widget_muted"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
+            <ImageButton android:id="@+id/widget_rewind" android:layout_width="34dp" android:layout_height="34dp"
+                android:padding="7dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_rewind" android:background="@drawable/widget_ctrl_bg"
                 android:contentDescription="@string/saad_podcast_rewind_15" />
-            <ImageButton android:id="@+id/widget_toggle" android:layout_width="48dp" android:layout_height="48dp"
-                android:src="@drawable/ic_widget_play" android:background="?android:attr/selectableItemBackgroundBorderless"
+            <ImageButton android:id="@+id/widget_toggle" android:layout_width="36dp" android:layout_height="36dp"
+                android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
+                android:padding="8dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_play" android:background="@drawable/widget_btn_bg"
+                android:tint="#FFF8F4"
                 android:contentDescription="@string/saad_widget_podcast_name" />
-            <ImageButton android:id="@+id/widget_forward" android:layout_width="48dp" android:layout_height="48dp"
-                android:src="@drawable/ic_widget_forward" android:background="?android:attr/selectableItemBackgroundBorderless"
+            <ImageButton android:id="@+id/widget_forward" android:layout_width="34dp" android:layout_height="34dp"
+                android:padding="7dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_forward" android:background="@drawable/widget_ctrl_bg"
                 android:contentDescription="@string/saad_podcast_forward_15" />
         </LinearLayout>`;
   fs.writeFileSync(path.join(layoutDir, "widget_podcast.xml"),
-    card(cover.replace("ic_widget_book", "ic_widget_podcast") + texts(podBtns)), "utf8");
+    card(coverPodcast + textsCompact(podBtns)), "utf8");
   fs.writeFileSync(path.join(layoutDir, "widget_stats.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root" android:layout_width="match_parent"
     android:layout_height="match_parent" android:orientation="vertical"
-    android:padding="14dp" android:background="@drawable/widget_bg">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+    android:gravity="center_vertical"
+    android:paddingStart="12dp" android:paddingEnd="12dp"
+    android:paddingTop="8dp" android:paddingBottom="8dp"
+    android:background="@drawable/widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:textSize="16sp" android:textStyle="bold"
-            android:textColor="@color/widget_text" />
+            android:layout_height="wrap_content" android:textSize="13.5sp" android:textStyle="bold"
+            android:maxLines="1" android:ellipsize="end"
+            android:textColor="@color/widget_text"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
         <TextView android:id="@+id/widget_streak" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#C4324B" />
+            android:layout_height="wrap_content" android:textSize="11.5sp" android:textStyle="bold"
+            android:textColor="@color/widget_accent"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
     </LinearLayout>
     <ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
-        android:max="100" android:progress="0" android:progressTint="#C4324B" />
-    <TextView android:id="@+id/widget_percent" android:layout_width="wrap_content"
-        android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_muted" />
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="4dp"
+        android:max="100" android:progress="0"
+        android:progressDrawable="@drawable/widget_progress_bg" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_marginTop="6dp">
-        <TextView android:id="@+id/widget_reading" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:gravity="center" android:textSize="18sp"
-            android:textStyle="bold" android:textColor="@color/widget_text" />
-        <TextView android:id="@+id/widget_podcast" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:gravity="center" android:textSize="18sp"
-            android:textStyle="bold" android:textColor="@color/widget_text" />
-        <TextView android:id="@+id/widget_pages" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:gravity="center" android:textSize="18sp"
-            android:textStyle="bold" android:textColor="@color/widget_text" />
+        android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="2dp">
+        <TextView android:id="@+id/widget_percent" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:textSize="10.5sp" android:textColor="@color/widget_muted"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
+        <TextView android:id="@+id/widget_week" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textSize="11.5sp" android:textColor="@color/widget_accent"
+            android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
     </LinearLayout>
-    <TextView android:id="@+id/widget_week" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:gravity="center"
-        android:textSize="14sp" android:textColor="#C4324B" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:layout_marginTop="4dp">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+            <TextView android:id="@+id/widget_reading" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textSize="15sp" android:textStyle="bold"
+                android:textColor="@color/widget_text"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textSize="10sp" android:maxLines="1" android:text="@string/saad_widget_lbl_reading"
+                android:textColor="@color/widget_muted" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+            <TextView android:id="@+id/widget_podcast" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textSize="15sp" android:textStyle="bold"
+                android:textColor="@color/widget_text"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textSize="10sp" android:maxLines="1" android:text="@string/saad_widget_lbl_podcast"
+                android:textColor="@color/widget_muted" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+            <TextView android:id="@+id/widget_pages" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textSize="15sp" android:textStyle="bold"
+                android:textColor="@color/widget_text"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textSize="10sp" android:maxLines="1" android:text="@string/saad_widget_lbl_pages"
+                android:textColor="@color/widget_muted" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>
 `, "utf8");
   fs.writeFileSync(path.join(drawableDir2, "widget_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="22dp" />
+            <gradient android:angle="270"
+                android:startColor="@color/widget_glass_top"
+                android:endColor="@color/widget_glass_bottom" />
+            <stroke android:width="1dp" android:color="@color/widget_border" />
+        </shape>
+    </item>
+    <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="21dp" />
+            <gradient android:angle="270"
+                android:startColor="@color/widget_sheen"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
+`, "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "widget_cover_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <solid android:color="@color/widget_bg" />
+    <corners android:radius="10dp" />
+    <solid android:color="@color/widget_track" />
+    <stroke android:width="1dp" android:color="@color/widget_border" />
 </shape>
 `, "utf8");
-  const vec = (pathData, color="#C4324B") => `<?xml version="1.0" encoding="utf-8"?>
+  fs.writeFileSync(path.join(drawableDir2, "widget_btn_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <gradient android:angle="315" android:startColor="#D9C4324B" android:endColor="#E68F1D31" />
+    <stroke android:width="1dp" android:color="#55FFFFFF" />
+</shape>
+`, "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "widget_ctrl_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@color/widget_ctrl_fill" />
+    <stroke android:width="1dp" android:color="@color/widget_border" />
+</shape>
+`, "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "widget_progress_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle">
+            <corners android:radius="99dp" />
+            <solid android:color="@color/widget_track" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="99dp" />
+                <gradient android:angle="0" android:startColor="#C4324B" android:endColor="#EC6B7E" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
+`, "utf8");
+  const vec = (pathData, color="@color/widget_accent") => `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp"
     android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="${color}" android:pathData="${pathData}" />
@@ -2445,12 +2640,12 @@ ${extra}
     vec("M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM9,4h2v6l-1,-0.75L9,10z"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_podcast.xml"),
     vec("M12,11c1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3 1.34,3 3,3zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zm0,18c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z"), "utf8");
-  fs.writeFileSync(path.join(drawableDir2, "ic_widget_play.xml"), vec("M8,5v14l11,-7z"), "utf8");
-  fs.writeFileSync(path.join(drawableDir2, "ic_widget_pause.xml"), vec("M6,19h4V5H6v14zM14,5v14h4V5h-4z"), "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "ic_widget_play.xml"), vec("M8,5v14l11,-7z", "#FFF8F4"), "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "ic_widget_pause.xml"), vec("M6,19h4V5H6v14zM14,5v14h4V5h-4z", "#FFF8F4"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_rewind.xml"),
-    vec("M11,18V6l-8.5,6 8.5,6zM11,6l8.5,6 -8.5,6z"), "utf8");
+    vec("M11,18V6l-8.5,6 8.5,6zM11,6l8.5,6 -8.5,6z", "@color/widget_text"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_forward.xml"),
-    vec("M4,18l8.5,-6L4,6v12zM13,6v12l8.5,-6z"), "utf8");
+    vec("M4,18l8.5,-6L4,6v12zM13,6v12l8.5,-6z", "@color/widget_text"), "utf8");
   for (const [name, layout, label] of [
     ["widget_continue_reading_info", "widget_continue_reading", "saad_widget_reading_name"],
     ["widget_podcast_info", "widget_podcast", "saad_widget_podcast_name"],
@@ -2458,28 +2653,37 @@ ${extra}
   ]) {
     fs.writeFileSync(path.join(xmlDir2, name + ".xml"), `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp" android:minHeight="110dp"
+    android:minWidth="240dp" android:minHeight="84dp"
+    android:minResizeWidth="180dp" android:minResizeHeight="76dp"
     android:targetCellWidth="4" android:targetCellHeight="2"
     android:updatePeriodMillis="0" android:initialLayout="@layout/${layout}"
     android:previewLayout="@layout/${layout}" android:description="@string/${label}"
     android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />
 `, "utf8");
   }
-  for (const [dirName, bg, text, muted] of [
-    ["values", "#FBF3EC", "#211417", "#6B5A5E"],
-    ["values-night", "#1F1619", "#F5ECE6", "#C9B8B2"]
+  for (const [dirName, glassTop, glassBottom, sheen, border, text, muted, accent, track, ctrlFill, shadow] of [
+    ["values",       "#A6FFFBF6", "#8CFFF7F0", "#38FFFFFF", "#B3FFFFFF", "#1F1215", "#4A353A", "#8F1D31", "#261F1215", "#4DFFFFFF", "#73FFFBF6"],
+    ["values-night", "#99181014", "#80181014", "#1AFFFFFF", "#47FFF8F4", "#FFF8F4", "#E4D7D2", "#FF9AAD", "#33FFF8F4", "#26FFFFFF", "#80000000"]
   ]) {
     const d = path.join(RES_DIR, dirName); ensureDir(d);
     fs.writeFileSync(path.join(d, "widget_colors.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg">${bg}</color>
+    <color name="widget_bg">${glassTop}</color>
+    <color name="widget_glass_top">${glassTop}</color>
+    <color name="widget_glass_bottom">${glassBottom}</color>
+    <color name="widget_sheen">${sheen}</color>
+    <color name="widget_border">${border}</color>
     <color name="widget_text">${text}</color>
     <color name="widget_muted">${muted}</color>
+    <color name="widget_accent">${accent}</color>
+    <color name="widget_track">${track}</color>
+    <color name="widget_ctrl_fill">${ctrlFill}</color>
+    <color name="widget_text_shadow">${shadow}</color>
 </resources>
 `, "utf8");
   }
 
-  console.log("[SAAD Android] Generated widgets (RemoteViews, no Compose/Glance).");
+  console.log("[SAAD Android] Generated transparent frosted-glass widgets (RemoteViews, no Compose/Glance).");
 }
 
 
@@ -2630,16 +2834,18 @@ public class SaadQuickSettingsTileService extends TileService {
                             : "saad://continue-podcast?id=" + Uri.encode(id));
                         return;
                     }
-                    if (c.isPlaying()) c.pause(); else c.play();
+                    boolean nextPlaying = !c.isPlaying();
+                    if (nextPlaying) c.play(); else c.pause();
                     JSONObject snap = SaadWidgetDataStore.snapshot(this);
                     JSONObject e = snap.optJSONObject("podcast");
                     if (e != null) {
-                        e.put("isPlaying", !c.isPlaying());
+                        e.put("isPlaying", nextPlaying);
                         snap.put("podcast", e);
                         SaadWidgetDataStore.saveSnapshot(this, snap);
                     }
                 } catch (Exception ignored) {
                 } finally {
+                    try { MediaController.releaseFuture(future); } catch (Exception ignored) {}
                     SaadWidgetDataStore.updateAll(this);
                     refresh(this);
                     updateTile();
@@ -2866,6 +3072,13 @@ public final class SaadBiometricLockManager {
                 FrameLayout root = new FrameLayout(a);
                 root.setBackgroundColor(Color.parseColor(dark ? "#1F1619" : "#FBF7F2"));
                 root.setClickable(true);
+                root.setFocusable(true);
+                root.setFocusableInTouchMode(true);
+                if (Build.VERSION.SDK_INT >= 16) {
+                    View content = a.findViewById(android.R.id.content);
+                    if (content != null) content.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                }
                 LinearLayout box = new LinearLayout(a);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.setGravity(Gravity.CENTER);
@@ -2911,6 +3124,11 @@ public final class SaadBiometricLockManager {
     }
     private static void hideVeil(Activity a) {
         a.runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 16) {
+                View content = a.findViewById(android.R.id.content);
+                if (content != null) content.setImportantForAccessibility(
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            }
             if (veil != null) {
                 View v = veil; veil = null;
                 v.animate().alpha(0f).setDuration(180).withEndAction(() -> {
@@ -2968,7 +3186,7 @@ public final class SaadBiometricLockManager {
                     // DEVICE_CREDENTIAL forbids a negative button (crash otherwise).
                     info.setAllowedAuthenticators(authenticators());
                 } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-                    info.setAllowedAuthenticators(authenticators());
+                    // API 29 biometric 1.1.0 throws IllegalArgumentException if both are set.
                     info.setDeviceCredentialAllowed(true);
                 } else {
                     info.setAllowedAuthenticators(authenticators());
@@ -3586,6 +3804,22 @@ public class SaadNativePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         cancelSpeechRecognitionLocked(true);
+        try {
+            Activity a = getActivity();
+            if (Build.VERSION.SDK_INT >= 35 && a != null && recordingCallback != null) {
+                WindowManager wm = (WindowManager) a.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) wm.removeScreenRecordingCallback(recordingCallback);
+                recordingCallback = null;
+            }
+        } catch (Exception ignored) {}
+        try { SaadCast.setListener(getContext(), null); } catch (Exception ignored) {}
+        try {
+            if (podcastControllerFuture != null) {
+                MediaController.releaseFuture(podcastControllerFuture);
+                podcastControllerFuture = null;
+            }
+            podcastController = null;
+        } catch (Exception ignored) {}
         if (activeInstance == this) {
             activeInstance = null;
         }
@@ -4448,7 +4682,11 @@ public class SaadNativePlugin extends Plugin {
                     });
                     action.run(podcastController);
                     call.resolve(podcastStateObject());
-                } catch (Exception e) { call.reject("podcast controller failed: " + e.getMessage()); }
+                } catch (Exception e) {
+                    podcastControllerFuture = null;
+                    podcastController = null;
+                    call.reject("podcast controller failed: " + e.getMessage());
+                }
             }, MoreExecutors.directExecutor());
         };
         if (act != null) act.runOnUiThread(task); else task.run();
@@ -4480,19 +4718,25 @@ public class SaadNativePlugin extends Plugin {
             call.resolve(podcastStateObject());
             return;
         }
-        long startMs = call.getLong("startPositionMs", 0L);
+        Long startMsObj = call.getLong("startPositionMs", 0L);
+        long startMs = startMsObj == null ? 0L : startMsObj;
         boolean autoPlay = Boolean.TRUE.equals(call.getBoolean("autoPlay", true));
-        double speed = call.getDouble("playbackSpeed", 1.0);
+        Double speedObj = call.getDouble("playbackSpeed", 1.0);
+        double speed = speedObj == null ? 1.0 : speedObj;
+        final String titleStr = call.getString("title", "") == null ? "" : call.getString("title", "");
+        final String showStr = call.getString("showTitle", "") == null ? "" : call.getString("showTitle", "");
+        final String authorStr = call.getString("author", "") == null ? "" : call.getString("author", "");
+        final String coverStr = call.getString("coverUrl", "") == null ? "" : call.getString("coverUrl", "");
         withPodcastController(call, c -> {
             MediaItem current = c.getCurrentMediaItem();
             boolean same = current != null && id.equals(current.mediaId)
                 && c.getPlaybackState() != Player.STATE_ENDED && c.getPlaybackState() != Player.STATE_IDLE;
             if (!same) {
                 MediaMetadata meta = new MediaMetadata.Builder()
-                    .setTitle(call.getString("title", ""))
-                    .setArtist(call.getString("showTitle", ""))
-                    .setAlbumTitle(call.getString("author", ""))
-                    .setArtworkUri(call.getString("coverUrl", "").isEmpty() ? null : Uri.parse(call.getString("coverUrl", "")))
+                    .setTitle(titleStr)
+                    .setArtist(showStr)
+                    .setAlbumTitle(authorStr)
+                    .setArtworkUri(coverStr.isEmpty() ? null : Uri.parse(coverStr))
                     .build();
                 MediaItem item = new MediaItem.Builder().setMediaId(id).setUri(url).setMediaMetadata(meta).build();
                 c.setMediaItem(item, Math.max(0L, startMs));
@@ -4510,11 +4754,12 @@ public class SaadNativePlugin extends Plugin {
     @PluginMethod public void podcastPause(PluginCall call) { if (SaadCast.connected(getContext())) { SaadCast.pause(getContext()); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.pause(); emitPodcastState(); }); }
     @PluginMethod public void podcastTogglePlay(PluginCall call) { withPodcastController(call, c -> { if (c.isPlaying()) c.pause(); else c.play(); emitPodcastState(); }); }
     @PluginMethod public void podcastStop(PluginCall call) { withPodcastController(call, c -> { c.stop(); c.clearMediaItems(); SaadMediaSessionService.applySleepTimer(0, false); emitPodcastState(); }); }
-    @PluginMethod public void podcastSeekTo(PluginCall call) { long ms = call.getLong("positionMs", 0L); if (SaadCast.connected(getContext())) { SaadCast.seekTo(getContext(), ms); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
-    @PluginMethod public void podcastSkipBy(PluginCall call) { long ms = call.getLong("deltaMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
-    @PluginMethod public void podcastSetSpeed(PluginCall call) { double sp = call.getDouble("speed", 1.0); withPodcastController(call, c -> c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, sp)))); }
+    @PluginMethod public void podcastSeekTo(PluginCall call) { Long msObj = call.getLong("positionMs", 0L); long ms = msObj == null ? 0L : msObj; if (SaadCast.connected(getContext())) { SaadCast.seekTo(getContext(), ms); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSkipBy(PluginCall call) { Long msObj = call.getLong("deltaMs", 0L); long ms = msObj == null ? 0L : msObj; withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSetSpeed(PluginCall call) { Double spObj = call.getDouble("speed", 1.0); double sp = spObj == null ? 1.0 : spObj; withPodcastController(call, c -> c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, sp)))); }
     @PluginMethod public void podcastSetSleepTimer(PluginCall call) {
-        long mins = call.getLong("minutes", 0L);
+        Long minsObj = call.getLong("minutes", 0L);
+        long mins = minsObj == null ? 0L : minsObj;
         boolean end = Boolean.TRUE.equals(call.getBoolean("endOfEpisode", false));
         SaadMediaSessionService.applySleepTimer(mins, end);
         JSObject r = podcastStateObject(); call.resolve(r);
@@ -4585,8 +4830,7 @@ public class SaadNativePlugin extends Plugin {
     @PluginMethod public void podcastWriteOfflineChunk(PluginCall call) {
         try {
             String safe = call.getString("episodeId", "episode").replaceAll("[^A-Za-z0-9._-]", "_");
-            File dir = new File(getContext().getFilesDir(), "podcast_offline");
-            if (!dir.exists()) dir.mkdirs();
+            File dir = SaadDownloadStore.podcastDir(getContext());
             File file = new File(dir, safe + ".audio");
             boolean append = Boolean.TRUE.equals(call.getBoolean("append", false));
             byte[] bytes = Base64.decode(call.getString("base64", ""), Base64.DEFAULT);
@@ -4747,12 +4991,16 @@ public class SaadNativePlugin extends Plugin {
     }
     @PluginMethod public void notificationsRequestPermission(PluginCall call) {
         SaadNotificationChannels.ensure(getContext());
-        if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
+        if (Build.VERSION.SDK_INT >= 33
                 && getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(getActivity(),
-                new String[]{Manifest.permission.POST_NOTIFICATIONS}, 9307);
+            requestPermissionForAlias("notifications", call, "notificationsPermissionCallback");
+            return;
         }
+        notificationsGetPermissionState(call);
+    }
+    @PermissionCallback
+    private void notificationsPermissionCallback(PluginCall call) {
         notificationsGetPermissionState(call);
     }
     @PluginMethod public void openSystemNotificationSettings(PluginCall call) {
@@ -4782,14 +5030,42 @@ public class SaadNativePlugin extends Plugin {
     @PluginMethod public void widgetsSyncSnapshot(PluginCall call) {
         new Thread(() -> {
             try {
-                org.json.JSONObject snap = new org.json.JSONObject(call.getData().toString());
-                // thumbs on I/O thread; snapshot keeps paths, never file links
-                org.json.JSONObject book = snap.optJSONObject("continueReading");
-                if (book != null) book.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
-                    getContext(), "book_" + book.optString("bookId"), book.optString("coverUrl")));
-                org.json.JSONObject ep = snap.optJSONObject("podcast");
-                if (ep != null) ep.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
-                    getContext(), "ep_" + ep.optString("episodeId"), ep.optString("coverUrl")));
+                org.json.JSONObject incoming = new org.json.JSONObject(call.getData().toString());
+                org.json.JSONObject snap = new org.json.JSONObject();
+                snap.put("locale", incoming.optString("locale", "ar"));
+                snap.put("isRtl", incoming.optBoolean("isRtl", true));
+                // Allow-list display/progress fields only; never persist raw R2/file/excerpt URLs
+                org.json.JSONObject inBook = incoming.optJSONObject("continueReading");
+                if (inBook != null && !inBook.optString("bookId").isEmpty()) {
+                    org.json.JSONObject book = new org.json.JSONObject();
+                    String bid = inBook.optString("bookId");
+                    book.put("bookId", bid);
+                    book.put("origin", "local_device".equals(inBook.optString("origin")) ? "local_device" : "safaqat_cloud");
+                    book.put("title", inBook.optString("title"));
+                    book.put("author", inBook.optString("author"));
+                    book.put("progressPercent", Math.max(0, Math.min(100, inBook.optLong("progressPercent", 0))));
+                    book.put("currentPage", Math.max(0, inBook.optLong("currentPage", 0)));
+                    book.put("totalPages", Math.max(0, inBook.optLong("totalPages", 0)));
+                    book.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
+                        getContext(), "book_" + bid, inBook.optString("coverUrl")));
+                    snap.put("continueReading", book);
+                }
+                org.json.JSONObject inEp = incoming.optJSONObject("podcast");
+                if (inEp != null && !inEp.optString("episodeId").isEmpty()) {
+                    org.json.JSONObject ep = new org.json.JSONObject();
+                    String eid = inEp.optString("episodeId");
+                    ep.put("episodeId", eid);
+                    ep.put("title", inEp.optString("title"));
+                    ep.put("showTitle", inEp.optString("showTitle"));
+                    ep.put("isPlaying", inEp.optBoolean("isPlaying", false));
+                    ep.put("positionMs", Math.max(0, inEp.optLong("positionMs", 0)));
+                    ep.put("durationMs", Math.max(0, inEp.optLong("durationMs", 0)));
+                    ep.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
+                        getContext(), "ep_" + eid, inEp.optString("coverUrl")));
+                    snap.put("podcast", ep);
+                }
+                org.json.JSONObject inStats = incoming.optJSONObject("stats");
+                if (inStats != null) snap.put("stats", inStats);
                 SaadWidgetDataStore.saveSnapshot(getContext(), snap);
                 SaadWidgetDataStore.updateAll(getContext());
                 SaadQuickSettingsTileService.refresh(getContext());
@@ -5157,8 +5433,16 @@ public class MainActivity extends BridgeActivity {
 
     private void setupNativeFeel() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        boolean systemDark = (getResources().getConfiguration().uiMode
+            & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        androidx.core.view.WindowInsetsControllerCompat ic =
+            new androidx.core.view.WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        ic.setAppearanceLightStatusBars(!systemDark);
+        ic.setAppearanceLightNavigationBars(!systemDark);
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         ViewCompat.setOnApplyWindowInsetsListener(getWindow().getDecorView(), (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -5576,7 +5860,6 @@ function writeAndroidResources() {
             android:data="saad://library"
             android:targetPackage="com.safaqatkitabiya.saad"
             android:targetClass="com.safaqatkitabiya.saad.MainActivity" />
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut
         android:shortcutId="shortcut_import_local"
@@ -5589,7 +5872,6 @@ function writeAndroidResources() {
             android:data="saad://import-local"
             android:targetPackage="com.safaqatkitabiya.saad"
             android:targetClass="com.safaqatkitabiya.saad.MainActivity" />
-        <categories android:name="android.shortcut.conversation" />
     </shortcut>
 </shortcuts>
 `, "utf8");
@@ -5597,19 +5879,19 @@ function writeAndroidResources() {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في صفقات", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", lock_title: "التطبيق مقفل", lock_subtitle: "تحقق بالبصمة أو الوجه أو رمز الجهاز", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD", qs_tile_label: "أكمل في SAAD", process_text_label: "في SAAD" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في SAAD", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", widget_lbl_reading: "قراءة", widget_lbl_podcast: "استماع", widget_lbl_pages: "صفحات", widget_play: "تشغيل", widget_pause: "إيقاف مؤقت", lock_title: "التطبيق مقفل", lock_subtitle: "تحقق بالبصمة أو الوجه أو رمز الجهاز", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD", qs_tile_label: "أكمل في SAAD", process_text_label: "في SAAD" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", lock_title: "SAAD kilitli", lock_subtitle: "Parmak izi, yüz veya cihaz PINi ile doğrulayın", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın", qs_tile_label: "SAAD'da devam et", process_text_label: "SAAD'da" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", widget_lbl_reading: "Okuma", widget_lbl_podcast: "Ses", widget_lbl_pages: "Sayfa", widget_play: "Oynat", widget_pause: "Duraklat", lock_title: "SAAD kilitli", lock_subtitle: "Parmak izi, yüz veya cihaz PINi ile doğrulayın", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın", qs_tile_label: "SAAD'da devam et", process_text_label: "SAAD'da" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -5656,6 +5938,11 @@ function writeAndroidResources() {
       saad_widget_continue: strings.widget_continue,
       saad_widget_reading_empty: strings.widget_reading_empty,
       saad_widget_podcast_empty: strings.widget_podcast_empty,
+      saad_widget_lbl_reading: strings.widget_lbl_reading,
+      saad_widget_lbl_podcast: strings.widget_lbl_podcast,
+      saad_widget_lbl_pages: strings.widget_lbl_pages,
+      saad_widget_play: strings.widget_play,
+      saad_widget_pause: strings.widget_pause,
       saad_lock_title: strings.lock_title, saad_lock_subtitle: strings.lock_subtitle,
       saad_lock_unlock: strings.lock_unlock, saad_lock_cancel: strings.lock_cancel,
       saad_lock_enable_title: strings.lock_enable_title,
@@ -5677,7 +5964,7 @@ function writeAndroidResources() {
     if (!styles.includes("android:statusBarColor")) {
       styles = styles.replace(
         /(<style\s+name="AppTheme\.NoActionBar"[^>]*>)/,
-        `$1\n        <item name="android:statusBarColor">@color/saad_crimson</item>\n        <item name="android:windowBackground">@color/saad_crimson</item>`
+        `$1\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:windowBackground">#FBF3EC</item>`
       );
       fs.writeFileSync(stylesPath, styles, "utf8");
     }
@@ -5697,6 +5984,16 @@ function writeAndroidResources() {
   const nightDir = path.join(RES_DIR, "values-night");
   ensureDir(nightDir);
   fs.writeFileSync(path.join(nightDir, "styles_splash.xml"), splashStyle("#140E10"), "utf8");
+  fs.writeFileSync(path.join(nightDir, "styles.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#140E10</item>
+    </style>
+</resources>
+`, "utf8");
 
   console.log("[SAAD Android] Configured colors.xml, styles.xml, and notification/media vector icons.");
 }
@@ -5732,7 +6029,8 @@ function patchAndroidManifest() {
     "android.permission.RECORD_AUDIO",
     "android.permission.MODIFY_AUDIO_SETTINGS",
     "android.permission.ACCESS_COARSE_LOCATION",
-    "android.permission.ACCESS_FINE_LOCATION"
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.DETECT_SCREEN_RECORDING"
   ];
 
   const missingPerms = requiredPermissions.filter((p) => !xml.includes(`android:name="${p}"`));
@@ -5863,7 +6161,6 @@ function patchAndroidManifest() {
                 <data android:scheme="https" android:host="safaqatkitabiya.com" />
                 <data android:scheme="https" android:host="www.safaqatkitabiya.com" />
                 <data android:scheme="https" android:host="app.safaqatkitabiya.com" />
-                <data android:scheme="https" android:host="api.safaqatkitabiya.com" />
             </intent-filter>
 
             <!-- Custom Deep Link Scheme: saad:// -->
@@ -5966,8 +6263,8 @@ function patchAndroidManifest() {
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/octet-stream" />
-                <data android:pathPattern=".*\\\\.epub" />
-                <data android:pathPattern=".*\\\\.pdf" />
+                <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.pdf" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -5982,8 +6279,8 @@ function patchAndroidManifest() {
     xml = xml.replace("</activity>",
       '            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n        </activity>');
   }
-  // Strip text/plain only from the SEND filter (keep VIEW .txt intact)
-  xml = xml.replace(/(<action android:name="android\.intent\.action\.SEND" \/>[\s\S]*?)\s*<data android:mimeType="text\/plain" \/>/, "$1");
+  // Strip text/plain only inside the MainActivity SEND filter (never cross </intent-filter> into ProcessTextAlias)
+  xml = xml.replace(/(<intent-filter>[\s\S]*?<action android:name="android\.intent\.action\.SEND" \/>(?:(?!<\/intent-filter>)[\s\S])*?)\s*<data android:mimeType="text\/plain" \/>/, "$1");
 
   // Task 9: WorkManager foreground dataSync service + action receivers.
   // SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM are stripped if ever present
@@ -6102,9 +6399,9 @@ function patchGradleFiles() {
 
   const extraDeps = [
     `implementation "androidx.appcompat:appcompat:1.7.0"`,
+    `implementation "androidx.core:core:1.13.1"`,
     `implementation "androidx.biometric:biometric:1.1.0"`,
     `implementation "androidx.core:core-splashscreen:1.0.1"`,
-    `implementation "androidx.core:core:1.13.1"`,
     `implementation "androidx.media:media:1.7.0"`,
     `implementation "androidx.media3:media3-exoplayer:1.8.0"`,
     `implementation "androidx.media3:media3-session:1.8.0"`,

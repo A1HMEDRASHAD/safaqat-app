@@ -2023,13 +2023,15 @@ class PodcastPlayerEngine {
     });
 
     slot.querySelector("#btn-pod-voice-boost")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const on = await this.toggleVoiceBoost();
-      e.currentTarget.classList.toggle("active", on);
+      btn.classList.toggle("active", on);
     });
 
     slot.querySelector("#btn-pod-trim-silence")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const on = await this.toggleTrimSilence();
-      e.currentTarget.classList.toggle("active", on);
+      btn.classList.toggle("active", on);
     });
 
     slot.querySelector("#btn-pod-sleep")?.addEventListener("click", () => this.openSleepTimerSubSheet());

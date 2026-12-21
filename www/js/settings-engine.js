@@ -42,6 +42,7 @@ import {
   checkUpdateAvailable,
   submitSupportTicket,
   loadInitialCoreData,
+  isStrictlyVerifiedAuthor,
   verifiedBadgeHtml,
   subscriptionExpiresAtMs
 } from "./core-sync.js";
@@ -389,16 +390,18 @@ function openPinRecoverySheet(targetProfile, ctx, onVerified) {
     ctx.refreshIcons?.(slot);
   };
   slot.querySelector("#btn-pin-recovery-bio")?.addEventListener("click", async(e)=>{
-    e.currentTarget.disabled=true;
+    const btn = e.currentTarget;
+    btn.disabled=true;
     try { await Biometrics.authenticate("app","تأكيد مالك الحساب لاستعادة رمز الملف"); showReset(); }
-    catch(_) { ctx.showToast("لم يكتمل تأكيد البصمة، لم يتغير الرمز.","danger"); e.currentTarget.disabled=false; }
+    catch(_) { ctx.showToast("لم يكتمل تأكيد البصمة، لم يتغير الرمز.","danger"); btn.disabled=false; }
   });
   slot.querySelector("#btn-pin-recovery-auth")?.addEventListener("click", async(e)=>{
-    e.currentTarget.disabled=true;
+    const btn = e.currentTarget;
+    btn.disabled=true;
     try {
       await reauthenticateAccountOwner({password: slot.querySelector("#input-pin-recovery-password")?.value || ""});
       showReset();
-    } catch(err) { ctx.showToast(err?.message || "تعذر تأكيد هوية مالك الحساب.","danger"); e.currentTarget.disabled=false; }
+    } catch(err) { ctx.showToast(err?.message || "تعذر تأكيد هوية مالك الحساب.","danger"); btn.disabled=false; }
   });
   slot.querySelector("#form-pin-reset")?.addEventListener("submit", async(e)=>{
     e.preventDefault();
@@ -1009,7 +1012,7 @@ export async function renderSettings(container, ctx) {
             ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<i data-lucide="user-round"></i>`}
           </div>
           <div style="flex:1;min-width:0;">
-            <h2 style="font-size:1.1rem;display:flex;align-items:center;gap:6px;" class="dir-auto"><span>${ctx.escapeHtml(getUserDisplayName())}</span>${Store.roles.isAuthor ? verifiedBadgeHtml() : ""}</h2>
+            <h2 style="font-size:1.1rem;display:flex;align-items:center;gap:6px;" class="dir-auto"><span>${ctx.escapeHtml(getUserDisplayName())}</span>${isStrictlyVerifiedAuthor(Store.roles.authorProfile) ? verifiedBadgeHtml() : ""}</h2>
             <p style="font-size:0.82rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;">
               ${user ? ctx.escapeHtml(user.email) : "تتصفح حالياً كضيف (البيانات محلية على هذا الجهاز)"}
             </p>
@@ -1020,7 +1023,7 @@ export async function renderSettings(container, ctx) {
                   : `<span class="stat-pill neutral">عضوية مجانية</span>`
               }
               ${
-                Store.roles.isAuthor
+                isStrictlyVerifiedAuthor(Store.roles.authorProfile)
                   ? `<button type="button" class="stat-pill" data-verified-info><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></button>`
                   : ""
               }
@@ -1964,16 +1967,13 @@ async function loadSavedAddresses(container, ctx) {
     const span = btn.querySelector("span");
     if (span && text) span.textContent = text;
   };
-  section.querySelector("#btn-set-addr-add")?.addEventListener("click", (e) => {
-    const btn = e.currentTarget;
-    busy(btn, "جارٍ الفتح...");
+  section.querySelector("#btn-set-addr-add")?.addEventListener("click", () => {
     openSavedAddressSheet(container, ctx, null, () => loadSavedAddresses(container, ctx));
   });
   section.querySelectorAll("[data-addr-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const addr = savedAddressesCache.find((a) => a.id === btn.getAttribute("data-addr-edit"));
       if (!addr) return ctx.showToast("تعذر العثور على هذا العنوان، حدّث الصفحة.", "warning");
-      busy(btn, "جارٍ الفتح...");
       openSavedAddressSheet(container, ctx, addr, () => loadSavedAddresses(container, ctx));
     });
   });

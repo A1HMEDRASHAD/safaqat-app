@@ -35,7 +35,10 @@ const recentUrls = new Map();
 
 function locale() {
   try {
-    const l = document.documentElement.lang || localStorage.getItem("saad_locale_v1") || "ar";
+    const l = (typeof window !== "undefined" && window.SaadI18n?.lang?.())
+      || document.documentElement.lang
+      || localStorage.getItem("saad-lang")
+      || "ar";
     return LABELS[l] ? l : "ar";
   } catch (_) { return "ar"; }
 }
