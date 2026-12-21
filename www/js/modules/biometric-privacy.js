@@ -1,0 +1,183 @@
+/* Task 11: biometric lock + recents privacy (web layer).
+   Existing WebAuthn app lock stays as-is; on Android the native veil +
+   BiometricPrompt guard the whole UI before WebView shows. Podcast,
+   Android Auto and widgets keep running while locked. Deep links that
+   arrive while locked are queued and opened right after unlock. */
+import { AppEventBus, APP_EVENTS } from "../core/event-bus.js";
+import { NativeAndroidBridge } from "../core/native-bridge.js";
+import { isFeatureEnabled } from "../core/feature-flags.js";
+
+export const SEC_MSG = {
+  section: "الأمان والخصوصية",
+  lock: "القفل بالبصمة أو الوجه",
+  lockSub: "رمز قفل الجهاز بديل آمن دائماً",
+  relock: "إعادة القفل تلقائياً",
+  relockNow: "فوراً",
+  relock1m: "بعد دقيقة",
+  relock5m: "بعد 5 دقائق",
+  relock15m: "بعد 15 دقيقة",
+  recents: "إخفاء معاينة التطبيق في التطبيقات المفتوحة",
+  recentsSub: "لا يؤثر على لقطات الكتب المحلية",
+  setupDevice: "إعداد قفل الجهاز في أندرويد",
+  notEnrolled: "فعّل قفل شاشة في جهازك أولاً",
+  lockOn: "فُعّل قفل البصمة",
+  lockOff: "أُوقف قفل البصمة",
+  autoDisabled: "أُوقف قفل البصمة لأن قفل الجهاز أُزيل",
+  webOnly: "قفل البصمة الأصلي يعمل في تطبيق أندرويد"
+};
+
+let ctx = null;
+let started = false;
+let status = null;
+let locked = false;
+const pendingAfterUnlock = [];
+
+function enabled() {
+  try { return isFeatureEnabled("FEATURE_BIOMETRIC_PRIVACY"); } catch (_) { return false; }
+}
+function isNative() {
+  try { return window.Capacitor?.isNativePlatform?.() === true; } catch (_) { return false; }
+}
+function publish() {
+  if (typeof window !== "undefined") {
+    window.__SAAD_SECURITY__ = {
+      engine: isNative() ? "biometric_native" : "web_fallback",
+      locked, status
+    };
+  }
+}
+export function isLocked() { return locked; }
+/* Queue work (deep link / file open) until unlock; runs at once if open. */
+export function gateAfterUnlock(fn) {
+  if (!locked) { fn(); return false; }
+  pendingAfterUnlock.push(fn);
+  return true;
+}
+function flushPending() {
+  const queue = pendingAfterUnlock.splice(0);
+  for (const fn of queue) { try { fn(); } catch (_) {} }
+}
+
+async function refreshStatus() {
+  status = await NativeAndroidBridge.securityGetStatus().catch(() => null);
+  if (status) locked = Boolean(status.isCurrentlyLocked);
+  publish();
+  return status;
+}
+
+function sectionHtml() {
+  const s = status || {};
+  const relock = Number(s.relockTimeoutSec ?? 60);
+  const opt = (sec, label) =>
+    `<button type="button" data-relock="${sec}" aria-pressed="${relock === sec}"
+      style="min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--border,rgba(128,128,128,.4));${relock === sec ? "background:#C4324B;color:#fff" : ""}">${label}</button>`;
+  return `
+  <section id="saad-security-settings" style="margin:16px;padding:16px;border-radius:20px;background:var(--surface,rgba(128,128,128,.12))">
+    <h3 style="margin:0 0 12px">${SEC_MSG.section}</h3>
+    ${isNative() ? "" : `<p>${SEC_MSG.webOnly}</p>`}
+    <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px">
+      <span>${SEC_MSG.lock}<br><small>${SEC_MSG.lockSub}</small></span>
+      <input type="checkbox" id="saad-sec-lock" ${s.biometricLockEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"}>
+    </label>
+    ${s.hardwareStatus === "not_enrolled" || s.hardwareStatus === "no_hardware"
+      ? `<p>${SEC_MSG.notEnrolled}</p>
+         <button type="button" id="saad-sec-setup" style="min-height:48px;width:100%">${SEC_MSG.setupDevice}</button>` : ""}
+    <div id="saad-sec-relock" style="display:${s.biometricLockEnabled ? "block" : "none"}">
+      <p style="margin:12px 0 8px">${SEC_MSG.relock}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        ${opt(0, SEC_MSG.relockNow)}${opt(60, SEC_MSG.relock1m)}${opt(300, SEC_MSG.relock5m)}${opt(900, SEC_MSG.relock15m)}
+      </div>
+    </div>
+    <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px">
+      <span>${SEC_MSG.recents}<br><small>${SEC_MSG.recentsSub}</small></span>
+      <input type="checkbox" id="saad-sec-recents" ${s.recentsPrivacyEnabled ? "checked" : ""} ${isNative() ? "" : "disabled"}>
+    </label>
+  </section>`;
+}
+
+function bindSection(view) {
+  view.querySelector("#saad-sec-lock")?.addEventListener("change", async (e) => {
+    const want = e.target.checked;
+    e.target.disabled = true;
+    const res = await NativeAndroidBridge.securitySetBiometricLock(want).catch(() => null);
+    await refreshStatus();
+    if (res?.success) {
+      NativeAndroidBridge.triggerHaptic("success").catch(() => {});
+      ctx?.showToast?.(want ? SEC_MSG.lockOn : SEC_MSG.lockOff, "success");
+    } else if (res?.reason === "not_enrolled") {
+      ctx?.showToast?.(SEC_MSG.notEnrolled, "warning");
+    }
+    rerender(view);
+  });
+  view.querySelector("#saad-sec-recents")?.addEventListener("change", async (e) => {
+    await NativeAndroidBridge.securitySetRecentsPrivacy(e.target.checked).catch(() => null);
+    NativeAndroidBridge.triggerHaptic("selection").catch(() => {});
+    refreshStatus();
+  });
+  view.querySelectorAll("[data-relock]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      await NativeAndroidBridge.securitySetRelockTimeout(Number(btn.dataset.relock)).catch(() => null);
+      NativeAndroidBridge.triggerHaptic("selection").catch(() => {});
+      await refreshStatus();
+      rerender(view);
+    }));
+  view.querySelector("#saad-sec-setup")?.addEventListener("click", () =>
+    NativeAndroidBridge.securityOpenDeviceEnrollmentSettings().catch(() => null));
+}
+function rerender(view) {
+  const old = view.querySelector("#saad-security-settings");
+  if (!old) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = sectionHtml();
+  old.replaceWith(wrap.firstElementChild);
+  bindSection(view);
+}
+function maybeInject() {
+  if (!enabled()) return;
+  const view = document.getElementById("app-view");
+  if (!view || document.getElementById("saad-security-settings")) return;
+  if (!String(location.hash || "").includes("settings")) return;
+  if (!view.children.length) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = sectionHtml();
+  view.appendChild(wrap.firstElementChild);
+  bindSection(view);
+  refreshStatus().then(() => rerender(view));
+}
+
+export const BiometricPrivacy = {
+  init(appCtx) {
+    if (started || !enabled()) return;
+    started = true;
+    ctx = appCtx || null;
+    publish();
+    AppEventBus.on(APP_EVENTS.NATIVE_EVENT_RECEIVED, (d) => {
+      if (!d) return;
+      if (d.type === "appLocked") {
+        locked = true; publish();
+        AppEventBus.emit("security:locked", d);
+      } else if (d.type === "appUnlocked") {
+        locked = false; publish();
+        AppEventBus.emit("security:unlocked", d);
+        flushPending();
+      } else if (d.type === "biometricAutoDisabled") {
+        locked = false; publish();
+        ctx?.showToast?.(SEC_MSG.autoDisabled, "warning");
+        refreshStatus();
+      }
+    });
+    refreshStatus().then(() => maybeInject());
+    const view = document.getElementById("app-view");
+    if (view && typeof MutationObserver !== "undefined") {
+      new MutationObserver(() => maybeInject()).observe(view, { childList: true });
+    }
+    window.addEventListener("hashchange", () => setTimeout(maybeInject, 350));
+    if (typeof window !== "undefined") {
+      window.SaadBiometricPrivacy = { isLocked, gateAfterUnlock, refreshStatus };
+    }
+  },
+  isLocked, gateAfterUnlock, refreshStatus,
+  health() {
+    return { engine: isNative() ? "biometric_native" : "web_fallback", locked, status };
+  }
+};

@@ -3,7 +3,7 @@
     "locale": "ar",
     "dir": "rtl",
     "source": "SAAD UI sweep step 1",
-    "named_keys": 24,
+    "named_keys": 38,
     "phrase_keys": 3492
   },
   "named": {
@@ -30,7 +30,21 @@
     "stats.add_widget": "أضف الويدجت للشاشة الرئيسية",
     "stats.widget_reading": "أكمل القراءة",
     "stats.widget_podcast": "مشغل البودكاست",
-    "stats.widget_stats": "إحصائياتي في صفقات"
+    "stats.widget_stats": "إحصائياتي في صفقات",
+    "security.section": "الأمان والخصوصية",
+    "security.lock": "القفل بالبصمة أو الوجه",
+    "security.lock_sub": "رمز قفل الجهاز بديل آمن دائماً",
+    "security.relock": "إعادة القفل تلقائياً",
+    "security.relock_now": "فوراً",
+    "security.relock_1m": "بعد دقيقة",
+    "security.relock_5m": "بعد 5 دقائق",
+    "security.relock_15m": "بعد 15 دقيقة",
+    "security.recents": "إخفاء معاينة التطبيق في التطبيقات المفتوحة",
+    "security.recents_sub": "لا يؤثر على لقطات الكتب المحلية",
+    "security.setup_device": "إعداد قفل الجهاز في أندرويد",
+    "security.not_enrolled": "فعّل قفل شاشة في جهازك أولاً",
+    "security.locked_title": "التطبيق مقفل",
+    "security.unlock": "فتح القفل"
   },
   "phrases": {
     "ui.0001": "،",

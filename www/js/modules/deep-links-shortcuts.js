@@ -150,6 +150,12 @@ export async function handleRoute(route) {
 
 export async function routeDeepLink(rawUrl, source = "") {
   const url = String(rawUrl || "");
+  // Task 11: while the biometric veil is up, keep the request and open
+  // it immediately after unlock instead of losing it behind the lock.
+  if (typeof window !== "undefined" && window.SaadBiometricPrivacy?.isLocked?.()) {
+    window.SaadBiometricPrivacy.gateAfterUnlock(() => routeDeepLink(url, source));
+    return true;
+  }
   const now = Date.now();
   if (recentUrls.get(url) > now - 3000) return false; // Capacitor + native both fire
   recentUrls.set(url, now);

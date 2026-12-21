@@ -20,7 +20,8 @@ export const FEATURE_FLAGS = Object.freeze({
   FEATURE_WORKMANAGER_STORAGE: true,
   task10: true,
   FEATURE_STATS_AND_WIDGETS: true,
-  task11: false,
+  task11: true,
+  FEATURE_BIOMETRIC_PRIVACY: true,
   task12: false
 });
 

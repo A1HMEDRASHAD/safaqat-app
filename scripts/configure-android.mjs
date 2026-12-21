@@ -2582,6 +2582,370 @@ ${extra}
   console.log("[SAAD Android] Generated widgets (RemoteViews, no Compose/Glance).");
 }
 
+
+/* Task 11: native biometric lock + recents privacy. Existing WebAuthn/web
+   lock stays untouched; this layer adds a native veil before WebView shows,
+   and one window-security coordinator so Task 3 shield never clashes. */
+function writeSaadSecurity() {
+  const dir = path.join(JAVA_PKG_DIR, "security");
+  ensureDir(dir);
+  const controller = `package com.safaqatkitabiya.saad.security;
+
+import android.app.Activity;
+import android.os.Build;
+import android.view.WindowManager;
+
+/* Single coordinator for FLAG_SECURE + recents privacy (Task 11).
+   Cloud shield (Task 3) and lock veil are independent inputs: FLAG_SECURE
+   is applied while either is active and removed only when both are off,
+   so local books and normal screens keep screenshots 100% allowed. */
+public final class SaadWindowSecurityController {
+    private SaadWindowSecurityController() {}
+    private static volatile boolean cloudBookShieldActive = false;
+    private static volatile boolean appLockScreenVisible = false;
+    private static volatile boolean recentsPrivacyEnabled = false;
+
+    public static boolean isCloudBookShieldActive() { return cloudBookShieldActive; }
+    public static boolean isAppLockScreenVisible() { return appLockScreenVisible; }
+    public static boolean isRecentsPrivacyEnabled() { return recentsPrivacyEnabled; }
+    public static boolean flagSecureApplied(Activity a) {
+        return a != null && (a.getWindow().getAttributes().flags
+            & WindowManager.LayoutParams.FLAG_SECURE) != 0;
+    }
+    public static void setCloudBookShield(Activity a, boolean enabled) {
+        cloudBookShieldActive = enabled; apply(a);
+    }
+    public static void setAppLockScreenVisible(Activity a, boolean visible) {
+        appLockScreenVisible = visible; apply(a);
+    }
+    public static void setRecentsPrivacy(Activity a, boolean enabled) {
+        recentsPrivacyEnabled = enabled; apply(a);
+    }
+    public static void apply(Activity a) {
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try {
+                if (cloudBookShieldActive || appLockScreenVisible) {
+                    a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+                if (Build.VERSION.SDK_INT >= 33) {
+                    // Hide recents preview without blocking in-app screenshots.
+                    a.setRecentsScreenshotEnabled(!recentsPrivacyEnabled && !cloudBookShieldActive);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+}
+`;
+  fs.writeFileSync(path.join(dir, "SaadWindowSecurityController.java"), controller, "utf8");
+
+  const manager = `package com.safaqatkitabiya.saad.security;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
+
+import com.getcapacitor.JSObject;
+import com.safaqatkitabiya.saad.SaadNativePlugin;
+
+/* Native lock veil + BiometricPrompt (Task 11). Prefs are native so the
+   veil shows on cold start before WebView content, fully offline. Podcast
+   service, lock-screen controls, Auto and widgets are never touched. */
+public final class SaadBiometricLockManager {
+    private SaadBiometricLockManager() {}
+    public interface Callback { void onResult(boolean ok, String reason); }
+
+    private static final String PREFS = "saad_security_prefs";
+    private static View veil = null;
+    private static boolean promptShowing = false;
+    private static boolean suppressNextRelockOnce = false;
+    private static long lastBackgroundElapsedMs = 0;
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+    public static boolean lockEnabled(Context ctx) {
+        return prefs(ctx).getBoolean("biometricLockEnabled", false);
+    }
+    public static boolean recentsPrivacy(Context ctx) {
+        return prefs(ctx).getBoolean("recentsPrivacyEnabled", false);
+    }
+    public static int relockTimeoutSec(Context ctx) {
+        return prefs(ctx).getInt("relockTimeoutSec", 60);
+    }
+    public static boolean isCurrentlyLocked() {
+        return SaadWindowSecurityController.isAppLockScreenVisible();
+    }
+    public static void suppressNextRelock() { suppressNextRelockOnce = true; }
+
+    public static String hardwareStatus(Context ctx) {
+        try {
+            int st = BiometricManager.from(ctx).canAuthenticate(authenticators());
+            if (st == BiometricManager.BIOMETRIC_SUCCESS) return "available";
+            if (st == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return "not_enrolled";
+            if (st == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) return "no_hardware";
+            return "unavailable";
+        } catch (Exception e) { return "unavailable"; }
+    }
+    private static int authenticators() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return BiometricManager.Authenticators.BIOMETRIC_STRONG
+                | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+        }
+        return BiometricManager.Authenticators.BIOMETRIC_STRONG
+            | BiometricManager.Authenticators.BIOMETRIC_WEAK;
+    }
+    private static String str(Activity a, String name, String fallback) {
+        try {
+            int id = a.getResources().getIdentifier(name, "string", a.getPackageName());
+            if (id != 0) return a.getString(id);
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+    private static void event(String type) {
+        JSObject d = new JSObject(); d.put("type", type);
+        SaadNativePlugin.notifyNativeEvent(d);
+    }
+
+    public static void attach(Activity a) {
+        SaadWindowSecurityController.setRecentsPrivacy(a, recentsPrivacy(a));
+        if (!lockEnabled(a)) return;
+        String hw = hardwareStatus(a);
+        if ("not_enrolled".equals(hw) || "no_hardware".equals(hw)) {
+            autoDisable(a); return;
+        }
+        showVeil(a, true);
+        promptUnlock(a);
+    }
+    private static void autoDisable(Activity a) {
+        prefs(a).edit().putBoolean("biometricLockEnabled", false).apply();
+        hideVeil(a);
+        event("biometricAutoDisabled");
+    }
+    public static void onPause(Activity a) {
+        lastBackgroundElapsedMs = SystemClock.elapsedRealtime();
+        // Pre-13 recents privacy: veil is what the system snapshots.
+        if (recentsPrivacy(a) && Build.VERSION.SDK_INT < 33 && !isCurrentlyLocked()) {
+            showVeil(a, false);
+        }
+    }
+    public static void onResume(Activity a) {
+        SaadWindowSecurityController.apply(a);
+        if (suppressNextRelockOnce) {
+            suppressNextRelockOnce = false;
+            if (!isCurrentlyLocked()) hideVeil(a);
+            return;
+        }
+        if (!lockEnabled(a)) { hideVeil(a); return; }
+        if (isCurrentlyLocked()) return;
+        long away = lastBackgroundElapsedMs == 0 ? 0
+            : SystemClock.elapsedRealtime() - lastBackgroundElapsedMs;
+        int timeout = relockTimeoutSec(a);
+        if (lastBackgroundElapsedMs != 0 && (timeout == 0 || away >= timeout * 1000L)) {
+            String hw = hardwareStatus(a);
+            if ("not_enrolled".equals(hw) || "no_hardware".equals(hw)) { autoDisable(a); return; }
+            showVeil(a, true);
+            promptUnlock(a);
+        } else {
+            hideVeil(a);
+        }
+    }
+
+    private static void showVeil(Activity a, boolean locked) {
+        a.runOnUiThread(() -> {
+            if (veil != null && veil.getParent() != null) {
+                veil.setVisibility(View.VISIBLE);
+            } else {
+                boolean dark = (a.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                FrameLayout root = new FrameLayout(a);
+                root.setBackgroundColor(Color.parseColor(dark ? "#1F1619" : "#FBF7F2"));
+                root.setClickable(true);
+                LinearLayout box = new LinearLayout(a);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setGravity(Gravity.CENTER);
+                int pad = (int) (28 * a.getResources().getDisplayMetrics().density);
+                box.setPadding(pad, pad, pad, pad);
+                TextView logo = new TextView(a);
+                logo.setText("SAAD"); logo.setTextSize(30f);
+                logo.setTextColor(Color.parseColor("#C4324B"));
+                logo.setGravity(Gravity.CENTER);
+                box.addView(logo);
+                TextView title = new TextView(a);
+                title.setText(str(a, "saad_lock_title", "SAAD is locked"));
+                title.setTextSize(18f);
+                title.setTextColor(Color.parseColor(dark ? "#F5ECE6" : "#211417"));
+                title.setGravity(Gravity.CENTER);
+                box.addView(title);
+                Button unlock = new Button(a);
+                unlock.setText(str(a, "saad_lock_unlock", "Unlock"));
+                unlock.setTextColor(Color.WHITE);
+                unlock.setBackgroundColor(Color.parseColor("#C4324B"));
+                unlock.setOnClickListener(v -> promptUnlock(a));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (int) (52 * a.getResources().getDisplayMetrics().density));
+                lp.topMargin = pad;
+                box.addView(unlock, lp);
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER);
+                root.addView(box, blp);
+                veil = root;
+                View decor = a.getWindow().getDecorView();
+                if (decor instanceof ViewGroup) {
+                    ((ViewGroup) decor).addView(root, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+            }
+            if (locked) {
+                SaadWindowSecurityController.setAppLockScreenVisible(a, true);
+                event("appLocked");
+            }
+        });
+    }
+    private static void hideVeil(Activity a) {
+        a.runOnUiThread(() -> {
+            if (veil != null) {
+                View v = veil; veil = null;
+                v.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                    if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+                }).start();
+            }
+            SaadWindowSecurityController.setAppLockScreenVisible(a, false);
+        });
+    }
+
+    public static void promptUnlock(Activity a) {
+        prompt(a, str(a, "saad_lock_title", "SAAD is locked"),
+            str(a, "saad_lock_subtitle", "Verify to continue"), (ok, reason) -> {
+                if (ok) {
+                    try {
+                        a.getWindow().getDecorView().performHapticFeedback(
+                            Build.VERSION.SDK_INT >= 30
+                                ? HapticFeedbackConstants.CONFIRM
+                                : HapticFeedbackConstants.VIRTUAL_KEY);
+                    } catch (Exception ignored) {}
+                    hideVeil(a);
+                    event("appUnlocked");
+                }
+                // Cancel/failure: veil stays, Unlock button retries.
+            });
+    }
+    public static void prompt(Activity a, String title, String subtitle, Callback cb) {
+        if (!(a instanceof FragmentActivity)) { cb.onResult(false, "unavailable"); return; }
+        if (promptShowing) { cb.onResult(false, "busy"); return; }
+        String hw = hardwareStatus(a);
+        if (!"available".equals(hw)) { cb.onResult(false, hw); return; }
+        a.runOnUiThread(() -> {
+            try {
+                promptShowing = true;
+                BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) a,
+                    ContextCompat.getMainExecutor(a),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override public void onAuthenticationSucceeded(
+                                @NonNull BiometricPrompt.AuthenticationResult result) {
+                            promptShowing = false; cb.onResult(true, "");
+                        }
+                        @Override public void onAuthenticationError(int code, @NonNull CharSequence err) {
+                            promptShowing = false;
+                            if (code == BiometricPrompt.ERROR_NONE_ENROLLED
+                                    || code == BiometricPrompt.ERROR_NO_HARDWARE) {
+                                if (lockEnabled(a)) autoDisable(a);
+                                cb.onResult(false, "not_enrolled");
+                            } else cb.onResult(false, "canceled");
+                        }
+                        @Override public void onAuthenticationFailed() {}
+                    });
+                BiometricPrompt.PromptInfo.Builder info = new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(title).setSubtitle(subtitle);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // DEVICE_CREDENTIAL forbids a negative button (crash otherwise).
+                    info.setAllowedAuthenticators(authenticators());
+                } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                    info.setAllowedAuthenticators(authenticators());
+                    info.setDeviceCredentialAllowed(true);
+                } else {
+                    info.setAllowedAuthenticators(authenticators());
+                    info.setNegativeButtonText(str(a, "saad_lock_cancel", "Cancel"));
+                }
+                prompt.authenticate(info.build());
+            } catch (Exception e) {
+                promptShowing = false; cb.onResult(false, "unavailable");
+            }
+        });
+    }
+
+    public static void setBiometricLock(Activity a, boolean enabled, Callback cb) {
+        // Ownership proof first, for enabling and disabling alike.
+        prompt(a, str(a, enabled ? "saad_lock_enable_title" : "saad_lock_disable_title",
+                enabled ? "Confirm to enable SAAD lock" : "Confirm to disable SAAD lock"),
+            str(a, "saad_lock_subtitle", "Verify to continue"), (ok, reason) -> {
+                if (!ok) { cb.onResult(false, reason); return; }
+                SharedPreferences.Editor ed = prefs(a).edit()
+                    .putBoolean("biometricLockEnabled", enabled);
+                if (enabled && !prefs(a).contains("recentsPrivacyEnabled")) {
+                    ed.putBoolean("recentsPrivacyEnabled", true);
+                }
+                ed.apply();
+                SaadWindowSecurityController.setRecentsPrivacy(a, recentsPrivacy(a));
+                if (!enabled) hideVeil(a);
+                cb.onResult(true, "");
+            });
+    }
+    public static void setRecentsPrivacy(Activity a, boolean enabled) {
+        prefs(a).edit().putBoolean("recentsPrivacyEnabled", enabled).apply();
+        SaadWindowSecurityController.setRecentsPrivacy(a, enabled);
+    }
+    public static void setRelockTimeout(Activity a, int seconds) {
+        int v = (seconds == 0 || seconds == 60 || seconds == 300 || seconds == 900) ? seconds : 60;
+        prefs(a).edit().putInt("relockTimeoutSec", v).apply();
+    }
+    public static void lockNow(Activity a) {
+        if (!lockEnabled(a)) return;
+        showVeil(a, true);
+        promptUnlock(a);
+    }
+    public static boolean openEnrollmentSettings(Activity a) {
+        suppressNextRelockOnce = true;
+        String[] actions = Build.VERSION.SDK_INT >= 30
+            ? new String[]{Settings.ACTION_BIOMETRIC_ENROLL, Settings.ACTION_SECURITY_SETTINGS}
+            : new String[]{Settings.ACTION_SECURITY_SETTINGS};
+        for (String action : actions) {
+            try { a.startActivity(new Intent(action)); return true; }
+            catch (Exception ignored) {}
+        }
+        return false;
+    }
+}
+`;
+  fs.writeFileSync(path.join(dir, "SaadBiometricLockManager.java"), manager, "utf8");
+  console.log("[SAAD Android] Task 11 security layer written.");
+}
+
 function writeSaadNativePlugin() {
   ensureDir(JAVA_PKG_DIR);
 
@@ -2654,6 +3018,8 @@ import com.safaqatkitabiya.saad.downloads.SaadDownloadStore;
 import com.safaqatkitabiya.saad.downloads.SaadDownloadWorker;
 import com.safaqatkitabiya.saad.downloads.SaadNotificationChannels;
 import com.safaqatkitabiya.saad.reminders.SaadReminderScheduler;
+import com.safaqatkitabiya.saad.security.SaadBiometricLockManager;
+import com.safaqatkitabiya.saad.security.SaadWindowSecurityController;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
 import androidx.work.Data;
@@ -3146,15 +3512,16 @@ public class SaadNativePlugin extends Plugin {
         boolean secure=a!=null && (a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0;
         r.put("flagSecureApplied",secure); r.put("secure",secure);
         r.put("isCloudShieldActive",cloudShieldActive); r.put("contentCaptureBlocked",cloudShieldActive);
-        r.put("bookId",cloudShieldBookId); r.put("sdkInt",Build.VERSION.SDK_INT); call.resolve(r);
+        r.put("bookId",cloudShieldBookId); r.put("sdkInt",Build.VERSION.SDK_INT); r.put("appLockScreenVisible",SaadWindowSecurityController.isAppLockScreenVisible()); r.put("recentsPrivacyEnabled",SaadWindowSecurityController.isRecentsPrivacyEnabled()); call.resolve(r);
     }
     private void applyContentShield(boolean enabled, String bookId, PluginCall call) {
         Activity activity=getActivity();
         if(activity==null){call.reject("Activity unavailable");return;}
         activity.runOnUiThread(() -> {
             try {
-                if(enabled) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                // Task 11: one coordinator; disabling shield never drops
+                // FLAG_SECURE while the lock veil is visible, and vice versa.
+                SaadWindowSecurityController.setCloudBookShield(activity, enabled);
                 View decor=activity.getWindow().getDecorView();
                 View web=null; try{web=getBridge().getWebView();}catch(Exception ignored){}
                 for(View v:new View[]{decor,web}){ if(v==null) continue;
@@ -3164,7 +3531,8 @@ public class SaadNativePlugin extends Plugin {
                 cloudShieldActive=enabled; cloudShieldBookId=enabled&&bookId!=null?bookId:"";
                 updateRecordingCallback(activity,enabled);
                 boolean secure=(activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0;
-                if(secure!=enabled){call.reject("FLAG_SECURE state mismatch");return;}
+                boolean expected=enabled || SaadWindowSecurityController.isAppLockScreenVisible();
+                if(secure!=expected){call.reject("FLAG_SECURE state mismatch");return;}
                 JSObject r=new JSObject(); r.put("enabled",enabled); r.put("secure",secure);
                 r.put("flagSecureApplied",secure); r.put("isCloudShieldActive",cloudShieldActive);
                 r.put("contentCaptureBlocked",enabled); r.put("bookId",cloudShieldBookId); r.put("sdkInt",Build.VERSION.SDK_INT);
@@ -3440,6 +3808,59 @@ public class SaadNativePlugin extends Plugin {
             | BiometricManager.Authenticators.BIOMETRIC_WEAK;
     }
 
+    /* Task 11: biometric lock + recents privacy (native veil, no clash
+       with Task 3 shield; podcast/Auto/widgets keep running while locked). */
+    private JSObject securityStatus() {
+        Activity a = getActivity();
+        JSObject r = new JSObject();
+        r.put("hardwareStatus", SaadBiometricLockManager.hardwareStatus(getContext()));
+        r.put("biometricLockEnabled", SaadBiometricLockManager.lockEnabled(getContext()));
+        r.put("recentsPrivacyEnabled", SaadBiometricLockManager.recentsPrivacy(getContext()));
+        r.put("relockTimeoutSec", SaadBiometricLockManager.relockTimeoutSec(getContext()));
+        r.put("isCurrentlyLocked", SaadBiometricLockManager.isCurrentlyLocked());
+        r.put("sdkInt", Build.VERSION.SDK_INT);
+        r.put("supportsNativeRecentsApi", Build.VERSION.SDK_INT >= 33);
+        r.put("cloudBookShieldActive", SaadWindowSecurityController.isCloudBookShieldActive());
+        r.put("flagSecureApplied", SaadWindowSecurityController.flagSecureApplied(a));
+        return r;
+    }
+    @PluginMethod public void securityGetStatus(PluginCall call) { call.resolve(securityStatus()); }
+    @PluginMethod public void securitySetBiometricLock(PluginCall call) {
+        Activity a = getActivity();
+        if (a == null) { call.reject("Activity unavailable"); return; }
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        SaadBiometricLockManager.setBiometricLock(a, enabled, (ok, reason) -> {
+            JSObject r = securityStatus();
+            r.put("success", ok); r.put("reason", reason == null ? "" : reason);
+            call.resolve(r);
+        });
+    }
+    @PluginMethod public void securitySetRecentsPrivacy(PluginCall call) {
+        Activity a = getActivity();
+        if (a == null) { call.reject("Activity unavailable"); return; }
+        SaadBiometricLockManager.setRecentsPrivacy(a,
+            Boolean.TRUE.equals(call.getBoolean("enabled", false)));
+        call.resolve(securityStatus());
+    }
+    @PluginMethod public void securitySetRelockTimeout(PluginCall call) {
+        Activity a = getActivity();
+        if (a == null) { call.reject("Activity unavailable"); return; }
+        Integer sec = call.getInt("seconds", 60);
+        SaadBiometricLockManager.setRelockTimeout(a, sec == null ? 60 : sec);
+        call.resolve(securityStatus());
+    }
+    @PluginMethod public void securityLockNow(PluginCall call) {
+        Activity a = getActivity();
+        if (a != null) SaadBiometricLockManager.lockNow(a);
+        call.resolve(securityStatus());
+    }
+    @PluginMethod public void securityOpenDeviceEnrollmentSettings(PluginCall call) {
+        Activity a = getActivity();
+        JSObject r = new JSObject();
+        r.put("opened", a != null && SaadBiometricLockManager.openEnrollmentSettings(a));
+        call.resolve(r);
+    }
+
     /* ------------------------------------------------------------------------
      * 4. الاشتراك التلقائي في قنوات إشعارات Firebase Cloud Messaging (FCM)
      * ---------------------------------------------------------------------- */
@@ -3653,6 +4074,7 @@ public class SaadNativePlugin extends Plugin {
                 if (!body.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, body);
                 Intent chooser = Intent.createChooser(send, title);
                 chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                SaadBiometricLockManager.suppressNextRelock();
                 act.startActivity(chooser);
                 JSObject r = new JSObject(); r.put("shared", true); call.resolve(r);
             } catch (Exception e) { call.reject("share failed"); }
@@ -4214,6 +4636,7 @@ public class SaadNativePlugin extends Plugin {
         boolean ok = false;
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
+                SaadBiometricLockManager.suppressNextRelock();
                 ok = android.appwidget.AppWidgetManager.getInstance(getContext())
                     .requestPinAppWidget(new android.content.ComponentName(getContext(), provider),
                         null, null);
@@ -4454,6 +4877,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.JSObject;
+import com.safaqatkitabiya.saad.security.SaadBiometricLockManager;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -4490,6 +4914,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(SaadNativePlugin.class);
             super.onCreate(savedInstanceState);
             setupNativeFeel();
+            SaadBiometricLockManager.attach(this);
             SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true);
         } catch (Throwable t) {
             String trace = stackTraceToString(t);
@@ -4519,6 +4944,9 @@ public class MainActivity extends BridgeActivity {
         });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
+                if (SaadBiometricLockManager.isCurrentlyLocked()) {
+                    moveTaskToBack(true); return;
+                }
                 JSObject data = new JSObject();
                 data.put("type", "backPressed");
                 SaadNativePlugin.notifyNativeEvent(data);
@@ -4570,6 +4998,14 @@ public class MainActivity extends BridgeActivity {
     @Override public void onProvideAssistData(Bundle data) {
         if (SaadNativePlugin.isCloudShieldActive()) { data.clear(); return; }
         super.onProvideAssistData(data);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        SaadBiometricLockManager.onResume(this);
+    }
+    @Override protected void onPause() {
+        SaadBiometricLockManager.onPause(this);
+        super.onPause();
     }
     @Override
     protected void onNewIntent(Intent intent) {
@@ -4928,11 +5364,11 @@ function writeAndroidResources() {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في صفقات", widget_podcast_empty: "اختر حلقة بودكاست للاستماع" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في صفقات", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", lock_title: "التطبيق مقفل", lock_subtitle: "تحقق بالبصمة أو الوجه أو رمز الجهاز", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
@@ -4940,7 +5376,7 @@ function writeAndroidResources() {
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", lock_title: "SAAD kilitli", lock_subtitle: "Parmak izi, yüz veya cihaz PINi ile doğrulayın", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -4986,7 +5422,11 @@ function writeAndroidResources() {
       saad_widget_streak: strings.widget_streak,
       saad_widget_continue: strings.widget_continue,
       saad_widget_reading_empty: strings.widget_reading_empty,
-      saad_widget_podcast_empty: strings.widget_podcast_empty
+      saad_widget_podcast_empty: strings.widget_podcast_empty,
+      saad_lock_title: strings.lock_title, saad_lock_subtitle: strings.lock_subtitle,
+      saad_lock_unlock: strings.lock_unlock, saad_lock_cancel: strings.lock_cancel,
+      saad_lock_enable_title: strings.lock_enable_title,
+      saad_lock_disable_title: strings.lock_disable_title
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -5454,6 +5894,7 @@ function patchGradleFiles() {
     "-keep class **.SaadNative* { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadMediaSessionService { *; }",
     "-keep class com.safaqatkitabiya.saad.widgets.** { *; }",
+    "-keep class com.safaqatkitabiya.saad.security.** { *; }",
     "-keep class androidx.media3.** { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadCast { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadCastOptionsProvider { *; }",
@@ -5524,6 +5965,7 @@ function main() {
   writeSaadCast();
   writeSaadDownloadsAndReminders();
   writeSaadWidgets();
+  writeSaadSecurity();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();

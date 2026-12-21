@@ -3,7 +3,7 @@
     "locale": "en",
     "dir": "ltr",
     "source": "SAAD UI sweep step 1",
-    "named_keys": 24,
+    "named_keys": 38,
     "phrase_keys": 3492
   },
   "named": {
@@ -30,7 +30,21 @@
     "stats.add_widget": "Add widget to home screen",
     "stats.widget_reading": "Continue reading",
     "stats.widget_podcast": "Podcast player",
-    "stats.widget_stats": "My SAAD stats"
+    "stats.widget_stats": "My SAAD stats",
+    "security.section": "Security & privacy",
+    "security.lock": "Fingerprint or face lock",
+    "security.lock_sub": "Device PIN is always a safe fallback",
+    "security.relock": "Relock automatically",
+    "security.relock_now": "Immediately",
+    "security.relock_1m": "After 1 minute",
+    "security.relock_5m": "After 5 minutes",
+    "security.relock_15m": "After 15 minutes",
+    "security.recents": "Hide app preview in recent apps",
+    "security.recents_sub": "Does not affect local-book screenshots",
+    "security.setup_device": "Set up device lock in Android",
+    "security.not_enrolled": "Set a device screen lock first",
+    "security.locked_title": "SAAD is locked",
+    "security.unlock": "Unlock"
   },
   "phrases": {
     "ui.0001": ",",

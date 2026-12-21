@@ -16,7 +16,9 @@ export const APP_EVENTS = Object.freeze({
   LOCALE_CHANGED: "locale:changed",
   BACK_PRESSED: "navigation:back-pressed",
   WINDOW_INSETS_CHANGED: "native:window-insets",
-  SYSTEM_THEME_CHANGED: "native:system-theme"
+  SYSTEM_THEME_CHANGED: "native:system-theme",
+  APP_LOCKED: "security:locked",
+  APP_UNLOCKED: "security:unlocked"
 });
 
 const listeners = new Map(); // eventName -> Set<{handler, once}>

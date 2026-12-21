@@ -188,6 +188,12 @@ export const NativeAndroidBridge = {
   async widgetsCanPin() { const n=plugin(); return n?.widgetsCanPin ? n.widgetsCanPin() : {supported:false}; },
   async widgetsRequestPin(widgetType) { const n=plugin(); return n?.widgetsRequestPin ? n.widgetsRequestPin({widgetType}) : null; },
   async widgetsGetDiagnostics() { const n=plugin(); return n?.widgetsGetDiagnostics ? n.widgetsGetDiagnostics() : null; },
+  async securityGetStatus() { const n=plugin(); return n?.securityGetStatus ? n.securityGetStatus() : null; },
+  async securitySetBiometricLock(enabled) { const n=plugin(); return n?.securitySetBiometricLock ? n.securitySetBiometricLock({enabled:Boolean(enabled)}) : null; },
+  async securitySetRecentsPrivacy(enabled) { const n=plugin(); return n?.securitySetRecentsPrivacy ? n.securitySetRecentsPrivacy({enabled:Boolean(enabled)}) : null; },
+  async securitySetRelockTimeout(seconds) { const n=plugin(); return n?.securitySetRelockTimeout ? n.securitySetRelockTimeout({seconds:Number(seconds)}) : null; },
+  async securityLockNow() { const n=plugin(); return n?.securityLockNow ? n.securityLockNow() : null; },
+  async securityOpenDeviceEnrollmentSettings() { const n=plugin(); return n?.securityOpenDeviceEnrollmentSettings ? n.securityOpenDeviceEnrollmentSettings() : null; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -209,6 +215,7 @@ export const NativeAndroidBridge = {
       autoCast: (typeof window !== "undefined" && window.__SAAD_AUTO_CAST__) || null,
       downloads: (typeof window !== "undefined" && window.__SAAD_DOWNLOADS__) || null,
       stats: (typeof window !== "undefined" && window.__SAAD_STATS__) || null,
+      security: (typeof window !== "undefined" && window.__SAAD_SECURITY__) || null,
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
