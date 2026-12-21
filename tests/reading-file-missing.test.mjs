@@ -15,7 +15,7 @@ assert.match(core, /getVisibleBooks\(\)[\s\S]*?if \(isPaperOnlyBook\(b\)\) retur
 assert.doesNotMatch(core, /getVisibleBooks\(\)[\s\S]{0,300}isReadingFileMissing\(b\)\) return false;/);
 
 // لا زر قراءة/معاينة/تنزيل ولا إجراء قراءة في الشريط عند غياب الملف
-assert.match(discovery, /paperOnly \|\| readingFileMissing\s*\? `<div class="stat-pill neutral" role="status"/);
+assert.match(discovery, /paperOnly \|\| readingFileMissing\s*\? `<div class="stat-pill neutral reading-missing-pill" role="status"/);
 assert.match(discovery, /\.\.\.\(paperOnly \|\| readingFileMissing \? \[\] : \[\{/);
 assert.match(discovery, /\$\{paperOnly \|\| readingFileMissing \? "" : `[\s\S]*?btn-detail-offline/);
 assert.match(app, /isReadingFileMissing\(opts\.book\)[\s\S]*?READING_FILE_MISSING_LABEL/);

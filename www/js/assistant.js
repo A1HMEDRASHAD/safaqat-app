@@ -735,7 +735,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   function priceText(b) {
     if (b.isFree) return "مجاني";
     if (MODE === "app") return "";
-    if (b.paperPrice) return Number(b.paperPrice).toLocaleString("ar-EG") + " ج.م";
+    if (b.paperPrice) return Number(b.paperPrice).toLocaleString((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG")) + " ج.م";
     return "";
   }
   function bookCardHtml(b, mi, bi) {
@@ -749,7 +749,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
   }
   function msgTime(at) {
     if (!at) return "";
-    try { return new Date(at).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; }
+    try { return new Date(at).toLocaleTimeString((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; }
   }
   function msgDay(at) {
     if (!at) return "";
@@ -757,7 +757,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     if (d.toDateString() === now.toDateString()) return "اليوم";
     var y = new Date(now); y.setDate(now.getDate() - 1);
     if (d.toDateString() === y.toDateString()) return "أمس";
-    try { return d.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return ""; }
+    try { return d.toLocaleDateString((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return ""; }
   }
   function messagesHtml() {
     var lastDay = "";

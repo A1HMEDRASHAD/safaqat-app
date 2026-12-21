@@ -1577,7 +1577,7 @@ function scheduleGlobalPodSearch(rawQuery) {
 }
 function saadPodDate(ms) {
   if (!ms) return "";
-  try { return new Date(ms).toLocaleDateString("ar", { year: "numeric", month: "short", day: "numeric" }); } catch (_) { return ""; }
+  try { return new Date(ms).toLocaleDateString((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), { year: "numeric", month: "short", day: "numeric" }); } catch (_) { return ""; }
 }
 function saadPodDuration(sec) {
   const m = Math.round(Number(sec || 0) / 60);

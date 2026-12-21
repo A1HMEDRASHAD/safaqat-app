@@ -45,3 +45,32 @@ test("core bridge exposes locale methods and health leak scan", () => {
   for (const needle of ["LOCALE_CHANGED", "syncFromNative", "navigator.language", "is-rtl", "is-ltr"])
     assert.ok(engine.includes(needle), needle);
 });
+
+test("zero-leak: section titles, ratings, taxonomy, no mixed Arabic", () => {
+  const ar = JSON.parse(read("../www/locales/ar.json"));
+  const en = JSON.parse(read("../www/locales/en.json"));
+  const map = {};
+  for (const [k, v] of Object.entries(ar.phrases)) map[v] = en.phrases[k];
+  for (const phrase of ["كتّاب الدار", "قيّم هذا الكتاب", "عدّل تقييمك للكتاب",
+    "مكتبتي المعزولة", "الروايات", "الشعر والخواطر", "أدب الأطفال", "15 – 45 د"])
+    assert.ok(map[phrase] && !/[\u0600-\u06FF]/.test(map[phrase]), phrase);
+  const verify = read("../scripts/verify-i18n.js");
+  assert.ok(verify.includes("function jsStrings"), "real tokenizer sweep");
+  const i18n = read("../www/js/i18n.js");
+  assert.ok(i18n.includes('s=s.replace(/\\s+/g," ")'), "multi-line phrase matching");
+  for (const f of ["assistant.js", "author-portal.js", "discovery-engine.js",
+    "library-engine.js", "podcast-engine.js", "settings-engine.js", "app.js"]) {
+    const src = read("../www/js/" + f);
+    assert.ok(!/DateTimeFormat\("ar-EG"|NumberFormat\("ar-EG"\)|toLocale\w*\("ar/.test(src), f + " locale-aware dates");
+  }
+});
+
+test("glass dock, glass red capsules, reading-missing pill fits", () => {
+  const css = read("../www/css/saad-redesign.css");
+  assert.ok(css.includes("blur(30px) saturate(1.7)"), "frosted dock");
+  assert.ok(css.includes("rgba(217,79,103,.84)"), "glass red capsules");
+  assert.ok(css.includes(".stat-pill.reading-missing-pill"), "pill class");
+  assert.ok(css.includes("text-wrap:balance"), "balanced two-line wrap");
+  const discovery = read("../www/js/discovery-engine.js");
+  assert.equal((discovery.match(/reading-missing-pill/g) || []).length, 4);
+});

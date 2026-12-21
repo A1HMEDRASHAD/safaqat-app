@@ -331,7 +331,7 @@ function openQuickPeekSheet(book, ctx) {
               paperOnly
                 ? `<span class="stat-pill neutral">نسخة ورقية</span>`
                 : readingFileMissing
-                ? `<span class="stat-pill neutral">${READING_FILE_MISSING_LABEL}</span>`
+                ? `<span class="stat-pill neutral reading-missing-pill">${READING_FILE_MISSING_LABEL}</span>`
                 : book.isFree
                 ? `<span class="stat-pill neutral">مجاني</span>`
                 : fullAccess
@@ -366,7 +366,7 @@ function openQuickPeekSheet(book, ctx) {
 
       <div class="quick-peek-actions">
         ${paperOnly || readingFileMissing
-          ? `<div class="stat-pill neutral" role="status" style="justify-content:center;padding:12px;text-align:center;">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
+          ? `<div class="stat-pill neutral reading-missing-pill" role="status">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
           : `<button type="button" class="btn btn-primary btn-block" id="qp-read-now">
           <i data-lucide="book-open"></i>
           <span>${fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>
@@ -1359,7 +1359,7 @@ async function deleteOwnReviewTransaction(bookId, reviewId) {
 function formatArabicDate(ms) {
   if (!ms) return "";
   try {
-    return new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
+    return new Intl.DateTimeFormat((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
   } catch (_) {
     return "";
   }
@@ -1506,7 +1506,7 @@ export async function renderBookDetail(container, ctx, bookId) {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <span class="stat-pill">${ctx.escapeHtml(book.category || "إصدار")}</span>
           ${paperOnly ? `<span class="stat-pill neutral">نسخة ورقية</span>` : ""}
-          ${readingFileMissing ? `<span class="stat-pill neutral">${READING_FILE_MISSING_LABEL}</span>` : ""}
+          ${readingFileMissing ? `<span class="stat-pill neutral reading-missing-pill">${READING_FILE_MISSING_LABEL}</span>` : ""}
           ${book.branchName ? `<span class="stat-pill neutral">${ctx.escapeHtml(book.branchName)}</span>` : ""}
           ${(book.tags || []).slice(0, 4).map((t) => `<span class="stat-pill neutral"># ${ctx.escapeHtml(t)}</span>`).join("")}
         </div>
@@ -1531,7 +1531,7 @@ export async function renderBookDetail(container, ctx, bookId) {
 
         <div style="display:flex;flex-direction:column;gap:10px;">
           ${paperOnly || readingFileMissing
-            ? `<div class="stat-pill neutral" role="status" style="justify-content:center;padding:14px;text-align:center;">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
+            ? `<div class="stat-pill neutral reading-missing-pill" role="status">${paperOnly ? "غير متاح للقراءة في التطبيق" : READING_FILE_MISSING_LABEL}</div>`
             : `<button type="button" class="btn btn-primary btn-lg btn-block" id="btn-detail-read">
             <i data-lucide="book-open"></i>
             <span>${progPct > 0 && progPct < 100 ? `أكمل القراءة (${progPct}%)` : fullAccess ? "ابدأ القراءة الآن" : `معاينة مجانية (${book.previewPercent}%)`}</span>

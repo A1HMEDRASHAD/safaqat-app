@@ -43,7 +43,7 @@ const portalState = {
 function formatArabicDate(ms) {
   if (!ms) return "";
   try {
-    return new Intl.DateTimeFormat("ar-EG", {
+    return new Intl.DateTimeFormat((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), {
       day: "numeric",
       month: "long",
       year: "numeric"
@@ -56,7 +56,7 @@ function formatArabicDate(ms) {
 function formatNumberArabic(num) {
   const n = Number(num || 0);
   try {
-    return new Intl.NumberFormat("ar-EG").format(n);
+    return new Intl.NumberFormat((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG")).format(n);
   } catch (_) {
     return String(n);
   }

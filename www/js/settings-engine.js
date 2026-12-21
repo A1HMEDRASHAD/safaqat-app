@@ -124,7 +124,7 @@ function formatExpiryArabic(expiresAt) {
       : Date.parse(expiresAt);
   if (!Number.isFinite(ms)) return "";
   try {
-    return new Intl.DateTimeFormat("ar-EG", {
+    return new Intl.DateTimeFormat((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), {
       day: "numeric",
       month: "long",
       year: "numeric"

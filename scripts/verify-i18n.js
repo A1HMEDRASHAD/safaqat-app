@@ -83,6 +83,7 @@ const phraseRe = new RegExp(
   ")(?![\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])", "g");
 const PUNCT = { "،": ",", "؛": ";", "؟": "?", "٪": "%" };
 function translateString(src) {
+  src = src.replace(/\s+/g, " ");
   const trim = src.trim();
   if (phraseMap[trim]) return phraseMap[trim];
   return src
@@ -91,11 +92,62 @@ function translateString(src) {
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
 }
 
+/* Real string tokenizer: nested template literals and long templates are
+   fully covered (the old regex sweep was blind to both, which let section
+   titles like «كتّاب الدار» and rating labels leak in English mode). */
+function jsStrings(s) {
+  const out = [];
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    if (c === "/" && s[i + 1] === "/") { const j = s.indexOf("\n", i); i = j < 0 ? n : j + 1; continue; }
+    if (c === "/" && s[i + 1] === "*") { const j = s.indexOf("*/", i + 2); i = j < 0 ? n : j + 2; continue; }
+    if (c === '"' || c === "'") {
+      i++; let buf = "";
+      while (i < n) {
+        if (s[i] === "\\") { buf += s.slice(i, i + 2); i += 2; continue; }
+        if (s[i] === c) { i++; break; }
+        if (s[i] === "\n") break;
+        buf += s[i]; i++;
+      }
+      out.push(buf); continue;
+    }
+    if (c === "`") {
+      i++; let buf = "";
+      while (i < n) {
+        if (s[i] === "\\") { buf += s.slice(i, i + 2); i += 2; continue; }
+        if (s[i] === "`") { i++; break; }
+        if (s[i] === "$" && s[i + 1] === "{") {
+          out.push(buf); buf = "";
+          let depth = 1; i += 2; const start = i;
+          while (i < n && depth) {
+            if (s[i] === "{") depth++;
+            else if (s[i] === "}") { depth--; if (!depth) break; }
+            i++;
+          }
+          out.push(...jsStrings(s.slice(start, i))); i++; continue;
+        }
+        buf += s[i]; i++;
+      }
+      out.push(buf); continue;
+    }
+    i++;
+  }
+  return out;
+}
+
 function collectFragments() {
   const frags = new Set();
-  const add = (v) => {
-    v = v.replace(/\s+/g, " ").trim();
-    if (v && ARABIC.test(v) && v.length <= 400 && !v.startsWith("[") && !v.includes("\\u")) frags.add(v);
+  const RUN = /[\u0600-\u06FF][\u0600-\u06FF\u064B-\u0652\s،؛؟٪.…\-–—«»()/:\d٠-٩]*/g;
+  const addRuns = (v) => {
+    for (const seg of String(v).split(/<[^>]*>/)) {
+      const clean = seg.replace(/\\n/g, " ").replace(/\\"/g, '"');
+      for (const m of clean.matchAll(RUN)) {
+        const r = m[0].replace(/\s+/g, " ").replace(/^[\s\-–—/:.]+|[\s\-–—/:.]+$/g, "");
+        if (r && r.length <= 400 && !r.includes("\\u")) frags.add(r);
+      }
+    }
   };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -104,27 +156,15 @@ function collectFragments() {
       if (!/\.(js|html|css)$/.test(e.name)) continue;
       if (["i18n.js", "locales-en.js"].includes(e.name)) continue;
       const s = fs.readFileSync(p, "utf8");
+      if (e.name.endsWith(".js")) { jsStrings(s).forEach(addRuns); continue; }
       if (e.name.endsWith(".html")) {
-        for (const m of s.matchAll(/>([^<]+)</g)) add(m[1]);
-        for (const m of s.matchAll(/(?:placeholder|title|aria-label|alt|content)="([^"]+)"/g)) add(m[1]);
-      }
-      if (e.name.endsWith(".css")) {
-        for (const m of s.matchAll(/content\s*:\s*"([^"]+)"/g)) add(m[1]);
+        for (const m of s.matchAll(/>([^<]+)</g)) addRuns(m[1]);
+        for (const m of s.matchAll(/(?:placeholder|title|aria-label|alt|content)="([^"]+)"/g)) addRuns(m[1]);
+        for (const m of s.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)) jsStrings(m[1]).forEach(addRuns);
         continue;
       }
-      for (const m of s.matchAll(/"([^"\n]{1,500})"|'([^'\n]{1,500})'|`([^`]{1,800})`/g)) {
-        const v = m[1] ?? m[2] ?? m[3];
-        if (!ARABIC.test(v)) continue;
-        for (const part of v.split(/\$\{[^}]*\}/)) {
-          for (const seg of part.split(/<[^>]*>/)) {
-            const clean = seg.replace(/["'=;{}]/g, " ");
-            for (const run of clean.matchAll(/[\u0600-\u06FF][\u0600-\u06FF\u064B-\u0652\s،؛؟٪.…\-–—«»()/:\d٠-٩]*/g)) {
-              add(run[0].replace(/^[\s\-–—/:.]+|[\s\-–—/:.]+$/g, ""));
-            }
-          }
-          for (const m2 of part.matchAll(/(?:placeholder|title|aria-label|alt)="([^"]+)"/g)) add(m2[1]);
-        }
-      }
+      const css = s.replace(/\/\*[\s\S]*?\*\//g, " ");
+      for (const m of css.matchAll(/content\s*:\s*"([^"]+)"/g)) addRuns(m[1]);
     }
   };
   walk(WWW);

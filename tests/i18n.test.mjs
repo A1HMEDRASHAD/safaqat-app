@@ -161,7 +161,7 @@ test("merge onto latest main: remote expansion preserved", () => {
   }
   for (const needle of ["sa-chat-sidebar", "sa-sidebar-new", "sa-history-current"])
     assert.ok(landingAssistant.includes(needle), needle);
-  assert.ok(wwwHtml.includes("locales-en.js?v=20261221i18n1"), "www locale dictionary");
+  assert.ok(wwwHtml.includes("locales-en.js?v=20261221i18n2"), "www locale dictionary");
   assert.ok(wwwHtml.includes("i18n.js?v=20261221i18n1"), "www i18n step1");
   assert.ok(wwwHtml.includes("smart-banner"), "remote smart-banner kept (www)");
   assert.ok(landingHtml.includes("smart-banner"), "remote smart-banner kept (landing)");

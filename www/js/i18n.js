@@ -62,6 +62,8 @@ function translateString(src){
   if(src==null)return src;
   var s=String(src);
   if(lang()==="ar")return s;
+  /* multi-line source strings must match single-space dictionary phrases */
+  s=s.replace(/\s+/g," ");
   var trim=s.trim();
   if(DICT_EN[trim])return s.replace(trim,DICT_EN[trim]);
   if(!/[\u0600-\u06FF]/.test(s))return s;

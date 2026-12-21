@@ -73,7 +73,7 @@ function formatAudioStamp(seconds) {
 function formatArabicDate(ms) {
   if (!ms) return "";
   try {
-    return new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "short", year: "numeric" }).format(new Date(ms));
+    return new Intl.DateTimeFormat((window.SaadI18n&&window.SaadI18n.locale?window.SaadI18n.locale():"ar-EG"), { day: "numeric", month: "short", year: "numeric" }).format(new Date(ms));
   } catch (_) {
     return "";
   }
