@@ -34,6 +34,14 @@ function downloadCodes(codes){
   const text="أكواد استعادة دار صفقات كتابية\nاحفظها في مكان آمن، كل كود يستخدم مرة واحدة:\n\n"+codes.join("\n")+"\n";
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));a.download="safaqat-recovery-codes.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch{const a=document.createElement("textarea");a.value=t;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand("copy")}catch{}a.remove();return ok}}
+function authenticatorApps(){const ua=navigator.userAgent||"";const ios=/iPhone|iPad|iPod/i.test(ua);const android=/Android/i.test(ua);const samsung=/SM-|Galaxy|Samsung/i.test(ua);
+ const apps=[];
+ if(samsung)apps.push(["Samsung Pass — Galaxy Store","https://galaxystore.samsung.com/detail/com.samsung.android.samsungpass"]);
+ if(android)apps.push(["Google Authenticator — Google Play","https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"],["Microsoft Authenticator — Google Play","https://play.google.com/store/apps/details?id=com.azure.authenticator"]);
+ if(ios)apps.push(["Google Authenticator — App Store","https://apps.apple.com/app/google-authenticator/id388497605"],["Microsoft Authenticator — App Store","https://apps.apple.com/app/microsoft-authenticator/id983156458"],["Apple Passwords — App Store","https://apps.apple.com/app/passwords/id6473799789"]);
+ if(!apps.length)apps.push(["Google Authenticator — Google Play","https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"],["Google Authenticator — App Store","https://apps.apple.com/app/google-authenticator/id388497605"],["Microsoft Authenticator","https://www.microsoft.com/security/mobile-authenticator-app"]);
+ return apps.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener" style="display:block;padding:10px 12px;border:1.5px solid #d8c8cc;border-radius:999px;text-align:center;color:inherit;text-decoration:none;font-weight:700">${n}</a>`).join("");}
 function codesView(o,codes,title){
   o.firstElementChild.innerHTML=`<h2>${title}</h2><p>احفظ أكواد الاستعادة في مكان آمن، لن تظهر مجدداً:</p><pre dir="ltr" style="background:#f7eef0;padding:14px;border-radius:12px">${codes.join("\n")}</pre><button id="tdl" style="${btn}">تنزيل الأكواد ملفاً</button><button id="tx" style="${ghost}">حفظتها</button>`;
   o.querySelector("#tdl").onclick=()=>downloadCodes(codes);o.querySelector("#tx").onclick=()=>o.remove();
@@ -49,9 +57,10 @@ async function gate(){
   const pk=o.querySelector("#tpk");if(pk)pk.onclick=async()=>{try{const d=await passkeyAuth(rem());saveSession(d,rem());o.remove()}catch(e){o.querySelector("#te").textContent=e.message}};
 }
 async function panel(){
-  if(!auth.currentUser){alert("سجل الدخول أولاً.");return}
+  const role=localStorage.getItem("saad_profile_role");if(role&&role!=="owner")return;
+  if(!auth.currentUser){const o=overlay(`<h2>الإعدادات والأمان</h2><p>سجل الدخول أولاً.</p><button id="tx" style="${ghost}">إغلاق</button>`);o.querySelector("#tx").onclick=()=>o.remove();return}
   const s=await call("/totp/status").catch(e=>({error:e.message}));
-  if(s.error){alert(s.error);return}
+  if(s.error){const o=overlay(`<h2>الإعدادات والأمان</h2><p>${s.error}</p><button id="tx" style="${ghost}">إغلاق</button>`);o.querySelector("#tx").onclick=()=>o.remove();return}
   const email=auth.currentUser.email||s.email||"";
   const isGoogle=(auth.currentUser.providerData||[]).some(p=>p.providerId==="google.com");
   const o=overlay(`<h2 style="margin-top:0">الإعدادات والأمان</h2>
@@ -61,7 +70,7 @@ async function panel(){
    <div style="${row}"><div><b>مفتاح مرور / بصمة</b><div style="opacity:.75">${s.passkeys?s.passkeys+" مفتاح مسجل":"غير مسجل"}</div></div><button id="se-pk" style="${ghost};width:auto;margin:0">إضافة</button></div>
    <div style="${row}"><div><b>رمز البريد الاحتياطي</b><div style="opacity:.75">عند فقدان تطبيق المصادقة</div></div><button id="se-em" style="${ghost};width:auto;margin:0">إرسال رمز</button></div>
    <div style="${row}"><div><b>البصمة وقفل التطبيق</b><div style="opacity:.75">من إعدادات SAAD على جهازك</div></div></div>
-   <div style="${row}"><div><b>أكواد الاستعادة</b><div style="opacity:.75">متبقي ${s.backupRemaining||0}</div></div><button id="se-rec" style="${ghost};width:auto;margin:0">تجديد وتنزيل</button></div>
+   <div style="${row}"><div><b>أكواد الاستعادة</b><div style="opacity:.75">متبقي ${s.backupRemaining||0}</div></div><button id="se-rec" ${s.enabled?"":"disabled"} style="${ghost};width:auto;margin:0;${s.enabled?"":"opacity:.45;cursor:not-allowed"}">${s.enabled?"تجديد وتنزيل":"يُفعَّل بعد المصادقة"}</button></div>
    <p id="te" style="color:#B42318"></p><button id="tx" style="${ghost}">إغلاق</button>`);
   const err=m=>{o.querySelector("#te").textContent=m;};
   o.querySelector("#tx").onclick=()=>o.remove();
@@ -69,13 +78,15 @@ async function panel(){
     if(isGoogle){window.open("https://myaccount.google.com/signinoptions/password","_blank","noopener");return;}
     try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");await m.sendPasswordResetEmail(auth,email);err("أُرسل رابط إعادة تعيين كلمة المرور إلى بريدك.");o.querySelector("#te").style.color="#166534";}catch(e){err(e.message);}
   };
-  o.querySelector("#se-mail").onclick=async()=>{
-    const ne=prompt("البريد الجديد:");if(!ne)return;
-    try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-      if(m.verifyBeforeUpdateEmail)await m.verifyBeforeUpdateEmail(auth.currentUser,ne.trim());
-      else await m.updateEmail(auth.currentUser,ne.trim());
-      err("أُرسل رابط تأكيد إلى البريد الجديد؛ أكّده ليتم التغيير.");o.querySelector("#te").style.color="#166534";
-    }catch(e){err("تعذر تغيير البريد: "+e.message+" (قد يلزم تسجيل دخول حديث)");}
+  o.querySelector("#se-mail").onclick=()=>{
+    o.firstElementChild.innerHTML=`<h2>تغيير البريد الإلكتروني</h2><p>سنرسل رابط تأكيد إلى البريد الجديد.</p><input id="tmail" type="email" dir="ltr" style="${inp};letter-spacing:0;font-size:16px" placeholder="name@example.com"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">إرسال رابط التأكيد</button><button id="tx" style="${ghost}">إلغاء</button>`;
+    o.querySelector("#tx").onclick=()=>o.remove();
+    o.querySelector("#tv").onclick=async()=>{const ne=o.querySelector("#tmail").value.trim();if(!ne)return;
+      try{const m=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+        if(m.verifyBeforeUpdateEmail)await m.verifyBeforeUpdateEmail(auth.currentUser,ne);else await m.updateEmail(auth.currentUser,ne);
+        o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent="أُرسل رابط تأكيد إلى البريد الجديد؛ أكّده ليتم التغيير.";
+      }catch(e){o.querySelector("#te").textContent="تعذر تغيير البريد: "+e.message+" (قد يلزم تسجيل دخول حديث)";}
+    };
   };
   o.querySelector("#se-pk").onclick=async()=>{try{const d=await passkeyRegister();saveSession(d,false);err("سُجّل مفتاح المرور.");o.querySelector("#te").style.color="#166534";}catch(e){err(e.message);}};
   o.querySelector("#se-em").onclick=async()=>{try{const d=await call("/totp/email/send",{});err(d.message);o.querySelector("#te").style.color="#166534";}catch(e){err(e.message);}};
@@ -86,16 +97,18 @@ async function panel(){
   };
   o.querySelector("#se-rec").onclick=()=>askCode("أكواد استعادة جديدة",async code=>{const c=await call("/totp/backup/regenerate",{code});codesView(o,c.backupCodes,"أكواد استعادة جديدة");});
   o.querySelector("#se-totp").onclick=async()=>{
-    if(s.totpEnabled){askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");o.remove();alert("عُطّلت المصادقة الثنائية.");});return;}
+    if(s.totpEnabled){askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");codesView(o,[],"عُطّلت المصادقة الثنائية");});return;}
     const d=await call("/totp/enroll/start",{}).catch(e=>({error:e.message}));
     if(d.error){err(d.error);return;}
-    o.firstElementChild.innerHTML=`<h2>اربط تطبيق المصادقة</h2><p>امسح الرمز بأي تطبيق مصادقة، أو أدخل المفتاح يدوياً:</p><div style="text-align:center">${qrSvg(d.otpauth)}</div><p dir="ltr" style="word-break:break-all;background:#f7eef0;padding:12px;border-radius:12px;font-weight:700">${d.secretFormatted}</p><p><a href="${d.otpauth}">فتح في تطبيق المصادقة على هذا الجهاز</a></p><input id="tc" inputmode="numeric" style="${inp}" placeholder="رمز 6 أرقام"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تأكيد وتفعيل</button>`;
+    o.firstElementChild.innerHTML=`<h2>اربط تطبيق المصادقة</h2><p>اضغط فتح التطبيق، أو امسح الرمز، أو انسخ المفتاح والصقه في تطبيق المصادقة:</p><div style="text-align:center">${qrSvg(d.otpauth)}</div><p dir="ltr" style="word-break:break-all;background:#f7eef0;padding:12px;border-radius:12px;font-weight:700;text-align:center">${d.secretFormatted}</p><button id="tcopy" style="${btn}">نسخ المفتاح</button><a href="${d.otpauth}" style="display:block;text-align:center;background:#A3243A;color:#fff;border-radius:999px;padding:12px 20px;font-weight:700;text-decoration:none;margin-top:8px">فتح في تطبيق المصادقة على هذا الجهاز</a><p style="margin:14px 0 8px;font-weight:700">ليس عندك تطبيق مصادقة؟ اختر المناسب لجهازك:</p><div style="display:grid;gap:8px">${authenticatorApps()}</div><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="رمز 6 أرقام"><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تأكيد وتفعيل</button><button id="tx2" style="${ghost}">إلغاء</button>`;
+    o.querySelector("#tcopy").onclick=async e=>{const ok=await copyText((d.secret||d.secretFormatted||"").replace(/\s+/g,""));e.currentTarget.textContent=ok?"تم نسخ المفتاح ✓":"تعذر النسخ — انسخه يدوياً";};
+    o.querySelector("#tx2").onclick=()=>o.remove();
     o.querySelector("#tv").onclick=async()=>{try{const c=await call("/totp/enroll/confirm",{code:o.querySelector("#tc").value});saveSession(c,false);codesView(o,c.backupCodes,"تم التفعيل");}catch(e){o.querySelector("#te").textContent=e.message}};
   };
 }
 function boot(){
-  const b=el(`<button aria-label="الإعدادات والأمان" title="الإعدادات والأمان" style="position:fixed;inset-inline-end:14px;bottom:92px;z-index:9990;height:46px;padding:0 18px;border-radius:999px;border:0;background:#A3243A;color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>الإعدادات والأمان</button>`);
-  b.onclick=panel;window.SaadSecurityPanel=panel;b.id='saad-security-fab';document.body.appendChild(b);setInterval(()=>{b.style.display=localStorage.getItem('saad_profile_role')&&localStorage.getItem('saad_profile_role')!=='owner'?'none':''},1000);
+  window.SaadSecurityPanel=panel;
+  document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest("[data-open-security]");if(t){e.preventDefault();panel();}});
   let last="";setInterval(()=>{const uid=auth.currentUser?.uid||"";if(uid&&uid!==last){last=uid;gate()}if(!uid)last=""},2500);
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
