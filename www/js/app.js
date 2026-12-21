@@ -119,6 +119,7 @@ let offlineSearchIndexCache = [];
 let searchPoolCache = null;
 let searchRenderTimer = null;
 let realtimeRenderTimer = null;
+let routeRenderInFlight = null; // { full, promise } منع رسمين متزامنين لنفس الصفحة
 let readerSecurityObserver = null;
 
 export function registerEngine(name, engineObj) {
@@ -1729,7 +1730,17 @@ export function getAppContext() {
  * 10. الموجّه المركزي لجميع صفحات المنصة
  * ========================================================================== */
 
-async function renderCurrentRoute({ restoreScroll = true } = {}) {
+async function renderCurrentRoute(opts = {}) {
+  const { full } = parseRoute();
+  if (routeRenderInFlight?.full === full) return routeRenderInFlight.promise;
+  const promise = renderCurrentRouteInner(opts).finally(() => {
+    if (routeRenderInFlight?.promise === promise) routeRenderInFlight = null;
+  });
+  routeRenderInFlight = { full, promise };
+  return promise;
+}
+
+async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   const route = parseRoute();
   const { page, id, params, full } = route;
 
@@ -2109,9 +2120,14 @@ function bindGlobalEvents() {
       clearTimeout(realtimeRenderTimer);
       realtimeRenderTimer = setTimeout(() => {
         applyAppChrome();
-        if (!checkMaintenanceMode() && !ReaderEngine.isOpen()) {
-          renderCurrentRoute({ restoreScroll: true });
-        }
+        if (checkMaintenanceMode() || ReaderEngine.isOpen()) return;
+        // تقدم القراءة/البودكاست يصل كل ثوانٍ أثناء التشغيل؛ إعادة رسم صفحة
+        // التفاصيل كاملة عند كل مزامنة تُومضها بين هيكل ومحتوى. الصفحة
+        // المفتوحة تحدّث أزرارها حياً أصلاً، فلا رسم كاملاً هنا.
+        const page = parseRoute().page;
+        const detailPage = ["book", "author", "podcast", "episode", "local-book"].includes(page);
+        if (detailPage && reason !== "entitlement_changed") return;
+        renderCurrentRoute({ restoreScroll: true });
       }, 350);
     }
     if (reason === "recent_searches_changed" && parseRoute().page === "search") {

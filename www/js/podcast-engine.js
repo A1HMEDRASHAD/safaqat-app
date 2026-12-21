@@ -84,6 +84,38 @@ function notifyDownloadUi() {
   }
 }
 
+// تحديث تقدّم التنزيل في مكانه فقط (نسبة/حلقة/نص حالة) دون إعادة رسم
+// الصفحة كاملة؛ إعادة الرسم مع كل جزء كانت تُومض الصفحة وتعيد تحميل الصور.
+// يعيد false عند انتقال حالة (بدء/انتهاء/إيقاف) فيلزم رسم واحد فقط.
+function syncDownloadUiInPlace(container) {
+  if (!container?.isConnected) return false;
+  let needsRepaint = false;
+  container.querySelectorAll("[data-ep-dl]").forEach((btn) => {
+    const task = activeDownloadControllers.get(btn.getAttribute("data-ep-dl"));
+    const pctEl = btn.querySelector(".dl-ring-pct");
+    if (task && pctEl && btn.classList.contains("is-downloading")) {
+      pctEl.textContent = `${task.pct}%`;
+      const fill = btn.querySelector(".dl-ring-fill");
+      if (fill) {
+        const circ = 2 * Math.PI * 17;
+        fill.setAttribute("stroke-dashoffset", (circ * (1 - task.pct / 100)).toFixed(1));
+      }
+    } else if (task || btn.classList.contains("is-downloading")) {
+      needsRepaint = true;
+    }
+  });
+  const statusEl = container.querySelector("[data-dl-status-text]");
+  if (statusEl) {
+    const task = activeDownloadControllers.get(statusEl.getAttribute("data-dl-status-text"));
+    if (task) {
+      statusEl.textContent = `جاري التنزيل: ${task.pct}% (${task.completedChunks}/${task.totalChunks || "?"} جزء)`;
+    } else {
+      needsRepaint = true;
+    }
+  }
+  return !needsRepaint;
+}
+
 /* ============================================================================
  * 2. أدوات المعالجة (معرّفات ثابتة، تحليل المدة، تنظيف النصوص، الفصول الزمنية)
  * ========================================================================== */
@@ -1948,7 +1980,7 @@ export async function renderPodcastHome(container, ctx, params) {
       return;
     }
     if (podState.activeTab === "offline" || podState.activeTab === "inbox") {
-      renderPodcastHome(container, ctx);
+      if (!syncDownloadUiInPlace(container)) renderPodcastHome(container, ctx);
     }
   };
   downloadUiListeners.add(activeHomeDownloadUnsub);
@@ -2546,6 +2578,9 @@ export async function renderShowDetail(container, ctx, podcastId) {
     { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => ctx.goBack("podcast") }
   ]);
 
+  // الهيكل العظمي عند أول فتح فقط؛ إعادة الرسم لنفس البرنامج تبقي المحتوى
+  // ظاهراً حتى يجهز الجديد فلا تومض الصفحة بين هيكل ومحتوى.
+  if (container.dataset.paintedShowId !== String(podcastId)) {
   container.innerHTML = `
     <div class="page-stack">
       <div class="glass-card" style="padding:20px;display:flex;flex-direction:column;gap:12px;">
@@ -2557,6 +2592,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
       <div class="skeleton" style="height:90px;width:100%;"></div>
     </div>
   `;
+  }
 
   const baseShow = await lookupPodcastById(podcastId);
   if (!baseShow) {
@@ -2806,6 +2842,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
       });
     });
 
+    container.dataset.paintedShowId = String(show.id);
     bindEpisodesListEvents(container, filteredEpisodes, ctx, paintShow);
     bindLivePlayButtonsSync(container, ctx);
   };
@@ -2816,7 +2853,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
       downloadUiListeners.delete(activeShowDownloadUnsub);
       return;
     }
-    paintShow();
+    if (!syncDownloadUiInPlace(container)) paintShow();
   };
   downloadUiListeners.add(activeShowDownloadUnsub);
 
@@ -3245,7 +3282,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
               ? `
             <div class="pod-studio-dl-progress">
               <div class="chunk-task-stats">
-                <span>${dlErr ? ctx.escapeHtml(dlErr) : liveDl ? `جاري التنزيل: ${dlPct}% (${liveDl.completedChunks}/${liveDl.totalChunks || "?"} جزء)` : `تنزيل متوقف مؤقتاً: ${dlPct}%`}</span>
+                <span ${liveDl ? `data-dl-status-text="${ctx.escapeHtml(ep.id)}"` : ""}>${dlErr ? ctx.escapeHtml(dlErr) : liveDl ? `جاري التنزيل: ${dlPct}% (${liveDl.completedChunks}/${liveDl.totalChunks || "?"} جزء)` : `تنزيل متوقف مؤقتاً: ${dlPct}%`}</span>
                 ${liveDl || partialMeta ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-ep-dl-cancel">إلغاء وحذف الأجزاء</button>` : ""}
               </div>
               <div class="chunk-bars-strip">
@@ -3772,7 +3809,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       downloadUiListeners.delete(activeEpDownloadUnsub);
       return;
     }
-    paintEpisode();
+    if (!syncDownloadUiInPlace(container)) paintEpisode();
   };
   downloadUiListeners.add(activeEpDownloadUnsub);
 
