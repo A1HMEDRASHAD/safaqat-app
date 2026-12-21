@@ -133,6 +133,8 @@ class PodcastPlayerEngine {
     this.bubbleEl = null;
     this.dismissZoneEl = null;
     this.bubbleSide = "left";
+    this.bubbleCollapsed = false;
+    this.bubbleSuppressClickUntil = 0;
     this.bubbleTop = Math.round((typeof window !== "undefined" ? window.innerHeight : 700) * 0.66);
     this.loadBubblePosition();
 
@@ -1281,6 +1283,7 @@ class PodcastPlayerEngine {
       if (saved) {
         this.bubbleSide = saved.side === "right" ? "right" : "left";
         if (Number.isFinite(saved.top)) this.bubbleTop = saved.top;
+        this.bubbleCollapsed = saved.collapsed === true;
       }
     } catch (_) {}
   }
@@ -1289,7 +1292,7 @@ class PodcastPlayerEngine {
     try {
       localStorage.setItem(
         BUBBLE_POS_STORAGE_KEY,
-        JSON.stringify({ side: this.bubbleSide, top: this.bubbleTop })
+        JSON.stringify({ side: this.bubbleSide, top: this.bubbleTop, collapsed: this.bubbleCollapsed })
       );
     } catch (_) {}
   }
@@ -1371,37 +1374,132 @@ class PodcastPlayerEngine {
 
         <button
           type="button"
-          id="pod-float-stop"
+          id="pod-float-minimize"
           class="pod-float-stop-btn"
-          aria-label="إيقاف البودكاست وإخفاء المشغّل العائم"
-          title="إيقاف وإخفاء"
+          aria-label="تصغير المشغّل إلى فقاعة"
+          title="تصغير إلى فقاعة"
         >
-          <i data-lucide="square"></i>
+          <i data-lucide="minimize-2"></i>
         </button>
+
+        <button
+          type="button"
+          id="pod-float-close"
+          class="pod-float-close-btn"
+          aria-label="إيقاف البودكاست وإغلاق المشغّل"
+          title="إغلاق"
+        >
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="pod-bubble-trash" class="pod-bubble-trash" aria-hidden="true">
+        <i data-lucide="trash-2"></i>
+        <span>اسحب هنا للإغلاق</span>
       </div>
     `;
 
     this.bubbleEl = root.querySelector("#pod-floating-capsule");
-    this.dismissZoneEl = null;
+    this.dismissZoneEl = root.querySelector("#pod-bubble-trash");
     this.ctx?.refreshIcons?.(root);
 
     root.querySelector("#pod-float-disc")?.addEventListener("click", () => {
+      if (Date.now() < this.bubbleSuppressClickUntil) return;
       haptic("light");
+      if (this.bubbleCollapsed) {
+        this.setBubbleCollapsed(false);
+        return;
+      }
       this.openFullPlayerPage(this.currentEpisode);
     });
     root.querySelector("#pod-float-toggle")?.addEventListener("click", (e) => {
       e.stopPropagation();
       this.togglePlayPause();
     });
-    root.querySelector("#pod-float-stop")?.addEventListener("click", (e) => {
+    root.querySelector("#pod-float-minimize")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      haptic("light");
+      this.setBubbleCollapsed(true);
+    });
+    root.querySelector("#pod-float-close")?.addEventListener("click", (e) => {
       e.stopPropagation();
       haptic("light");
       this.stopAndDismiss();
       this.ctx?.showToast?.("تم إيقاف البودكاست وحفظ موضع توقفك.", "default", 2200);
     });
+    this.bindBubbleDrag();
+    this.applyBubbleCollapsed();
 
     this.updateBubbleVisibility();
     this.updateBubbleUI();
+  }
+
+  setBubbleCollapsed(collapsed) {
+    this.bubbleCollapsed = Boolean(collapsed);
+    this.saveBubblePosition();
+    this.applyBubbleCollapsed();
+  }
+
+  applyBubbleCollapsed() {
+    if (!this.bubbleEl) return;
+    this.bubbleEl.classList.toggle("is-collapsed", this.bubbleCollapsed);
+    if (this.bubbleCollapsed) {
+      this.bubbleTop = Math.min(Math.max(this.bubbleTop, 72), Math.max(72, window.innerHeight - 150));
+      this.bubbleEl.style.top = `${this.bubbleTop}px`;
+      this.bubbleEl.style.left = this.bubbleSide === "left" ? "12px" : "auto";
+      this.bubbleEl.style.right = this.bubbleSide === "right" ? "12px" : "auto";
+    } else {
+      this.bubbleEl.style.top = "";
+      this.bubbleEl.style.left = "";
+      this.bubbleEl.style.right = "";
+    }
+  }
+
+  // فقاعة CD مصغرة: تُسحب لأعلى/أسفل وتثبت على جانب، وسحبها لمنطقة
+  // الحذف السفلية يغلق المشغّل. نقرة بلا سحب توسّعها كبسولة من جديد.
+  bindBubbleDrag() {
+    const el = this.bubbleEl;
+    if (!el) return;
+    let drag = null;
+    el.addEventListener("pointerdown", (e) => {
+      if (!this.bubbleCollapsed) return;
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, top: this.bubbleTop, moved: false, armed: false };
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (Math.abs(dx) + Math.abs(dy) > 7) drag.moved = true;
+      if (!drag.moved) return;
+      e.preventDefault();
+      this.bubbleTop = Math.min(Math.max(drag.top + dy, 72), Math.max(72, window.innerHeight - 96));
+      this.bubbleSide = e.clientX < window.innerWidth / 2 ? "left" : "right";
+      el.style.top = `${this.bubbleTop}px`;
+      el.style.left = this.bubbleSide === "left" ? "12px" : "auto";
+      el.style.right = this.bubbleSide === "right" ? "12px" : "auto";
+      drag.armed = e.clientY > window.innerHeight - 150 && Math.abs(e.clientX - window.innerWidth / 2) < 96;
+      this.dismissZoneEl?.classList.add("is-visible");
+      this.dismissZoneEl?.classList.toggle("is-armed", drag.armed);
+      el.classList.toggle("is-over-trash", drag.armed);
+    });
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { moved, armed } = drag;
+      drag = null;
+      this.dismissZoneEl?.classList.remove("is-visible", "is-armed");
+      el.classList.remove("is-over-trash");
+      if (!moved) return; // نقرة: معالج النقر يوسّع الفقاعة
+      this.bubbleSuppressClickUntil = Date.now() + 350;
+      if (armed) {
+        haptic("medium");
+        this.stopAndDismiss();
+        this.ctx?.showToast?.("تم إيقاف البودكاست وحفظ موضع توقفك.", "default", 2200);
+        return;
+      }
+      this.saveBubblePosition();
+    };
+    el.addEventListener("pointerup", endDrag);
+    el.addEventListener("pointercancel", endDrag);
   }
 
   updateBubbleUI() {

@@ -1769,6 +1769,7 @@ html[data-sfq-surface="saad"]:not([data-sfq-theme="light"]) .pod-studio-play-btn
 }
 
 .pod-floating-capsule {
+  position: relative;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
@@ -1932,6 +1933,92 @@ html[data-sfq-theme="light"] .pod-float-stop-btn {
 .pod-float-stop-btn svg {
   width: 18px;
   height: 18px;
+}
+
+/* أيقونة إغلاق صغيرة أنيقة في ركن الكبسولة، لا تزاحم المشغّل */
+.pod-float-close-btn {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -7px;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border, rgba(245, 236, 230, 0.22));
+  background: var(--glass-dock, rgba(28, 20, 23, 0.92));
+  color: var(--sfq-text-muted, #B09AA0);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.82;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.pod-float-close-btn:hover, .pod-float-close-btn:active { opacity: 1; transform: scale(0.92); }
+.pod-float-close-btn svg { width: 11px; height: 11px; }
+html[data-sfq-theme="light"] .pod-float-close-btn {
+  background: rgba(251, 247, 242, 0.96);
+  border-color: rgba(33, 20, 23, 0.16);
+  color: #7A6D66;
+}
+
+/* فقاعة CD مصغرة قابلة للسحب لأعلى/أسفل */
+.pod-floating-capsule.is-collapsed {
+  position: fixed;
+  z-index: 211;
+  padding: 5px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+}
+.pod-floating-capsule.is-collapsed:active { cursor: grabbing; }
+.pod-floating-capsule.is-collapsed .pod-float-meta,
+.pod-floating-capsule.is-collapsed .pod-float-action-btn,
+.pod-floating-capsule.is-collapsed .pod-float-stop-btn,
+.pod-floating-capsule.is-collapsed .pod-float-close-btn {
+  display: none !important;
+}
+.pod-floating-capsule.is-over-trash {
+  transform: scale(0.82);
+  opacity: 0.75;
+}
+
+/* منطقة حذف سفلية تظهر أثناء سحب الفقاعة */
+.pod-bubble-trash {
+  position: fixed;
+  z-index: 210;
+  left: 50%;
+  bottom: calc(26px + var(--safe-bottom, 0px));
+  transform: translate(-50%, 24px) scale(0.9);
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: rgba(163, 36, 58, 0.16);
+  border: 1.5px dashed rgba(200, 55, 79, 0.65);
+  color: #E87194;
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+}
+.pod-bubble-trash svg { width: 24px; height: 24px; }
+.pod-bubble-trash.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.pod-bubble-trash.is-armed {
+  background: rgba(200, 55, 79, 0.88);
+  border-style: solid;
+  color: #FFF8F4;
+  transform: translate(-50%, 0) scale(1.14);
 }
 
 @media (max-width: 360px) {
