@@ -32,7 +32,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.app.Service;
 import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.content.Intent;
@@ -120,108 +119,6 @@ public class SaadMediaService extends Service {
         return running;
     }
 
-
-    /* Task 8: Android Auto browse tree (podcast only). The web layer syncs
-       known episodes (current + queue + history) into app-private prefs;
-       the car browses continue/latest/shows even with the app closed.
-       Cloud books never enter this catalog (Task 3 shield untouched). */
-    private static final String AUTO_PREFS = "saad_auto_catalog";
-    public static void saveAutoCatalog(Context ctx, String json) {
-        try { ctx.getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE)
-            .edit().putString("episodes", json == null ? "[]" : json).apply(); } catch (Exception ignored) {}
-    }
-    public static void mergeAutoEpisode(Context ctx, JSONObject ep) {
-        try {
-            JSONArray cur = loadAutoCatalog(ctx);
-            JSONArray out = new JSONArray();
-            out.put(ep);
-            for (int i = 0; i < cur.length() && out.length() < 60; i++) {
-                JSONObject o = cur.optJSONObject(i);
-                if (o != null && !ep.optString("id").equals(o.optString("id"))) out.put(o);
-            }
-            saveAutoCatalog(ctx, out.toString());
-        } catch (Exception ignored) {}
-    }
-    private static JSONArray loadAutoCatalog(Context ctx) {
-        try {
-            String raw = ctx.getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE).getString("episodes", "[]");
-            return new JSONArray(raw == null ? "[]" : raw);
-        } catch (Exception e) { return new JSONArray(); }
-    }
-    private MediaItem autoFolder(String id, int titleRes) {
-        return new MediaItem.Builder().setMediaId(id)
-            .setMediaMetadata(new MediaMetadata.Builder()
-                .setTitle(getString(titleRes)).setIsBrowsable(true).setIsPlayable(false)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
-            .build();
-    }
-    private MediaItem autoEpisode(JSONObject o, boolean withUri) {
-        String cover = o.optString("coverUrl", "");
-        MediaMetadata meta = new MediaMetadata.Builder()
-            .setTitle(o.optString("title", ""))
-            .setArtist(o.optString("showTitle", ""))
-            .setAlbumTitle(o.optString("showTitle", ""))
-            .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
-            .setIsBrowsable(false).setIsPlayable(true)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build();
-        MediaItem.Builder b = new MediaItem.Builder()
-            .setMediaId("ep:" + o.optString("id", "")).setMediaMetadata(meta);
-        String url = o.optString("audioUrl", "");
-        if (withUri && !url.isEmpty()) b.setUri(Uri.parse(url));
-        return b.build();
-    }
-    private List<MediaItem> autoChildren(String parentId) {
-        List<MediaItem> out = new ArrayList<>();
-        JSONArray eps = loadAutoCatalog(this);
-        if ("saad_root".equals(parentId)) {
-            boolean anyContinue = false;
-            for (int i = 0; i < eps.length(); i++) {
-                JSONObject o = eps.optJSONObject(i);
-                if (o != null && o.optLong("positionMs", 0) > 5000) { anyContinue = true; break; }
-            }
-            if (anyContinue) out.add(autoFolder("saad_continue", R.string.saad_auto_continue));
-            out.add(autoFolder("saad_latest", R.string.saad_auto_latest));
-            out.add(autoFolder("saad_shows", R.string.saad_auto_shows));
-            return out;
-        }
-        if ("saad_shows".equals(parentId)) {
-            Map<String, JSONObject> shows = new LinkedHashMap<>();
-            for (int i = 0; i < eps.length(); i++) {
-                JSONObject o = eps.optJSONObject(i);
-                if (o == null) continue;
-                String show = o.optString("showTitle", "");
-                if (!show.isEmpty() && !shows.containsKey(show)) shows.put(show, o);
-            }
-            for (Map.Entry<String, JSONObject> e : shows.entrySet()) {
-                String cover = e.getValue().optString("coverUrl", "");
-                out.add(new MediaItem.Builder().setMediaId("show:" + e.getKey())
-                    .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.getKey())
-                        .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
-                        .setIsBrowsable(true).setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
-                    .build());
-            }
-            return out;
-        }
-        for (int i = 0; i < eps.length(); i++) {
-            JSONObject o = eps.optJSONObject(i);
-            if (o == null || o.optString("audioUrl", "").isEmpty()) continue;
-            if ("saad_continue".equals(parentId) && o.optLong("positionMs", 0) <= 5000) continue;
-            if (parentId.startsWith("show:")
-                    && !parentId.substring(5).equals(o.optString("showTitle", ""))) continue;
-            out.add(autoEpisode(o, false));
-        }
-        return out;
-    }
-    private JSONObject autoFind(String mediaId) {
-        String id = mediaId != null && mediaId.startsWith("ep:") ? mediaId.substring(3) : mediaId;
-        JSONArray eps = loadAutoCatalog(this);
-        for (int i = 0; i < eps.length(); i++) {
-            JSONObject o = eps.optJSONObject(i);
-            if (o != null && id != null && id.equals(o.optString("id", ""))) return o;
-        }
-        return null;
-    }
 
     @Override
     public void onCreate() {
@@ -996,7 +893,7 @@ public class SaadMediaSessionService extends MediaLibraryService {
                 }
                 @Override
                 public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(
-                        MediaSession session, MediaSession.ControllerInfo controller, boolean isForPlayback) {
+                        MediaSession session, MediaSession.ControllerInfo controller) {
                     JSONArray eps = loadAutoCatalog(SaadMediaSessionService.this);
                     for (int i = 0; i < eps.length(); i++) {
                         JSONObject o = eps.optJSONObject(i);
@@ -1107,6 +1004,7 @@ import android.net.Uri;
 import androidx.mediarouter.media.MediaRouteSelector;
 import androidx.mediarouter.media.MediaRouter;
 
+import com.google.android.gms.cast.CastMediaControlIntent;
 import com.google.android.gms.cast.MediaInfo;
 import com.google.android.gms.cast.MediaLoadRequestData;
 import com.google.android.gms.cast.MediaMetadata;
@@ -1190,7 +1088,9 @@ public final class SaadCast {
         if (act == null || !available(act)) return out;
         try {
             MediaRouter router = MediaRouter.getInstance(act);
-            MediaRouteSelector selector = CastButtonFactory.getMediaRouteSelector(act);
+            MediaRouteSelector selector = new MediaRouteSelector.Builder()
+                .addControlCategory(CastMediaControlIntent.categoryForCast(
+                    CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)).build();
             List<MediaRouter.RouteInfo> list = router.getRoutes();
             for (MediaRouter.RouteInfo r : list) {
                 if (r.isDefault() || !r.matchesSelector(selector)) continue;
@@ -3054,8 +2954,8 @@ public final class SaadBiometricLockManager {
                         }
                         @Override public void onAuthenticationError(int code, @NonNull CharSequence err) {
                             promptShowing = false;
-                            if (code == BiometricPrompt.ERROR_NONE_ENROLLED
-                                    || code == BiometricPrompt.ERROR_NO_HARDWARE) {
+                            if (code == BiometricPrompt.ERROR_NO_BIOMETRICS
+                                    || code == BiometricPrompt.ERROR_HW_NOT_PRESENT) {
                                 if (lockEnabled(a)) autoDisable(a);
                                 cb.onResult(false, "not_enrolled");
                             } else cb.onResult(false, "canceled");
@@ -3154,7 +3054,6 @@ import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.View;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -3203,8 +3102,8 @@ import com.safaqatkitabiya.saad.reminders.SaadReminderScheduler;
 import com.safaqatkitabiya.saad.security.SaadBiometricLockManager;
 import com.safaqatkitabiya.saad.security.SaadWindowSecurityController;
 import com.safaqatkitabiya.saad.system.SaadQuickSettingsTileService;
+import com.safaqatkitabiya.saad.widgets.SaadWidgetDataStore;
 import android.app.StatusBarManager;
-import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
@@ -3644,6 +3543,12 @@ public class SaadNativePlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
+        appForeground = true;
+        if (podcastController != null) {
+            emitPodcastState();
+            podcastTickHandler.removeCallbacks(podcastTick);
+            podcastTickHandler.post(podcastTick);
+        }
         applyErgonomicsOnResume();
         JSObject data = new JSObject();
         data.put("type", "appStateChanged");
@@ -3667,6 +3572,8 @@ public class SaadNativePlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
+        appForeground = false;
+        podcastTickHandler.removeCallbacks(podcastTick);
         releaseErgonomicsOnPause();
         cancelSpeechRecognitionLocked(true);
         JSObject data = new JSObject();
@@ -4472,20 +4379,6 @@ public class SaadNativePlugin extends Plugin {
             }
         }
     };
-    @Override public void handleOnResume() {
-        super.handleOnResume();
-        appForeground = true;
-        if (podcastController != null) {
-            emitPodcastState();
-            podcastTickHandler.removeCallbacks(podcastTick);
-            podcastTickHandler.post(podcastTick);
-        }
-    }
-    @Override public void handleOnPause() {
-        super.handleOnPause();
-        appForeground = false;
-        podcastTickHandler.removeCallbacks(podcastTick);
-    }
     private JSObject podcastStateObject() {
         JSObject r = new JSObject();
         MediaController c = podcastController;
@@ -5318,11 +5211,11 @@ public class MainActivity extends BridgeActivity {
         if (SaadNativePlugin.isCloudShieldActive()) { data.clear(); return; }
         super.onProvideAssistData(data);
     }
-    @Override protected void onResume() {
+    @Override public void onResume() {
         super.onResume();
         SaadBiometricLockManager.onResume(this);
     }
-    @Override protected void onPause() {
+    @Override public void onPause() {
         SaadBiometricLockManager.onPause(this);
         super.onPause();
     }
@@ -6190,6 +6083,7 @@ function patchGradleFiles() {
     `implementation "androidx.mediarouter:mediarouter:1.7.0"`,
     `implementation "androidx.work:work-runtime:2.10.0"`,
     `implementation "com.google.android.gms:play-services-cast-framework:22.0.0"`,
+    `implementation "com.google.android.gms:play-services-cast:22.0.0"`,
     `implementation "com.google.android.gms:play-services-base:18.5.0"`,
 
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
