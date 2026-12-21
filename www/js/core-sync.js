@@ -1697,7 +1697,7 @@ export async function toggleFavoriteBook(bookId) {
   Store.favorites = exists ? Store.favorites.filter((x) => x !== id) : [id, ...Store.favorites];
   emitStore("favorites_changed");
 
-  await persistActiveProfileMeta({ favorites: Store.favorites });
+  persistActiveProfileMeta({ favorites: Store.favorites }).catch(()=>{});
 
   if (Store.user && Store.books.some((b) => b.id === id)) {
     updateDoc(doc(db, "books", id), {
@@ -1713,7 +1713,7 @@ export async function toggleReadLaterBook(bookId) {
   const exists = Store.readLater.includes(id);
   Store.readLater = exists ? Store.readLater.filter((x) => x !== id) : [id, ...Store.readLater];
   emitStore("read_later_changed");
-  await persistActiveProfileMeta({ readLater: Store.readLater });
+  persistActiveProfileMeta({ readLater: Store.readLater }).catch(()=>{});
   return !exists;
 }
 
@@ -1731,7 +1731,7 @@ export async function toggleFollowAuthor(authorId) {
   }
   emitStore("followed_authors_changed");
 
-  await persistActiveProfileMeta({ followedAuthors: Store.followedAuthors });
+  persistActiveProfileMeta({ followedAuthors: Store.followedAuthors }).catch(()=>{});
 
   if (Store.user) {
     updateDoc(doc(db, "authors", id), {
@@ -2243,7 +2243,7 @@ export async function submitSupportTicket({ category = "general", subject, messa
 
 const VAULT_DB_NAME = "saad_vault_v3";
 // v3: مخزن مفتاح الجهاز غير القابل للتصدير لتشفير التنزيلات AES-GCM
-const VAULT_DB_VERSION = 3;
+const VAULT_DB_VERSION = 4;
 
 function openVaultDb() {
   return new Promise((resolve, reject) => {
@@ -2276,6 +2276,15 @@ function openVaultDb() {
       // كاش دائم لخلاصات وحلقات البودكاست (Cache-First)
       if (!idb.objectStoreNames.contains("podcast_feed_cache")) {
         idb.createObjectStore("podcast_feed_cache", { keyPath: "feedUrl" });
+      }
+      if (!idb.objectStoreNames.contains("book_downloads")) {
+        const s = idb.createObjectStore("book_downloads", { keyPath: "key" });
+        s.createIndex("by_profile", "profileId", { unique: false });
+      }
+      if (!idb.objectStoreNames.contains("book_chunks")) {
+        const s = idb.createObjectStore("book_chunks", { keyPath: "chunkKey" });
+        s.createIndex("by_download", "downloadKey", { unique: false });
+        s.createIndex("by_profile", "profileId", { unique: false });
       }
       if (!idb.objectStoreNames.contains("device_keys")) {
         idb.createObjectStore("device_keys", { keyPath: "id" });
@@ -2335,7 +2344,8 @@ function getDeviceKey() {
 const vaultContext = {
   cloudBook: (profileId, bookId) => `offline_cloud_books:${profileId}:${bookId}`,
   episode: (profileId, episodeId) => `offline_episodes:${profileId}:${episodeId}`,
-  chunk: (profileId, episodeId, index) => `episode_chunks:${profileId}:${episodeId}:${index}`
+  chunk: (profileId, episodeId, index) => `episode_chunks:${profileId}:${episodeId}:${index}`,
+  bookChunk: (profileId, bookId, index) => `book_chunks:${profileId}:${bookId}:${index}`
 };
 
 async function encryptForVault(blob, context) {
@@ -2523,6 +2533,52 @@ export const LocalVault = {
     await txRequest(tx.objectStore("offline_cloud_books").delete(`${profileId}__${bookId}`));
     idb.close();
     emitStore("offline_books_changed");
+  },
+
+
+  /* تنزيل كتاب جزئي دائم مشفر: ينقطع النت أو يُغلق التطبيق فيبقى الجزء ويُستأنف */
+  async saveBookDownloadMeta(meta) {
+    const profileId = Store.activeProfileId;
+    const record = { ...meta, key: `${profileId}__${meta.bookId}`, profileId, updatedAtMs: Date.now() };
+    await vaultPutRaw("book_downloads", record);
+    return record;
+  },
+  async getBookDownloadMeta(bookId) {
+    return vaultGetRaw("book_downloads", `${Store.activeProfileId}__${bookId}`);
+  },
+  async saveBookChunk({ bookId, index, blob }) {
+    const profileId = Store.activeProfileId;
+    const downloadKey = `${profileId}__${bookId}`;
+    const cipher = await encryptForVault(blob, vaultContext.bookChunk(profileId, bookId, Number(index)));
+    await vaultPutRaw("book_chunks", { chunkKey: `${downloadKey}::${index}`, downloadKey, profileId, bookId, index: Number(index), sizeBytes: blob?.size || 0, cipher, encrypted: true });
+  },
+  async getBookChunks(bookId) {
+    const profileId = Store.activeProfileId;
+    const downloadKey = `${profileId}__${bookId}`;
+    const idb = await openVaultDb();
+    const tx = idb.transaction("book_chunks", "readonly");
+    const rows = await txRequest(tx.objectStore("book_chunks").index("by_download").getAll(downloadKey));
+    idb.close();
+    const out = [];
+    for (const raw of rows || []) {
+      try {
+        const full = await vaultReadDecrypted("book_chunks", raw.chunkKey,
+          (r) => vaultContext.bookChunk(r.profileId, r.bookId, r.index), async () => {});
+        if (full?.blob) out.push({ index: Number(raw.index), bytes: new Uint8Array(await full.blob.arrayBuffer()) });
+      } catch (_) {}
+    }
+    return out;
+  },
+  async deleteBookDownload(bookId) {
+    const profileId = Store.activeProfileId;
+    const downloadKey = `${profileId}__${bookId}`;
+    const idb = await openVaultDb();
+    const tx = idb.transaction(["book_downloads", "book_chunks"], "readwrite");
+    tx.objectStore("book_downloads").delete(downloadKey);
+    const keys = await txRequest(tx.objectStore("book_chunks").index("by_download").getAllKeys(downloadKey));
+    for (const k of keys || []) tx.objectStore("book_chunks").delete(k);
+    await txComplete(tx);
+    idb.close();
   },
 
   async saveOfflineEpisode({ episodeId, podcastId, title, podcastTitle, artwork, durationSec, blob }) {
@@ -2821,7 +2877,9 @@ export const LocalVault = {
       "offline_cloud_books",
       "offline_episodes",
       "episode_downloads",
-      "episode_chunks"
+      "episode_chunks",
+      "book_downloads",
+      "book_chunks"
     ];
     const tx = idb.transaction(stores, "readwrite");
 
@@ -2843,6 +2901,8 @@ export const LocalVault = {
       "offline_episodes",
       "episode_downloads",
       "episode_chunks",
+      "book_downloads",
+      "book_chunks",
       "podcast_feed_cache",
       "device_keys"
     ];

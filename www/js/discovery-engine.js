@@ -1425,6 +1425,8 @@ export async function renderBookDetail(container, ctx, bookId) {
   const prog = Store.readingProgress[book.id];
   const progPct = Math.min(100, Math.round(Number(prog?.percent || 0)));
   const offlineCopy = await LocalVault.getOfflineCloudBookMeta(book.id).catch(() => null);
+  const partialDl = offlineCopy ? null : await LocalVault.getBookDownloadMeta(book.id).catch(() => null);
+  const partialPct = partialDl?.total > 0 ? Math.min(99, Math.round((partialDl.downloadedBytes / partialDl.total) * 100)) : 0;
   const similarBooks = getSimilarBooks(book, visibleBooks, 6);
 
   const openBookInReader = () => {
@@ -1564,13 +1566,14 @@ export async function renderBookDetail(container, ctx, bookId) {
             <button type="button" class="btn ${offlineCopy ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-detail-offline">
               <i data-lucide="${offlineCopy ? "check-circle-2" : "download"}"></i>
               <span id="offline-btn-label">
-                ${offlineCopy ? `محفوظ بدون إنترنت (${formatBytes(offlineCopy.sizeBytes)})` : "حفظ للقراءة بدون إنترنت"}
+                ${offlineCopy ? `محفوظ بدون إنترنت (${formatBytes(offlineCopy.sizeBytes)})` : partialPct > 0 ? `استكمال التحميل (${partialPct}%)` : "حفظ للقراءة بدون إنترنت"}
               </span>
-            </button>`}
-            <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-detail-fav" aria-label="المفضلة">
+            </button>
+            <div class="dl-progress" id="offline-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${partialPct}" style="flex:1 1 100%;${partialPct ? "" : "display:none;"}"><div class="dl-progress-fill" style="width:${partialPct}%"></div></div>`}
+            <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-detail-fav" aria-label="المفضلة" aria-pressed="${isFav}">
               <i data-lucide="heart"></i>
             </button>
-            <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-detail-later" aria-label="القراءة لاحقاً">
+            <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-detail-later" aria-label="القراءة لاحقاً" aria-pressed="${isLater}">
               <i data-lucide="bookmark"></i>
             </button>
             <button type="button" class="icon-btn" id="btn-detail-shelf" aria-label="إضافة لرف">
@@ -1693,16 +1696,18 @@ export async function renderBookDetail(container, ctx, bookId) {
 
   container.querySelector("#btn-detail-fav")?.addEventListener("click", async (e) => {
     haptic("light");
+    e.currentTarget.classList.toggle("active"); e.currentTarget.setAttribute("aria-pressed", e.currentTarget.classList.contains("active"));
     const added = await toggleFavoriteBook(book.id);
-    e.currentTarget.classList.toggle("active", added);
+    e.currentTarget.classList.toggle("active", added); e.currentTarget.setAttribute("aria-pressed", added);
     syncContextualDock(added);
     ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
   });
 
   container.querySelector("#btn-detail-later")?.addEventListener("click", async (e) => {
     haptic("light");
+    e.currentTarget.classList.toggle("active"); e.currentTarget.setAttribute("aria-pressed", e.currentTarget.classList.contains("active"));
     const added = await toggleReadLaterBook(book.id);
-    e.currentTarget.classList.toggle("active", added);
+    e.currentTarget.classList.toggle("active", added); e.currentTarget.setAttribute("aria-pressed", added);
     ctx.showToast(added ? "أُضيف إلى قائمة القراءة لاحقاً." : "أُزيل من قائمة القراءة لاحقاً.", "success", 1800);
   });
 
@@ -1762,6 +1767,11 @@ export async function renderBookDetail(container, ctx, bookId) {
     if (!okDownload) return;
 
     offlineBtn.disabled = true;
+    offlineBtn.classList.add("is-downloading");
+    offlineBtn.setAttribute("aria-busy", "true");
+    const progressBar = container.querySelector("#offline-progress");
+    const progressFill = progressBar?.querySelector(".dl-progress-fill");
+    if (progressBar) progressBar.style.display = "";
     try {
       // إعادة فحص الاستحقاق حياً قبل التنزيل، لا اعتماداً على حالة قديمة
       if (Store.user) await refreshEntitlementState().catch(() => {});
@@ -1772,10 +1782,18 @@ export async function renderBookDetail(container, ctx, bookId) {
       const result = await BridgeClient.fetchProtectedBookBytes({
         bookId: freshBook.id,
         preview: false,
+        partialStore: {
+          load: async () => { const m = await LocalVault.getBookDownloadMeta(freshBook.id); if (!m) return null; return { total: m.total, chunkSize: m.chunkSize, chunks: await LocalVault.getBookChunks(freshBook.id) }; },
+          saveMeta: (m) => LocalVault.saveBookDownloadMeta({ bookId: freshBook.id, ...m }),
+          saveChunk: (index, bytes) => LocalVault.saveBookChunk({ bookId: freshBook.id, index, blob: new Blob([bytes]) }),
+          clear: () => LocalVault.deleteBookDownload(freshBook.id)
+        },
         onProgress: (pct, loaded, total) => {
-          const sizeTxt = total > 0 ? ` (${formatBytes(total)})` : "";
           const labelNode = offlineBtn.querySelector("span");
-          if (labelNode) labelNode.textContent = `جاري الحفظ ${pct}%${sizeTxt}`;
+          if (labelNode) labelNode.textContent = `جاري التحميل ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`;
+          offlineBtn.style.setProperty("--dl-pct", pct + "%");
+          if (progressFill) progressFill.style.width = pct + "%";
+          progressBar?.setAttribute("aria-valuenow", pct);
         }
       });
 
@@ -1800,11 +1818,15 @@ export async function renderBookDetail(container, ctx, bookId) {
       haptic("success");
       ctx.showToast("تم حفظ الكتاب في جهازك للقراءة بدون إنترنت.", "success");
     } catch (err) {
-      ctx.showToast(err?.message || "تعذر تحميل الكتاب حالياً.", "danger");
-      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+      const kept = await LocalVault.getBookDownloadMeta(book.id).catch(() => null);
+      const keptPct = kept?.total > 0 ? Math.min(99, Math.round((kept.downloadedBytes / kept.total) * 100)) : 0;
+      ctx.showToast(keptPct > 0 ? `انقطع التحميل عند ${keptPct}% — الجزء المحمّل محفوظ، اضغط استكمال عند عودة الإنترنت.` : (err?.message || "تعذر تحميل الكتاب حالياً."), "danger");
+      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">${keptPct > 0 ? `استكمال التحميل (${keptPct}%)` : "حفظ للقراءة بدون إنترنت"}</span>`;
       ctx.refreshIcons(offlineBtn);
     } finally {
       offlineBtn.disabled = false;
+      offlineBtn.classList.remove("is-downloading");
+      offlineBtn.removeAttribute("aria-busy");
     }
   });
 
@@ -2029,6 +2051,12 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       const already = Array.isArray(target?.likedBy) && target.likedBy.includes(Store.user.uid);
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
+      btn.classList.toggle("btn-soft", !already); btn.classList.toggle("btn-ghost", already);
+      btn.setAttribute("aria-pressed", !already);
+      const likeSpan = btn.querySelector("span");
+      const origLikeText = likeSpan?.textContent || "";
+      if (likeSpan) likeSpan.textContent = origLikeText.replace(/\d+/, String(Math.max(0, Number(target?.likesCount || 0) + (already ? -1 : 1))));
+      if (target) { target.likesCount = Math.max(0, Number(target.likesCount || 0) + (already ? -1 : 1)); target.likedBy = already ? (target.likedBy||[]).filter(x=>x!==Store.user.uid) : [...(target.likedBy||[]), Store.user.uid]; }
       try {
         await updateDoc(doc(db, "reviews", revId), {
           likesCount: increment(already ? -1 : 1),
@@ -2038,6 +2066,9 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       } catch (err) {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");
+        btn.classList.toggle("btn-soft", already); btn.classList.toggle("btn-ghost", !already);
+        btn.setAttribute("aria-pressed", already);
+        if (likeSpan) likeSpan.textContent = origLikeText;
         ctx.showToast(err?.message || "تعذر تحديث الإعجاب حالياً.", "danger");
       }
     });
@@ -2108,6 +2139,12 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       const already = Array.isArray(target?.likedBy) && target.likedBy.includes(Store.user.uid);
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
+      btn.classList.toggle("btn-soft", !already); btn.classList.toggle("btn-ghost", already);
+      btn.setAttribute("aria-pressed", !already);
+      const likeSpan = btn.querySelector("span");
+      const origLikeText = likeSpan?.textContent || "";
+      if (likeSpan) likeSpan.textContent = origLikeText.replace(/\d+/, String(Math.max(0, Number(target?.likesCount || 0) + (already ? -1 : 1))));
+      if (target) { target.likesCount = Math.max(0, Number(target.likesCount || 0) + (already ? -1 : 1)); target.likedBy = already ? (target.likedBy||[]).filter(x=>x!==Store.user.uid) : [...(target.likedBy||[]), Store.user.uid]; }
       try {
         await updateDoc(doc(db, "comments", cid), {
           likesCount: increment(already ? -1 : 1),
@@ -2117,6 +2154,9 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
       } catch (err) {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");
+        btn.classList.toggle("btn-soft", already); btn.classList.toggle("btn-ghost", !already);
+        btn.setAttribute("aria-pressed", already);
+        if (likeSpan) likeSpan.textContent = origLikeText;
         ctx.showToast(err?.message || "تعذر تحديث الإعجاب حالياً.", "danger");
       }
     });

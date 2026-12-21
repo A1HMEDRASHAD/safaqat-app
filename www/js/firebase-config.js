@@ -578,7 +578,8 @@ export const BridgeClient = {
     preview = false,
     range = "",
     signal,
-    onProgress = null
+    onProgress = null,
+    partialStore = null
   } = {}) {
     const profile = connectionProfile();
     const chunkSize = bookChunkSize(profile.tier);
@@ -617,6 +618,16 @@ export const BridgeClient = {
       partialBookDownloads.set(partialKey, partial);
     }
     partial.chunks.set(0, firstBuf);
+    if (partialStore) {
+      try {
+        const saved = await partialStore.load();
+        if (saved && saved.total === total && saved.chunkSize === chunkSize) {
+          for (const c of saved.chunks || []) if (c.index > 0) partial.chunks.set(c.index, c.bytes);
+        }
+        await partialStore.saveMeta({ total, chunkSize, downloadedBytes: [...partial.chunks.values()].reduce((a,c)=>a+c.byteLength,0) });
+        await partialStore.saveChunk(0, firstBuf);
+      } catch (_) {}
+    }
 
     const totalChunks = Math.ceil(total / chunkSize);
     let loaded = 0;
@@ -643,6 +654,7 @@ export const BridgeClient = {
         }
         partial.chunks.set(idx, buf);
         loaded += buf.byteLength;
+        if (partialStore) { try { await partialStore.saveChunk(idx, buf); await partialStore.saveMeta({ total, chunkSize, downloadedBytes: loaded }); } catch (_) {} }
         report();
       }
     };
@@ -652,6 +664,7 @@ export const BridgeClient = {
     const merged = new Uint8Array(total);
     for (let i = 0; i < totalChunks; i++) merged.set(partial.chunks.get(i), i * chunkSize);
     partialBookDownloads.delete(partialKey);
+    if (partialStore) { try { await partialStore.clear(); } catch (_) {} }
     onProgress?.(100, total, total);
     return finish(merged.buffer);
   },

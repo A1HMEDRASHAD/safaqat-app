@@ -2241,3 +2241,18 @@ svg.lucide {
 .saad-pinpad-back{display:grid;place-items:center;color:var(--brand-600,#a3243a)}
 .saad-pin-recovery-note{padding:14px;border-radius:16px;background:rgba(196,50,75,.08);color:var(--text-secondary);line-height:1.7}
 @media(max-width:360px){.saad-pinpad-grid{grid-template-columns:repeat(3,56px)}.saad-pinpad-key{width:56px;height:56px}}
+
+/* انعكاس فوري لكل زر: ضغطة، انشغال، حالة مفعّلة، تقدم تنزيل */
+button{transition:transform .12s ease,background-color .15s ease,color .15s ease,opacity .15s ease}
+button:active:not(:disabled){transform:scale(.96)}
+button.is-pressed{animation:saad-btn-pop .28s ease}
+@keyframes saad-btn-pop{40%{transform:scale(.92)}}
+button[aria-busy="true"]{position:relative;pointer-events:none;opacity:.75}
+button[aria-busy="true"]::after{content:"";width:16px;height:16px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:saad-spin .7s linear infinite}
+@keyframes saad-spin{to{transform:rotate(360deg)}}
+.icon-btn.active svg,.icon-btn.is-fav svg{fill:currentColor}
+button[aria-pressed="true"] svg{fill:currentColor}
+.dl-progress{height:8px;border-radius:99px;background:color-mix(in srgb,currentColor 15%,transparent);overflow:hidden;margin-top:8px}
+.dl-progress-fill{height:100%;width:0;border-radius:99px;background:var(--brand-500,#c4324b);transition:width .25s ease}
+.btn.is-downloading{background-image:linear-gradient(to left,color-mix(in srgb,var(--brand-500,#c4324b) 22%,transparent) var(--dl-pct,0%),transparent var(--dl-pct,0%))}
+@media (prefers-reduced-motion:reduce){button.is-pressed{animation:none}.dl-progress-fill{transition:none}}

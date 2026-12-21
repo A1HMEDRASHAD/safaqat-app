@@ -56,6 +56,8 @@ import { AuthorPortal } from "./author-portal.js";
 import { SettingsEngine } from "./settings-engine.js";
 import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
+/* انعكاس ضغطة فوري لكل زر في التطبيق */
+document.addEventListener("pointerdown",(e)=>{const b=e.target.closest("button");if(!b||b.disabled)return;b.classList.remove("is-pressed");void b.offsetWidth;b.classList.add("is-pressed");setTimeout(()=>b.classList.remove("is-pressed"),300);},{passive:true});
 /* ============================================================================
  * 1. مراجع عناصر الهيكل الرئيسي وحالة التوجيه والوحدات المسجّلة
  * ========================================================================== */
