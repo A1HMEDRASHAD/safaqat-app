@@ -5,7 +5,8 @@
 [data-banner-mode="compact"] .banner-inner,[data-banner-mode="compact"] .header-inner,[data-banner-mode="compact-route"] .banner-inner,[data-banner-mode="compact-route"] .header-inner{min-block-size:52px!important;padding-block:4px!important}
 [data-banner-mode="compact"] .banner-logo-link,[data-banner-mode="compact"] .header-brand,[data-banner-mode="compact"] .banner-logo-btn,[data-banner-mode="compact-route"] .banner-logo-link,[data-banner-mode="compact-route"] .header-brand,[data-banner-mode="compact-route"] .banner-logo-btn{transform:scale(.8)}
 [data-banner-mode="focus"] #btn-store-theme,[data-banner-mode="focus"] #btn-open-smart-search,[data-banner-mode="focus"] #btn-saad-theme,[data-banner-mode="focus"] #btn-kontrol-theme,[data-banner-mode="focus"] #btn-open-search-overlay{display:none!important}
-[data-banner-mode="hidden"]{display:none!important}
+/*reader-white-fix: إخفاء البانر وحده، لا html الذي يحمل السمة أيضاً*/
+.site-banner[data-banner-mode="hidden"],.saad-header[data-banner-mode="hidden"],.app-banner[data-banner-mode="hidden"],.site-header[data-banner-mode="hidden"]{display:none!important}
 /* سلة صريحة دائماً في المتجر، لا داخل الملف الشخصي */
 #btn-banner-cart{position:relative;flex-shrink:0}
 #btn-banner-cart svg{inline-size:22px;block-size:22px}
