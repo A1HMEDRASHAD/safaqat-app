@@ -4825,7 +4825,7 @@ public class SaadNativePlugin extends Plugin {
             e.putInt("minute", Math.max(0, Math.min(59, call.getInt("minute", 30))));
             Object days = call.getData().opt("daysOfWeek");
             e.putString("daysOfWeek", days == null ? "0,1,2,3,4,5,6"
-                : days.toString().replaceAll("[\\[\\]\\s]", ""));
+                : days.toString().replaceAll("[\\\\[\\\\]\\\\s]", ""));
             e.putBoolean("skipIfReadToday",
                 !Boolean.FALSE.equals(call.getBoolean("skipIfReadToday", true)));
             String book = call.getString("lastBookTitle", "");
@@ -5138,7 +5138,7 @@ public class SaadNativePlugin extends Plugin {
             payload.put("id", "local_" + sha.substring(0, 16));
             payload.put("name", fileName);
             payload.put("fileName", fileName);
-            payload.put("title", fileName.replaceAll("(?i)\\.(pdf|epub|txt)$", "").replaceAll("[_-]+", " ").trim());
+            payload.put("title", fileName.replaceAll("(?i)\\\\.(pdf|epub|txt)$", "").replaceAll("[_-]+", " ").trim());
             payload.put("mimeType", mimeType);
             payload.put("format", format);
             payload.put("size", total);
