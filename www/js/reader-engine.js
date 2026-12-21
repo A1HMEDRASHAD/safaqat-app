@@ -744,7 +744,8 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
     session.renderedPdfPages.add(pageNum);
   } catch (_) {
     if (slotEl.isConnected) {
-      slotEl.innerHTML = `<div class="reader-page-placeholder"><span>صفحة ${pageNum}</span></div>`;
+      slotEl.innerHTML = `<div class="reader-page-placeholder"><span>تعذر رسم صفحة ${pageNum}</span><button type="button" class="btn btn-ghost btn-sm" data-retry-page="${pageNum}">إعادة المحاولة</button></div>`;
+      slotEl.querySelector("[data-retry-page]")?.addEventListener("click", () => renderPdfPageIntoSlot(pageNum, slotEl));
     }
   } finally {
     session.renderingPdfPages.delete(pageNum);
@@ -3037,21 +3038,23 @@ export async function openReader(opts = {}, appCtx = null) {
           try {
             let pdfRes;
             try {
-              pdfRes = await withTimeout(openPdfViaBridge({
-                bookId: session.bookId,
-                key: storageKey,
-                preview: wantPreview,
-                onProgress: (p) => setLoadProgress(p, "جاري تجهيز صفحات الكتاب...")
-              }), 25000);
-            } catch (streamErr) {
-              if (streamErr?.status === 401 || streamErr?.status === 403) throw streamErr;
-              setLoadProgress(45, "جاري فتح الكتاب بطريقة بديلة...");
+              // البايتات الكاملة أولاً: نفس مسار التحميل المثبت، لا بث Range
+              // الذي قد يعلّق PDF.js على صفحة بيضاء صامتة.
               const byteRes = await BridgeClient.fetchProtectedBookBytes({
                 bookId: session.bookId, key: storageKey, preview: wantPreview,
                 signal: session.abortController.signal,
                 onProgress: (p) => setLoadProgress(p, `جاري تجهيز الكتاب ${p}%`)
               });
               pdfRes = { pdfDoc: await withTimeout(openPdfFromBytes(byteRes.buffer), 20000), accessMode: byteRes.accessMode, previewPercent: byteRes.previewPercent };
+            } catch (streamErr) {
+              if (streamErr?.status === 401 || streamErr?.status === 403) throw streamErr;
+              setLoadProgress(45, "جاري فتح الكتاب بطريقة بديلة...");
+              pdfRes = await withTimeout(openPdfViaBridge({
+                bookId: session.bookId,
+                key: storageKey,
+                preview: wantPreview,
+                onProgress: (p) => setLoadProgress(p, "جاري تجهيز صفحات الكتاب...")
+              }), 25000);
             }
             session.pdfDoc = pdfRes.pdfDoc;
             session.accessMode = pdfRes.accessMode;

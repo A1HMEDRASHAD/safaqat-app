@@ -1807,7 +1807,7 @@ export async function renderBookDetail(container, ctx, bookId) {
           clear: () => LocalVault.deleteBookDownload(freshBook.id)
         },
         onProgress: (pct, loaded, total) => {
-          const labelNode = offlineBtn.querySelector("span");
+          const labelNode = (document.querySelector("#btn-detail-offline") || offlineBtn).querySelector("span");
           if (labelNode) labelNode.textContent = `جاري التحميل ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`;
           offlineBtn.style.setProperty("--dl-pct", pct + "%");
           if (progressFill) progressFill.style.width = pct + "%";
@@ -1830,9 +1830,15 @@ export async function renderBookDetail(container, ctx, bookId) {
         entitlement: buildOfflineEntitlement(freshBook)
       });
 
-      offlineBtn.className = "btn btn-soft";
-      offlineBtn.innerHTML = `<i data-lucide="check-circle-2"></i><span>محفوظ بدون إنترنت (${formatBytes(blob.size)})</span>`;
-      ctx.refreshIcons(offlineBtn);
+      // حدّث الزر الحي في الصفحة، فقد تكون أعيد رسمها أثناء التحميل
+      // وبقي offlineBtn منفصلاً عن DOM فلا يظهر التغيير للمستخدم.
+      const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+      liveBtn.disabled = false;
+      liveBtn.className = "btn btn-soft";
+      liveBtn.innerHTML = `<i data-lucide="check-circle-2"></i><span>تم التحميل — محفوظ بدون إنترنت (${formatBytes(blob.size)})</span>`;
+      ctx.refreshIcons(liveBtn);
+      const liveProgress = document.querySelector("#offline-progress");
+      if (liveProgress) { liveProgress.style.display = ""; const f = liveProgress.querySelector(".dl-progress-fill"); if (f) f.style.width = "100%"; liveProgress.setAttribute("aria-valuenow", "100"); }
       haptic("success");
       ctx.showToast("تم حفظ الكتاب في جهازك للقراءة بدون إنترنت.", "success");
     } catch (err) {
