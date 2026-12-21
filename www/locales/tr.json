@@ -3555,6 +3555,14 @@
   "ui.3532": "Biyometriyi aç",
   "ui.3533": "Geçiş anahtarı ekle",
   "ui.3534": "E-postama kod gönder",
-  "ui.3535": "Kurtarma kodlarını yenile ve indir"
+  "ui.3535": "Kurtarma kodlarını yenile ve indir",
+  "تعذر الاتصال بالخادم لحذف الحساب؛ تحقق من الإنترنت وحاول مجدداً": "Hesabınızı silmek için sunucuya ulaşılamadı; bağlantınızı kontrol edip tekrar deneyin",
+  "تعذر حذف الحساب حالياً، حاول مجدداً": "Hesabınız şu anda silinemedi, lütfen tekrar deneyin",
+  "لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك": "Sizi korumak için önce parmak izinizi veya yüzünüzü isteyeceğiz, ardından kimliğinizi doğrulayacağız",
+  "بكلمة المرور": "şifrenizle",
+  "عبر Google، قبل الحذف": "Google üzerinden, silmeden önce",
+  "قبل الحذف": "silmeden önce",
+  "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً": "Hesabınızı kalıcı olarak silmeyi onaylamak için parmak iziniz veya yüzünüzle doğrulayın",
+  "يلزم تأكيد هويتك من جديد ثم إعادة محاولة الحذف": "Lütfen kimliğinizi yeniden doğrulayın, ardından silmeyi tekrar deneyin"
  }
 }

@@ -3555,6 +3555,14 @@
   "ui.3532": "Turn on biometrics",
   "ui.3533": "Add a passkey",
   "ui.3534": "Send a code to my email",
-  "ui.3535": "Regenerate and download recovery codes"
+  "ui.3535": "Regenerate and download recovery codes",
+  "تعذر الاتصال بالخادم لحذف الحساب؛ تحقق من الإنترنت وحاول مجدداً": "Could not reach the server to delete your account; check your connection and try again",
+  "تعذر حذف الحساب حالياً، حاول مجدداً": "Could not delete your account right now, please try again",
+  "لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك": "To protect you, we will first ask for your fingerprint or face, then confirm your identity",
+  "بكلمة المرور": "with your password",
+  "عبر Google، قبل الحذف": "via Google, before deletion",
+  "قبل الحذف": "before deletion",
+  "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً": "Verify with your fingerprint or face to confirm permanently deleting your account",
+  "يلزم تأكيد هويتك من جديد ثم إعادة محاولة الحذف": "Please confirm your identity again, then retry deletion"
  }
 }

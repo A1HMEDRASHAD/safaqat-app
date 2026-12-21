@@ -210,9 +210,8 @@ export async function logoutUser() {
  *    ومقتطفاته كمؤلف، وإزالة معرّفه من likedBy لدى الآخرين،
  *    ومستند اشتراكه subscriptions/{email}.
  * 3) حذف مستخدم Firebase Auth نفسه أخيراً.
- * إن رفضت قواعد Firestore أي حذف يُوقف التنفيذ قبل حذف حساب الدخول،
- * حتى لا يُدّعى حذف بيانات ما تزال موجودة؛ عندها تُستخدم صفحة الويب
- * DELETE_ACCOUNT_URL لطلب الحذف يدوياً.
+ * الحذف الفعلي خادمي عبر الجسر (POST /account/delete) بحساب الخدمة،
+ * لأن قواعد Firestore تمنع العميل من حذف بعض بياناته بنفسه.
  * ملاحظة: سجلات الطلبات/الفواتير في نظام المتجر (خارج هذا التطبيق) قد
  * يلزم الاحتفاظ بها قانونياً؛ يُفصح عن ذلك في سياسة الخصوصية وصفحة الحذف.
  * ========================================================================== */
@@ -264,20 +263,6 @@ export async function reauthenticateAccountOwner({ password = "" } = {}) {
   return true;
 }
 
-async function deleteDocsInBatches(refs) {
-  for (let i = 0; i < refs.length; i += 400) {
-    const batch = writeBatch(db);
-    refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
-    await batch.commit();
-  }
-  return refs.length;
-}
-
-async function deleteQueryDocs(collectionName, field, value) {
-  const snap = await getDocs(query(collection(db, collectionName), where(field, "==", value)));
-  return deleteDocsInBatches(snap.docs.map((d) => d.ref));
-}
-
 export async function deleteCurrentAccount({ password = "" } = {}) {
   const user = auth.currentUser;
   if (!user) {
@@ -285,97 +270,43 @@ export async function deleteCurrentAccount({ password = "" } = {}) {
     err.code = "saad/no-current-user";
     throw err;
   }
-  const uid = user.uid;
-  const email = String(user.email || "").toLowerCase().trim();
-  const summary = { uid, deleted: {} };
-
-  // إعادة المصادقة أولاً: لا حذف لأي بيانات قبل التأكد من الهوية حديثاً.
+  // إعادة المصادقة أولاً: لا حذف قبل تأكد حديث من الهوية
+  // (كلمة المرور أو Google)، والجسر يتحقق من حداثتها خادمياً.
   await reauthenticateCurrentUser(user, password);
 
-  // تقييمات المستخدم مع تصحيح مجاميع الكتب (نفس منطق submitBookReview عكسياً).
-  const reviewsSnap = await getDocs(
-    query(collection(db, "reviews"), where("userId", "==", uid))
-  );
-  let reviewsDeleted = 0;
-  for (const reviewDoc of reviewsSnap.docs) {
-    const data = reviewDoc.data() || {};
-    const bookId = String(data.bookId || "");
-    if (bookId) {
-      await runTransaction(db, async (tx) => {
-        const [revSnap, bookSnap] = await Promise.all([
-          tx.get(reviewDoc.ref),
-          tx.get(doc(db, "books", bookId))
-        ]);
-        if (!revSnap.exists()) return;
-        if (bookSnap.exists()) {
-          const bookData = bookSnap.data() || {};
-          const stars = Number(revSnap.data()?.rating || 0);
-          const ratingSum = Math.max(0, Number(bookData.ratingSum || 0) - stars);
-          const ratingCount = Math.max(
-            0,
-            Number(bookData.ratingCount || bookData.ratingsCount || 0) - 1
-          );
-          const ratingAvg = ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0;
-          tx.update(doc(db, "books", bookId), { ratingSum, ratingCount, ratingAvg });
-        }
-        tx.delete(reviewDoc.ref);
-      });
-    } else {
-      await deleteDoc(reviewDoc.ref);
-    }
-    reviewsDeleted += 1;
+  // الحذف خادمياً عبر الجسر بحساب الخدمة: قواعد Firestore تمنع العميل
+  // من حذف اشتراكه وتذاكره وأجهزته وتحديث مجاميع تقييم الكتب، فكان
+  // الحذف من التطبيق يفشل دائماً. الجسر يحذف البيانات ثم حساب الدخول.
+  const idToken = await user.getIdToken(true);
+  let res = null;
+  try {
+    res = await fetch(`${BRIDGE_BASE_URL}/account/delete`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ confirm: "حذف" })
+    });
+  } catch (_) {
+    const err = new Error("تعذر الاتصال بالخادم لحذف الحساب؛ تحقق من الإنترنت وحاول مجدداً.");
+    err.code = "saad/delete-network";
+    throw err;
   }
-  summary.deleted.reviews = reviewsDeleted;
-
-  // إزالة معرّف المستخدم من إعجابات الآخرين (likedBy) مع إنقاص العدّاد.
-  for (const collectionName of ["comments", "reviews"]) {
-    const likedSnap = await getDocs(
-      query(collection(db, collectionName), where("likedBy", "array-contains", uid))
-    );
-    const own = likedSnap.docs.filter((d) => d.data()?.userId !== uid);
-    for (let i = 0; i < own.length; i += 400) {
-      const batch = writeBatch(db);
-      own.slice(i, i + 400).forEach((d) =>
-        batch.update(d.ref, { likedBy: arrayRemove(uid), likesCount: increment(-1) })
-      );
-      await batch.commit();
-    }
-    summary.deleted[`likedBy_${collectionName}`] = own.length;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.ok !== true) {
+    const err = new Error(data?.message || "تعذر حذف الحساب حالياً، حاول مجدداً.");
+    err.code = data?.code || "saad/delete-failed";
+    throw err;
   }
 
-  summary.deleted.comments = await deleteQueryDocs("comments", "userId", uid);
-  summary.deleted.support_tickets = await deleteQueryDocs("support_tickets", "userId", uid);
-  summary.deleted.author_snippets = await deleteQueryDocs("author_snippets", "userId", uid);
-
-  // مستند اشتراك العضوية المرتبط بالبريد.
-  if (email) {
-    await deleteDoc(doc(db, "subscriptions", email));
-    summary.deleted.subscriptions = 1;
-  }
-
-  // مجموعات المستخدم الفرعية ثم مستنده الرئيسي.
-  const subcollections = [
-    "profiles",
-    "devices",
-    "reading_progress",
-    "notes",
-    "podcast_subscriptions",
-    "podcast_progress"
-  ];
-  for (const sub of subcollections) {
-    const snap = await getDocs(collection(db, "users", uid, sub));
-    summary.deleted[`users/${sub}`] = await deleteDocsInBatches(snap.docs.map((d) => d.ref));
-  }
-  await deleteDoc(doc(db, "users", uid));
-  summary.deleted["users"] = 1;
-
-  // أخيراً: حذف حساب الدخول نفسه وتسجيل الخروج من الجسر الأصلي.
-  await deleteUser(user);
+  // حساب الدخول حُذف خادمياً؛ نغلق الجلسة المحلية والأصلية.
+  await signOut(auth).catch(() => {});
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
     await nb.FirebaseAuthentication.signOut().catch(() => {});
   }
-  return summary;
+  return { uid: user.uid, deleted: data.deleted || {} };
 }
 
 /* ============================================================================

@@ -58,7 +58,7 @@ import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
 import { PodcastEngine } from "./podcast-engine.js?v=20261221podsearch1";
 import { LibraryEngine } from "./library-engine.js";
 import { AuthorPortal } from "./author-portal.js?v=20261221r2";
-import { SettingsEngine } from "./settings-engine.js?v=20261221sec1";
+import { SettingsEngine } from "./settings-engine.js?v=20261221delacct1";
 import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
 /* انعكاس ضغطة فوري لكل زر في التطبيق */

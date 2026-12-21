@@ -716,6 +716,8 @@ function openDeleteAccountSheet(ctx) {
     .map((p) => p?.providerId)
     .filter(Boolean);
   const needsPassword = providerIds.includes("password");
+  // إجراء حساس: تحقق قوي أنه صاحب الحساب حتى لو الهاتف مفتوح بيد غيره.
+  const bioEnabled = Boolean(Store.prefs?.appBiometricLock && Biometrics.hasCredential("app"));
 
   const slot = ctx.openSheet({
     title: "حذف الحساب نهائياً",
@@ -737,6 +739,11 @@ function openDeleteAccountSheet(ctx) {
         </p>
         <form id="form-delete-account" style="display:flex;flex-direction:column;gap:12px;">
           ${
+            bioEnabled
+              ? `<p>لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.</p>`
+              : ""
+          }
+          ${
             needsPassword
               ? `
           <div class="field-group">
@@ -744,6 +751,8 @@ function openDeleteAccountSheet(ctx) {
             <input type="password" id="input-delete-password" class="field-input" dir="ltr"
               autocomplete="current-password" required />
           </div>`
+              : bioEnabled
+              ? ""
               : `<p>سنطلب منك تأكيد هويتك عبر Google قبل الحذف.</p>`
           }
           <div class="field-group">
@@ -776,6 +785,9 @@ function openDeleteAccountSheet(ctx) {
     if (confirmInput.value.trim() !== "حذف") return;
     submitBtn.disabled = true;
     try {
+      if (bioEnabled) {
+        await Biometrics.authenticate("app", "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً");
+      }
       await deleteCurrentAccount({
         password: slot.querySelector("#input-delete-password")?.value || ""
       });
@@ -808,11 +820,9 @@ function openDeleteAccountSheet(ctx) {
           ? "كلمة المرور غير صحيحة، لم يُحذف الحساب."
           : code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request"
           ? "تم إلغاء تأكيد الهوية، لم يُحذف الحساب."
-          : code === "auth/requires-recent-login"
-          ? "يلزم تسجيل الدخول من جديد ثم إعادة محاولة الحذف."
-          : code === "permission-denied"
-          ? "تعذر حذف بعض البيانات حالياً؛ لم يُحذف حساب الدخول. اطلب الحذف من صفحة حذف الحساب على موقعنا."
-          : err?.message || "تعذر حذف الحساب حالياً، حاول مجدداً أو اطلب الحذف من موقعنا.";
+          : code === "auth/requires-recent-login" || code === "REAUTH_REQUIRED"
+          ? "يلزم تأكيد هويتك من جديد ثم إعادة محاولة الحذف."
+          : err?.message || "تعذر حذف الحساب حالياً، حاول مجدداً.";
       ctx.showToast(msg, "danger", 4600);
       submitBtn.disabled = confirmInput.value.trim() !== "حذف";
     }
