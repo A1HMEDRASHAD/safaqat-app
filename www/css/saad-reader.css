@@ -1216,3 +1216,11 @@ html[data-sfq-theme="dark"] .reader-root:not([data-theme="pure"]):not([data-them
 #btn-author-follow{width:100%;min-height:48px;border-radius:999px;background:#211417!important;color:#FFF8F4!important;border:1px solid #211417!important;font-weight:800;justify-content:center;margin-top:14px}
 html[data-sfq-theme="dark"] #btn-author-follow{background:#F5ECE6!important;color:#211417!important;border-color:#F5ECE6!important}
 #btn-author-follow.is-following{background:transparent!important;color:inherit!important;border-color:currentColor!important}
+
+/* لا شاشة بيضاء صامتة: تحميل القارئ واضح دائماً بعنوان وحالة وزر إغلاق */
+.reader-loading-overlay{background:#FBF7F2!important;color:#211417!important;z-index:60}
+.reader-loading-title,.reader-loading-status{color:#211417!important}
+.reader-loading-status{opacity:.75}
+html[data-sfq-theme="dark"] .reader-loading-overlay{background:#140E10!important;color:#F5ECE6!important}
+html[data-sfq-theme="dark"] .reader-loading-title,html[data-sfq-theme="dark"] .reader-loading-status{color:#F5ECE6!important}
+.reader-page-placeholder{min-height:300px;color:inherit}

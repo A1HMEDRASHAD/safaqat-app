@@ -59,10 +59,25 @@ const JSZIP_ESM_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
 let pdfjsLibCache = null;
 let jsZipCache = null;
 
+function withTimeout(promise, ms, label) {
+  return Promise.race([promise, new Promise((_, reject) => setTimeout(() => {
+    const e = new Error(label || "انتهت مهلة فتح الكتاب، تحقق من الإنترنت وحاول مجدداً.");
+    e.code = "reader_timeout";
+    reject(e);
+  }, ms))]);
+}
+
 async function loadPdfJs() {
   if (pdfjsLibCache) return pdfjsLibCache;
-  const mod = await import(`${PDFJS_BASE}/build/pdf.min.mjs`);
-  mod.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}/build/pdf.worker.min.mjs`;
+  let mod;
+  try {
+    mod = await withTimeout(import(`${PDFJS_BASE}/build/pdf.min.mjs`), 15000, "تعذر تحميل محرك القراءة، تحقق من الإنترنت وحاول مجدداً.");
+    mod.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}/build/pdf.worker.min.mjs`;
+  } catch (_) {
+    const alt = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}`;
+    mod = await withTimeout(import(`${alt}/build/pdf.min.mjs`), 15000, "تعذر تحميل محرك القراءة، تحقق من الإنترنت وحاول مجدداً.");
+    mod.GlobalWorkerOptions.workerSrc = `${alt}/build/pdf.worker.min.mjs`;
+  }
   pdfjsLibCache = mod;
   return mod;
 }
@@ -670,7 +685,7 @@ async function renderPdfPageIntoSlot(pageNum, slotEl) {
     ctx2d.fillStyle = "#FFFFFF";
     ctx2d.fillRect(0, 0, offscreen.width, offscreen.height);
 
-    await page.render({ canvasContext: ctx2d, viewport: renderViewport }).promise;
+    await withTimeout(page.render({ canvasContext: ctx2d, viewport: renderViewport }).promise, 20000, "تعذر رسم الصفحة");
 
     if (!session.isOpen || !slotEl.isConnected) return;
 
@@ -2807,6 +2822,7 @@ function updatePomodoroFloatingPill(state, event) {
 
 export async function openReader(opts = {}, appCtx = null) {
   const ctx = appCtx || opts.ctx || session.ctx;
+  session.lastOpenOpts = opts;
   const root = document.getElementById("reader-root");
   if (!root || !ctx) return;
 
@@ -3003,12 +3019,24 @@ export async function openReader(opts = {}, appCtx = null) {
 
         if (session.format === "pdf") {
           try {
-            const pdfRes = await openPdfViaBridge({
-              bookId: session.bookId,
-              key: storageKey,
-              preview: wantPreview,
-              onProgress: (p) => setLoadProgress(p, "جاري تجهيز صفحات الكتاب...")
-            });
+            let pdfRes;
+            try {
+              pdfRes = await withTimeout(openPdfViaBridge({
+                bookId: session.bookId,
+                key: storageKey,
+                preview: wantPreview,
+                onProgress: (p) => setLoadProgress(p, "جاري تجهيز صفحات الكتاب...")
+              }), 25000);
+            } catch (streamErr) {
+              if (streamErr?.status === 401 || streamErr?.status === 403) throw streamErr;
+              setLoadProgress(45, "جاري فتح الكتاب بطريقة بديلة...");
+              const byteRes = await BridgeClient.fetchProtectedBookBytes({
+                bookId: session.bookId, key: storageKey, preview: wantPreview,
+                signal: session.abortController.signal,
+                onProgress: (p) => setLoadProgress(p, `جاري تجهيز الكتاب ${p}%`)
+              });
+              pdfRes = { pdfDoc: await withTimeout(openPdfFromBytes(byteRes.buffer), 20000), accessMode: byteRes.accessMode, previewPercent: byteRes.previewPercent };
+            }
             session.pdfDoc = pdfRes.pdfDoc;
             session.accessMode = pdfRes.accessMode;
             session.previewPercent = pdfRes.previewPercent;
@@ -3082,6 +3110,15 @@ export async function openReader(opts = {}, appCtx = null) {
     if (loadingBar) loadingBar.style.width = "100%";
 
     const cancelBtn = root.querySelector("#btn-reader-cancel-load");
+    if (cancelBtn && !root.querySelector("#btn-reader-retry-load")) {
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.id = "btn-reader-retry-load";
+      retryBtn.className = "btn btn-primary btn-sm";
+      retryBtn.innerHTML = `<span>إعادة المحاولة</span>`;
+      retryBtn.onclick = () => { const o = session.lastOpenOpts; closeReader(); if (o) openReader(o, ctx); };
+      cancelBtn.parentNode.insertBefore(retryBtn, cancelBtn);
+    }
     if (isAuthIssue && !Store.user && cancelBtn) {
       const loginBtn = document.createElement("button");
       loginBtn.type = "button";
