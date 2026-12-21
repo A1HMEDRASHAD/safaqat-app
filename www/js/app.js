@@ -53,8 +53,8 @@ import { DiscoveryEngine } from "./discovery-engine.js?v=20261221reader2";
 import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
 import { PodcastEngine } from "./podcast-engine.js";
 import { LibraryEngine } from "./library-engine.js";
-import { AuthorPortal } from "./author-portal.js";
-import { SettingsEngine } from "./settings-engine.js";
+import { AuthorPortal } from "./author-portal.js?v=20261221r2";
+import { SettingsEngine } from "./settings-engine.js?v=20261221r2";
 import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
 /* انعكاس ضغطة فوري لكل زر في التطبيق */
@@ -211,6 +211,10 @@ export async function runButtonAction(btn, actionFn, options = {}) {
 
 export function showToast(message, variant = "default", durationMs = 3200) {
   if (!els.toastRoot || !message) return;
+  // لا خطأ تقني خام للمستخدم أبداً: رسائل Firestore/الشبكة الإنجليزية تُستبدل بعربية واضحة
+  if ((variant === "danger" || variant === "warning") && !/[؀-ۿ]/.test(String(message))) {
+    message = "تعذر إتمام العملية حالياً، تحقق من اتصالك وحاول مرة أخرى.";
+  }
   const iconMap = {
     success: "check-circle-2",
     danger: "alert-circle",
@@ -315,6 +319,35 @@ export function confirmAction({
   });
 }
 if (typeof window !== "undefined") window.confirmAction = confirmAction;
+
+// الضغط على شارة التوثيق الحمراء في أي مكان يفتح نافذة تعريفية بالتوثيق ومزاياه
+export function openVerifiedInfoSheet() {
+  openSheet({
+    title: "شارة المؤلف الموثّق",
+    icon: "badge-check",
+    bodyHtml: `
+      <div style="display:flex;flex-direction:column;gap:10px;font-size:0.9rem;line-height:1.8;">
+        <p style="margin:0;">هذه الشارة الحمراء تعني أن صاحب الحساب <strong>مؤلف موثّق لدى دار صفقات كتابية</strong>: هويته مؤكدة من إدارة الدار، وحسابه مرتبط رسمياً بصفحة مؤلفه وأعماله، فتثق أن ما يصدر عنه صادر عن المؤلف نفسه لا عن منتحل.</p>
+        <p style="margin:0;"><strong>مزايا التوثيق للمؤلف:</strong></p>
+        <ul style="margin:0;padding-inline-start:20px;">
+          <li>شارة توثيق بجانب اسمك في كل مكان بالتطبيق والموقع.</li>
+          <li>بوابة «أعمالي» لمتابعة أعمالك وإحصائياتها ونشر مقتطفاتك في «نبض الكتّاب».</li>
+          <li>الرد على قرّائك بشارة مؤلف موثّق في نقاشات كتبك.</li>
+          <li>ثقة أكبر لدى القرّاء بأن الحساب حسابك الرسمي.</li>
+        </ul>
+        <p style="margin:0;"><strong>كيف توثّق حسابك؟</strong> إن كنت كاتباً لدى الدار، تواصل مع إدارة الدار شخصياً واطلب توثيق حسابك؛ تتحقق الإدارة من هويتك وتربط حسابك بصفحة مؤلفك، ثم تظهر الشارة مباشرة.</p>
+      </div>`
+  });
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    if (e.target.closest(".verified-crimson, [data-verified-info]")) {
+      e.preventDefault();
+      e.stopPropagation();
+      openVerifiedInfoSheet();
+    }
+  }, true);
+}
 
 export function openSheet({ title = "", icon = "sparkles", bodyHtml = "", onClose = null } = {}) {
   if (!els.sheetRoot) return;

@@ -2552,3 +2552,17 @@ button.is-loading {
 .saad-lang-capsules button.active{background:var(--sfq-brand,#A3243A);color:#fff;border-color:transparent}
 @media (prefers-reduced-motion:reduce){.set-cat-chevron{transition:none}}
 .set-profile-note{font-size:.8rem;color:var(--text-secondary);padding:2px 6px;margin:0}
+
+/* جولة أحمد 2026-12-21: تنبيه مرتب + بطاقة كتاب نظيفة + كبسولتا الحساب + تحية أكبر قليلاً */
+.toast-item{max-width:min(92vw,420px);white-space:normal;overflow-wrap:break-word;text-align:center;line-height:1.55;border-radius:18px!important;padding:11px 16px}
+.toast-item.toast-danger{background:rgba(168,26,26,.96)!important;color:#FFF8F4!important}
+.toast-item.toast-success{background:rgba(24,108,64,.96)!important;color:#FFF8F4!important}
+.toast-item.toast-warning{background:rgba(162,95,16,.96)!important;color:#FFF8F4!important}
+.toast-item.toast-danger svg,.toast-item.toast-success svg,.toast-item.toast-warning svg{color:#FFF8F4!important;flex:none}
+.book-cover-stage .book-badge-top{top:8px;right:50%!important;left:auto!important;transform:translateX(50%);max-width:calc(100% - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(.58rem,2.6vw,.72rem);padding:4px 10px;text-align:center}
+.book-cover-stage .book-fav-floating{top:auto!important;bottom:8px;left:8px}
+.book-cover-stage .book-peek-floating{bottom:8px;right:8px;left:auto!important}
+.acct-pills{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px}
+.acct-pills .stat-pill{width:100%;justify-content:center;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.stat-pill{cursor:pointer;font:inherit}
+.greeting-title{font-size:.67rem!important}

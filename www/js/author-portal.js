@@ -8,6 +8,7 @@ import {
   PUBLIC_SITE_URL,
   doc,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   collection,
@@ -266,13 +267,18 @@ function openSnippetComposerSheet({ author, authorBooks, existingSnippet = null,
 
     try {
       if (isEdit) {
-        await updateDoc(doc(db, "author_snippets", existingSnippet.id), {
+        // setDoc+merge: ينشئ المستند إن غاب (مقتطفات قديمة بلا مستند) بدل فشل updateDoc
+        await setDoc(doc(db, "author_snippets", existingSnippet.id), {
+          authorId: existingSnippet.authorId || author.id,
+          authorName: existingSnippet.authorName || author.name,
+          userId: existingSnippet.userId || Store.user?.uid || "",
+          hiddenByAdmin: existingSnippet.hiddenByAdmin === true,
           content,
           text: content,
           bookId: bookObj?.id || "",
           bookTitle: bookObj?.title || "",
           updatedAt: serverTimestamp()
-        });
+        }, { merge: true });
         const idx = Store.snippets.findIndex((s) => s.id === existingSnippet.id);
         if (idx !== -1) {
           Store.snippets[idx] = {

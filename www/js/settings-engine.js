@@ -41,7 +41,9 @@ import {
   updateUserAccountProfile,
   checkUpdateAvailable,
   submitSupportTicket,
-  loadInitialCoreData
+  loadInitialCoreData,
+  verifiedBadgeHtml,
+  subscriptionExpiresAtMs
 } from "./core-sync.js";
 import {
   MAX_ADDRESSES, normalizeAddress, validateAddress, sortAddresses,
@@ -982,19 +984,19 @@ export async function renderSettings(container, ctx) {
             ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<i data-lucide="user-round"></i>`}
           </div>
           <div style="flex:1;min-width:0;">
-            <h2 style="font-size:1.1rem;" class="dir-auto">${ctx.escapeHtml(getUserDisplayName())}</h2>
+            <h2 style="font-size:1.1rem;display:flex;align-items:center;gap:6px;" class="dir-auto"><span>${ctx.escapeHtml(getUserDisplayName())}</span>${Store.roles.isAuthor ? verifiedBadgeHtml() : ""}</h2>
             <p style="font-size:0.82rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;">
               ${user ? ctx.escapeHtml(user.email) : "تتصفح حالياً كضيف (البيانات محلية على هذا الجهاز)"}
             </p>
-            <div class="author-stats-pills" style="margin-top:6px;">
+            <div class="acct-pills">
               ${
                 Store.isVip
-                  ? `<span class="stat-pill"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط${subExpiryTxt ? ` • حتى ${subExpiryTxt}` : ""}</span></span>`
+                  ? `<button type="button" class="stat-pill" id="btn-acct-subscription"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط${subExpiryTxt ? ` • حتى ${subExpiryTxt}` : ""}</span></button>`
                   : `<span class="stat-pill neutral">عضوية مجانية</span>`
               }
               ${
                 Store.roles.isAuthor
-                  ? `<span class="stat-pill"><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></span>`
+                  ? `<button type="button" class="stat-pill" data-verified-info><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></button>`
                   : ""
               }
               ${
@@ -1442,6 +1444,27 @@ export async function renderSettings(container, ctx) {
     openEditAccountSheet(ctx, refreshSettings);
   });
   container.querySelector("#btn-set-author-portal")?.addEventListener("click", () => ctx.navigate("my-works"));
+  container.querySelector("#btn-acct-subscription")?.addEventListener("click", () => {
+    const sub = Store.subscription || {};
+    const expMs = subscriptionExpiresAtMs();
+    const daysLeft = expMs ? Math.max(0, Math.ceil((expMs - Date.now()) / 86400000)) : null;
+    ctx.openSheet({
+      title: "اشتراكي المميز",
+      icon: "crown",
+      bodyHtml: `
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:0.9rem;line-height:1.8;">
+          <p style="margin:0;"><strong>الباقة:</strong> ${ctx.escapeHtml(sub.packageName || "الاشتراك المميز")}</p>
+          ${subExpiryTxt ? `<p style="margin:0;"><strong>ينتهي في:</strong> ${ctx.escapeHtml(subExpiryTxt)}${daysLeft !== null ? ` — باقي لك <strong>${daysLeft}</strong> يوم` : ""}</p>` : ""}
+          <p style="margin:0;"><strong>مزايا اشتراكك:</strong></p>
+          <ul style="margin:0;padding-inline-start:20px;">
+            <li>قراءة كاملة لكل الكتب الإلكترونية المشمولة في الاشتراك.</li>
+            <li>تنزيل الكتب وقراءتها دون اتصال بلا حد لعدد النسخ.</li>
+            <li>حلقات البودكاست كاملة دون حد للتنزيل دون اتصال.</li>
+            <li>مزامنة مكتبتك وتقدم قراءتك على أجهزتك المسجلة.</li>
+          </ul>
+        </div>`
+    });
+  });
 
   // التبديل بين الملفات العائلية مع التحقق من PIN
   container.querySelectorAll("[data-switch-profile]").forEach((tile) => {
