@@ -846,7 +846,7 @@ function organizeSettingsCategories(container, activeProfile) {
   const cats = [
     ["assistant", "bot", "إعدادات المساعد", "الشخصية مي/راوي والإظهار", [slot("set-assistant-slot")]],
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
-    ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، البصمة، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("الأمان وتجربة"), slot("set-security-slot")]],
+    ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
     ["addresses", "map-pin", "عناوين الشحن", "عناوينك المحفوظة وموقعك", [container.querySelector("#set-addresses-section")]],
     ["storage", "hard-drive", "مساحة الجهاز والتنزيلات", "الكتب والحلقات المحفوظة دون إنترنت", [byTitle("مساحة جهازك")]],
@@ -872,7 +872,7 @@ function organizeSettingsCategories(container, activeProfile) {
     if (id === "security") {
       const sec = document.createElement("button");
       sec.type = "button"; sec.className = "settings-row"; sec.id = "btn-set-security-panel";
-      sec.innerHTML = `<div class="settings-row-main"><span class="settings-row-icon"><i data-lucide="key-round"></i></span><div class="settings-row-text"><strong>الإعدادات والأمان</strong><small>تطبيق المصادقة، مفتاح المرور، كلمة السر والبريد</small></div></div><i data-lucide="chevron-left" style="color:var(--text-muted);"></i>`;
+      sec.innerHTML = `<div class="settings-row-main"><span class="settings-row-icon"><i data-lucide="key-round"></i></span><div class="settings-row-text"><strong>الإعدادات والأمان</strong><small>السمات الحيوية، تطبيق المصادقة، كلمة السر والبريد</small></div></div><i data-lucide="chevron-left" style="color:var(--text-muted);"></i>`;
       sec.addEventListener("click", () => window.SaadSecurityPanel?.());
       panel.querySelector("#set-security-slot")?.appendChild(sec);
     }
@@ -1178,24 +1178,10 @@ export async function renderSettings(container, ctx) {
         <div class="section-head" style="margin-bottom:0;">
           <div class="section-title-group">
             <i data-lucide="shield-check" class="section-title-icon"></i>
-            <h2 class="section-title">الأمان وتجربة القراءة</h2>
+            <h2 class="section-title">تجربة القراءة</h2>
           </div>
         </div>
 
-        <div class="reader-control-row" style="background:var(--bg-paper);">
-          <div>
-            <div class="reader-control-label">قفل SAAD ببصمة الجهاز</div>
-            <small style="font-size:0.76rem;color:var(--text-muted);">
-              ${bioSupported ? "يطلب بصمة الإصبع أو الوجه عند فتح التطبيق أو العودة بعد الخلفية" : "يتطلب جهازاً يدعم البصمة أو قفل الشاشة الحيوي"}
-            </small>
-          </div>
-          <button
-            type="button"
-            class="saad-switch ${bioEnabled ? "on" : ""}"
-            id="sw-set-biometric"
-            aria-label="قفل البصمة"
-          ></button>
-        </div>
 
         <div class="reader-control-row" style="background:var(--bg-paper);">
           <div>
@@ -1525,49 +1511,6 @@ export async function renderSettings(container, ctx) {
   container.querySelector("#btn-add-family-profile")?.addEventListener("click", () => {
     if (!isMainProfile(activeProfile)) return;
     openFamilyProfileEditorSheet(ctx, refreshSettings, null);
-  });
-
-  // قفل التطبيق ببصمة الجهاز الحقيقية
-  container.querySelector("#sw-set-biometric")?.addEventListener("click", async (e) => {
-    const sw = e.currentTarget;
-    if (bioEnabled) {
-      const ok = await ctx.confirmAction({
-        title: "تعطيل قفل البصمة",
-        message: "هل تريد تعطيل قفل البصمة عند فتح SAAD؟",
-        confirmLabel: "تعطيل القفل",
-        cancelLabel: "إبقاء",
-        danger: true,
-        icon: "fingerprint"
-      });
-      if (!ok) return;
-      await updatePreferences({ appBiometricLock: false });
-      Biometrics.removeCredential?.("app");
-      ctx.showToast("تم تعطيل قفل البصمة.", "default");
-      refreshSettings();
-      return;
-    }
-
-    if (!bioSupported) {
-      ctx.showToast("هذا المتصفح أو الجهاز لا يدعم التحقق بالبصمة الحيوية حالياً.", "warning", 3500);
-      return;
-    }
-
-    sw.disabled = true;
-    try {
-      if (!Biometrics.hasCredential("app")) {
-        await Biometrics.register("app", getUserDisplayName());
-      } else {
-        await Biometrics.authenticate("app", "تأكيد تفعيل قفل البصمة");
-      }
-      await updatePreferences({ appBiometricLock: true });
-      haptic("success");
-      ctx.showToast("تم تفعيل قفل المنصة ببصمة جهازك بنجاح.", "success");
-      refreshSettings();
-    } catch (_) {
-      ctx.showToast("لم يكتمل تسجيل البصمة الحيوية، يمكنك المحاولة مجدداً.", "warning");
-    } finally {
-      sw.disabled = false;
-    }
   });
 
   container.querySelector("#sw-set-awake")?.addEventListener("click", async (e) => {
