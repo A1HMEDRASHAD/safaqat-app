@@ -44,7 +44,20 @@
     "security.setup_device": "Androidde cihaz kilidini ayarla",
     "security.not_enrolled": "Önce cihaz ekran kilidi ayarlayın",
     "security.locked_title": "SAAD kilitli",
-    "security.unlock": "Kilidi aç"
+    "security.unlock": "Kilidi aç",
+    "system.section": "Sistem kısayolları",
+    "system.tile": "Hızlı Ayarlar karosu",
+    "system.tile_smart": "Akıllı (otomatik)",
+    "system.tile_reading": "Her zaman okumaya devam et",
+    "system.tile_podcast": "Podcast oynat/duraklat",
+    "system.tile_add": "SAAD karosunu Hızlı Ayarlara ekle",
+    "system.process_text": "Diğer uygulamalarda metin seçerken “SAAD'da” seçeneğini göster",
+    "system.card_title": "Seçili metin",
+    "system.search": "SAAD'da ara",
+    "system.save_quote": "Hızlı not / alıntı olarak kaydet",
+    "system.saved": "Hızlı notlarına kaydedildi",
+    "system.qs_label": "SAAD'da devam et",
+    "system.process_label": "SAAD'da"
   },
   "phrases": {
     "ui.0001": ",",
@@ -3654,6 +3667,19 @@
     "حُفظ تذكير ورد القراءة": "Okuma hatırlatması kaydedildi",
     "التنزيلات بالخلفية": "Arka planda indirmeler",
     "غفوة 30 دقيقة": "30 dakika ertele",
-    "المحمّلة أوفلاين": "Çevrimdışı indirilenler"
+    "المحمّلة أوفلاين": "Çevrimdışı indirilenler",
+    "اختصارات النظام": "Sistem kısayolları",
+    "بلاطة الإعدادات السريعة": "Hızlı Ayarlar karosu",
+    "ذكي (تلقائي)": "Akıllı (otomatik)",
+    "أكمل القراءة دائماً": "Her zaman okumaya devam et",
+    "تشغيل/إيقاف البودكاست": "Podcast oynat/duraklat",
+    "أضف زر SAAD إلى الإعدادات السريعة": "SAAD karosunu Hızlı Ayarlara ekle",
+    "إظهار خيار «في SAAD» عند تحديد النص في التطبيقات الأخرى": "Diğer uygulamalarda metin seçerken “SAAD'da” seçeneğini göster",
+    "نص محدد": "Seçili metin",
+    "ابحث في SAAD": "SAAD'da ara",
+    "احفظ كملحوظة / اقتباس سريع": "Hızlı not / alıntı olarak kaydet",
+    "حُفظ في ملاحظاتك السريعة": "Hızlı notlarına kaydedildi",
+    "أكمل في SAAD": "SAAD'da devam et",
+    "في SAAD": "SAAD'da"
   }
 }

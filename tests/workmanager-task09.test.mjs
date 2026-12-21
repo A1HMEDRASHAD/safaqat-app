@@ -48,7 +48,7 @@ test("task09 WorkManager downloads/reminder/storage, no exact alarm, prior tasks
   assert.ok(app.includes("DownloadsRemindersStorage.init"));
   for (const loc of ["ar", "en", "tr"]) {
     const d = JSON.parse(read(`www/locales/${loc}.json`));
-    assert.equal(Object.keys(d.phrases).length, 3608, loc);
+    assert.equal(Object.keys(d.phrases).length, 3621, loc);
     assert.ok(d.phrases["التنزيلات والإشعارات"], loc);
     assert.ok(d.phrases["غفوة 30 دقيقة"], loc);
   }

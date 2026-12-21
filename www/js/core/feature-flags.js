@@ -22,7 +22,8 @@ export const FEATURE_FLAGS = Object.freeze({
   FEATURE_STATS_AND_WIDGETS: true,
   task11: true,
   FEATURE_BIOMETRIC_PRIVACY: true,
-  task12: false
+  task12: true,
+  FEATURE_SYSTEM_TOUCHES: true
 });
 
 const OVERRIDE_KEY = "saad_feature_flag_overrides_v1";

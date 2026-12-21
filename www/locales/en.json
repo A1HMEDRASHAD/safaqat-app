@@ -44,7 +44,20 @@
     "security.setup_device": "Set up device lock in Android",
     "security.not_enrolled": "Set a device screen lock first",
     "security.locked_title": "SAAD is locked",
-    "security.unlock": "Unlock"
+    "security.unlock": "Unlock",
+    "system.section": "System shortcuts",
+    "system.tile": "Quick Settings tile",
+    "system.tile_smart": "Smart (automatic)",
+    "system.tile_reading": "Always continue reading",
+    "system.tile_podcast": "Play/pause podcast",
+    "system.tile_add": "Add the SAAD tile to Quick Settings",
+    "system.process_text": "Show “In SAAD” when selecting text in other apps",
+    "system.card_title": "Selected text",
+    "system.search": "Search in SAAD",
+    "system.save_quote": "Save as a quick note / quote",
+    "system.saved": "Saved to your quick notes",
+    "system.qs_label": "Continue in SAAD",
+    "system.process_label": "In SAAD"
   },
   "phrases": {
     "ui.0001": ",",
@@ -3654,6 +3667,19 @@
     "حُفظ تذكير ورد القراءة": "Reading reminder saved",
     "التنزيلات بالخلفية": "Background downloads",
     "غفوة 30 دقيقة": "Snooze 30 minutes",
-    "المحمّلة أوفلاين": "Downloaded offline"
+    "المحمّلة أوفلاين": "Downloaded offline",
+    "اختصارات النظام": "System shortcuts",
+    "بلاطة الإعدادات السريعة": "Quick Settings tile",
+    "ذكي (تلقائي)": "Smart (automatic)",
+    "أكمل القراءة دائماً": "Always continue reading",
+    "تشغيل/إيقاف البودكاست": "Play/pause podcast",
+    "أضف زر SAAD إلى الإعدادات السريعة": "Add the SAAD tile to Quick Settings",
+    "إظهار خيار «في SAAD» عند تحديد النص في التطبيقات الأخرى": "Show “In SAAD” when selecting text in other apps",
+    "نص محدد": "Selected text",
+    "ابحث في SAAD": "Search in SAAD",
+    "احفظ كملحوظة / اقتباس سريع": "Save as a quick note / quote",
+    "حُفظ في ملاحظاتك السريعة": "Saved to your quick notes",
+    "أكمل في SAAD": "Continue in SAAD",
+    "في SAAD": "In SAAD"
   }
 }

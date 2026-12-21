@@ -194,6 +194,13 @@ export const NativeAndroidBridge = {
   async securitySetRelockTimeout(seconds) { const n=plugin(); return n?.securitySetRelockTimeout ? n.securitySetRelockTimeout({seconds:Number(seconds)}) : null; },
   async securityLockNow() { const n=plugin(); return n?.securityLockNow ? n.securityLockNow() : null; },
   async securityOpenDeviceEnrollmentSettings() { const n=plugin(); return n?.securityOpenDeviceEnrollmentSettings ? n.securityOpenDeviceEnrollmentSettings() : null; },
+  async quickTileGetStatus() { const n=plugin(); return n?.quickTileGetStatus ? n.quickTileGetStatus() : {supported:false,canRequestOneTapAdd:false,mode:"smart"}; },
+  async quickTileSetMode(mode) { const n=plugin(); return n?.quickTileSetMode ? n.quickTileSetMode({mode}) : null; },
+  async quickTileRequestAdd() { const n=plugin(); return n?.quickTileRequestAdd ? n.quickTileRequestAdd() : {result:"unsupported_sdk"}; },
+  async quickTileRefresh() { const n=plugin(); return n?.quickTileRefresh ? n.quickTileRefresh() : null; },
+  async processTextGetEnabled() { const n=plugin(); return n?.processTextGetEnabled ? n.processTextGetEnabled() : {enabled:true}; },
+  async processTextSetEnabled(enabled) { const n=plugin(); return n?.processTextSetEnabled ? n.processTextSetEnabled({enabled:Boolean(enabled)}) : null; },
+  async consumePendingProcessText() { const n=plugin(); return n?.consumePendingProcessText ? n.consumePendingProcessText() : {hasText:false}; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -216,6 +223,8 @@ export const NativeAndroidBridge = {
       downloads: (typeof window !== "undefined" && window.__SAAD_DOWNLOADS__) || null,
       stats: (typeof window !== "undefined" && window.__SAAD_STATS__) || null,
       security: (typeof window !== "undefined" && window.__SAAD_SECURITY__) || null,
+      systemTouches: (typeof window !== "undefined" && window.__SAAD_SYSTEM_TOUCHES__) || null,
+      completedNativeTasks: "12/12",
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),

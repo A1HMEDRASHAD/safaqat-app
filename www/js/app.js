@@ -6,6 +6,7 @@ import { DeepLinksShortcuts } from "./modules/deep-links-shortcuts.js";
 import { DownloadsRemindersStorage } from "./modules/downloads-reminders-storage.js";
 import { StatsEngine } from "./modules/stats-engine.js";
 import { BiometricPrivacy } from "./modules/biometric-privacy.js";
+import { SystemTouches } from "./modules/system-touches.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -2979,6 +2980,7 @@ async function bootstrap() {
   DownloadsRemindersStorage.init(getAppContext());
   StatsEngine.init(getAppContext());
   BiometricPrivacy.init(getAppContext());
+  SystemTouches.init(getAppContext());
   applyAppChrome();
   refreshIcons(document.body);
 

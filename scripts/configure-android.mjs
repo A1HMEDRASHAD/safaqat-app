@@ -2583,6 +2583,188 @@ ${extra}
 }
 
 
+/* Task 12: Quick Settings tile + ACTION_PROCESS_TEXT (system touches).
+   Tile reads the Task 10 widget snapshot (offline, app closed) and talks
+   to the Task 7 Media3 service; cloud books show title only, never an
+   excerpt. Process-text runs through its own activity-alias so Task 5
+   file intents and Task 6 deep links are untouched. */
+function writeSaadSystemTouches() {
+  const dir = path.join(JAVA_PKG_DIR, "system");
+  ensureDir(dir);
+  const tile = `package com.safaqatkitabiya.saad.system;
+
+import android.app.PendingIntent;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
+import android.net.Uri;
+import android.os.Build;
+import android.service.quicksettings.Tile;
+import android.service.quicksettings.TileService;
+
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.MoreExecutors;
+import com.safaqatkitabiya.saad.MainActivity;
+import com.safaqatkitabiya.saad.R;
+import com.safaqatkitabiya.saad.media.SaadMediaSessionService;
+import com.safaqatkitabiya.saad.widgets.SaadWidgetDataStore;
+
+import org.json.JSONObject;
+
+/* Quick Settings tile (Task 12). Smart mode: pause the podcast while it
+   plays, otherwise continue reading. Works offline from the widget
+   snapshot even when the app is fully closed. */
+public class SaadQuickSettingsTileService extends TileService {
+    private static final String PREFS = "saad_system_touches_prefs";
+
+    public static String mode(Context ctx) {
+        String m = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("tileMode", "smart");
+        return ("continue_reading".equals(m) || "podcast_toggle".equals(m)) ? m : "smart";
+    }
+    public static void setMode(Context ctx, String mode) {
+        String m = ("continue_reading".equals(mode) || "podcast_toggle".equals(mode))
+            ? mode : "smart";
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("tileMode", m).apply();
+        refresh(ctx);
+    }
+    public static void refresh(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                TileService.requestListeningState(ctx,
+                    new ComponentName(ctx, SaadQuickSettingsTileService.class));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override public void onStartListening() { super.onStartListening(); updateTile(); }
+    @Override public void onTileAdded() { super.onTileAdded(); updateTile(); }
+
+    private void updateTile() {
+        Tile t = getQsTile();
+        if (t == null) return;
+        try {
+            JSONObject snap = SaadWidgetDataStore.snapshot(this);
+            JSONObject ep = snap.optJSONObject("podcast");
+            JSONObject book = snap.optJSONObject("continueReading");
+            boolean playing = ep != null && ep.optBoolean("isPlaying", false);
+            String m = mode(this);
+            boolean active = playing && !"continue_reading".equals(m);
+            t.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+            try { t.setLabel(getString(R.string.saad_qs_tile_label)); }
+            catch (Exception e) { t.setLabel("SAAD"); }
+            // Title only — never a cloud-book excerpt (Task 3 shield).
+            String subtitle = "";
+            if ("podcast_toggle".equals(m) || (playing && "smart".equals(m))) {
+                subtitle = ep == null ? "" : ep.optString("title", "");
+            } else if (book != null) {
+                subtitle = book.optString("title", "");
+            }
+            if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(subtitle);
+            t.setContentDescription(subtitle.isEmpty() ? "SAAD" : subtitle);
+            try { t.setIcon(Icon.createWithResource(this, R.drawable.ic_qs_saad_tile)); }
+            catch (Exception ignored) {}
+            t.updateTile();
+        } catch (Exception ignored) {}
+    }
+
+    @Override public void onClick() {
+        super.onClick();
+        JSONObject snap = SaadWidgetDataStore.snapshot(this);
+        JSONObject ep = snap.optJSONObject("podcast");
+        boolean playing = ep != null && ep.optBoolean("isPlaying", false);
+        String m = mode(this);
+        if ("podcast_toggle".equals(m) || ("smart".equals(m) && playing)) {
+            togglePodcast(ep);
+            return;
+        }
+        JSONObject book = snap.optJSONObject("continueReading");
+        String url = "saad://library";
+        if (book != null && !book.optString("bookId", "").isEmpty()) {
+            url = "saad://continue-reading?id=" + Uri.encode(book.optString("bookId", ""))
+                + "&origin=" + Uri.encode(book.optString("origin", "safaqat_cloud"));
+        }
+        openApp(url);
+    }
+
+    private void openApp(String url) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction(Intent.ACTION_VIEW);
+        intent.setData(Uri.parse(url));
+        intent.putExtra("saad_shortcut_uri", url);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Runnable run = () -> {
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    // Android 14+: PendingIntent overload only; the Intent
+                    // overload throws UnsupportedOperationException.
+                    PendingIntent pi = PendingIntent.getActivity(this, 1201, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    startActivityAndCollapse(pi);
+                } else {
+                    startActivityAndCollapse(intent);
+                }
+            } catch (Exception ignored) {}
+        };
+        if (isLocked()) unlockAndRun(run); else run.run();
+    }
+
+    private void togglePodcast(JSONObject ep) {
+        try {
+            SessionToken token = new SessionToken(this,
+                new ComponentName(this, SaadMediaSessionService.class));
+            ListenableFuture<MediaController> future =
+                new MediaController.Builder(this, token).buildAsync();
+            future.addListener(() -> {
+                try {
+                    MediaController c = future.get();
+                    if (c.getCurrentMediaItem() == null) {
+                        String id = ep == null ? "" : ep.optString("episodeId", "");
+                        openApp(id.isEmpty() ? "saad://podcast"
+                            : "saad://continue-podcast?id=" + Uri.encode(id));
+                        return;
+                    }
+                    if (c.isPlaying()) c.pause(); else c.play();
+                    JSONObject snap = SaadWidgetDataStore.snapshot(this);
+                    JSONObject e = snap.optJSONObject("podcast");
+                    if (e != null) {
+                        e.put("isPlaying", !c.isPlaying());
+                        snap.put("podcast", e);
+                        SaadWidgetDataStore.saveSnapshot(this, snap);
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    SaadWidgetDataStore.updateAll(this);
+                    refresh(this);
+                    updateTile();
+                }
+            }, MoreExecutors.directExecutor());
+        } catch (Exception ignored) {}
+    }
+}
+`;
+  fs.writeFileSync(path.join(dir, "SaadQuickSettingsTileService.java"), tile, "utf8");
+
+  // Monochrome white 24dp tile icon (Android / One UI standard).
+  const drawableDir = path.join(RES_DIR, "drawable");
+  ensureDir(drawableDir);
+  fs.writeFileSync(path.join(drawableDir, "ic_qs_saad_tile.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M18,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM9,4h2v6l-1,-0.75L9,10V4z" />
+</vector>
+`, "utf8");
+  console.log("[SAAD Android] Generated Quick Settings tile (Task 12).");
+}
+
 /* Task 11: native biometric lock + recents privacy. Existing WebAuthn/web
    lock stays untouched; this layer adds a native veil before WebView shows,
    and one window-security coordinator so Task 3 shield never clashes. */
@@ -3020,6 +3202,10 @@ import com.safaqatkitabiya.saad.downloads.SaadNotificationChannels;
 import com.safaqatkitabiya.saad.reminders.SaadReminderScheduler;
 import com.safaqatkitabiya.saad.security.SaadBiometricLockManager;
 import com.safaqatkitabiya.saad.security.SaadWindowSecurityController;
+import com.safaqatkitabiya.saad.system.SaadQuickSettingsTileService;
+import android.app.StatusBarManager;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.Icon;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
 import androidx.work.Data;
@@ -3054,6 +3240,7 @@ public class SaadNativePlugin extends Plugin {
     private static volatile JSObject pendingFilePayload = null;
     /* Task 6: pending deep link (cold start) + dynamic shortcut state */
     private static volatile JSObject pendingDeepLink = null;
+    private static volatile JSObject pendingProcessText = null; // Task 12
     private static volatile String lastDeepLinkUrl = "";
     private static final java.util.List<JSObject> dynamicShortcutState =
         java.util.Collections.synchronizedList(new java.util.ArrayList<>());
@@ -3861,6 +4048,126 @@ public class SaadNativePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /* Task 12: Quick Settings tile + ACTION_PROCESS_TEXT. Tile opens go
+       through the Task 6 deep-link queue, so the Task 11 lock veil holds
+       the request and opens it right after unlock. */
+    @PluginMethod public void quickTileGetStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("supported", Build.VERSION.SDK_INT >= 24);
+        r.put("canRequestOneTapAdd", Build.VERSION.SDK_INT >= 33);
+        r.put("mode", SaadQuickSettingsTileService.mode(getContext()));
+        call.resolve(r);
+    }
+    @PluginMethod public void quickTileSetMode(PluginCall call) {
+        SaadQuickSettingsTileService.setMode(getContext(), call.getString("mode", "smart"));
+        quickTileGetStatus(call);
+    }
+    @PluginMethod public void quickTileRefresh(PluginCall call) {
+        SaadQuickSettingsTileService.refresh(getContext());
+        quickTileGetStatus(call);
+    }
+    @PluginMethod public void quickTileRequestAdd(PluginCall call) {
+        JSObject r = new JSObject();
+        if (Build.VERSION.SDK_INT < 33) {
+            r.put("result", "unsupported_sdk"); call.resolve(r); return;
+        }
+        try {
+            SaadBiometricLockManager.suppressNextRelock();
+            StatusBarManager sbm = (StatusBarManager)
+                getContext().getSystemService(Context.STATUS_BAR_SERVICE);
+            ComponentName cn = new ComponentName(getContext(),
+                SaadQuickSettingsTileService.class);
+            CharSequence label = getContext().getString(R.string.saad_qs_tile_label);
+            Icon icon = Icon.createWithResource(getContext(), R.drawable.ic_qs_saad_tile);
+            sbm.requestAddTileService(cn, label, icon,
+                ContextCompat.getMainExecutor(getContext()), code -> {
+                    JSObject out = new JSObject();
+                    out.put("result", code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
+                        ? "added"
+                        : code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                        ? "already_added" : "denied");
+                    call.resolve(out);
+                });
+        } catch (Exception e) {
+            r.put("result", "denied"); call.resolve(r);
+        }
+    }
+    private ComponentName processTextComponent() {
+        return new ComponentName(getContext().getPackageName(),
+            getContext().getPackageName() + ".ProcessTextAlias");
+    }
+    @PluginMethod public void processTextGetEnabled(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean enabled = true;
+        try {
+            int state = getContext().getPackageManager()
+                .getComponentEnabledSetting(processTextComponent());
+            enabled = state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                && state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                && state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED;
+        } catch (Exception ignored) {}
+        r.put("enabled", enabled);
+        call.resolve(r);
+    }
+    @PluginMethod public void processTextSetEnabled(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        try {
+            getContext().getPackageManager().setComponentEnabledSetting(
+                processTextComponent(),
+                enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP);
+        } catch (Exception ignored) {}
+        processTextGetEnabled(call);
+    }
+    @PluginMethod public void consumePendingProcessText(PluginCall call) {
+        JSObject payload = pendingProcessText;
+        pendingProcessText = null;
+        if (payload == null) {
+            JSObject r = new JSObject(); r.put("hasText", false); call.resolve(r);
+        } else call.resolve(payload);
+    }
+    /* Isolated ACTION_PROCESS_TEXT path: never touches Task 5 files or
+       Task 6 links. Read-only, sanitised, capped at 2000 chars. */
+    private static void handleProcessText(Activity activity, Intent intent,
+            boolean isColdStart) {
+        try {
+            CharSequence raw = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (raw == null) return;
+            String text = raw.toString()
+                .replaceAll("[\\\\u0000-\\\\u0008\\\\u000B\\\\u000C\\\\u000E-\\\\u001F\\\\u007F]", "")
+                .trim();
+            if (text.isEmpty()) return;
+            boolean truncated = text.length() > 2000;
+            if (truncated) text = text.substring(0, 2000).trim();
+            String source = "";
+            try {
+                Uri ref = activity.getReferrer();
+                if (ref != null && ref.getHost() != null) source = ref.getHost();
+            } catch (Exception ignored) {}
+            JSObject payload = new JSObject();
+            payload.put("hasText", true);
+            payload.put("text", text);
+            payload.put("wasTruncated", truncated);
+            payload.put("sourcePackage", source);
+            payload.put("timestamp", System.currentTimeMillis());
+            SaadNativePlugin inst = activeInstance;
+            if (isColdStart || inst == null
+                    || SaadBiometricLockManager.isCurrentlyLocked()) {
+                pendingProcessText = payload;
+            } else {
+                JSObject d = new JSObject();
+                d.put("type", "processTextReceived");
+                d.put("hasText", true);
+                d.put("text", text);
+                d.put("wasTruncated", truncated);
+                d.put("sourcePackage", source);
+                d.put("timestamp", payload.optLong("timestamp", 0));
+                inst.notifyListeners("nativeEvent", d);
+            }
+        } catch (Exception ignored) {}
+    }
+
     /* ------------------------------------------------------------------------
      * 4. الاشتراك التلقائي في قنوات إشعارات Firebase Cloud Messaging (FCM)
      * ---------------------------------------------------------------------- */
@@ -4592,6 +4899,7 @@ public class SaadNativePlugin extends Plugin {
                     getContext(), "ep_" + ep.optString("episodeId"), ep.optString("coverUrl")));
                 SaadWidgetDataStore.saveSnapshot(getContext(), snap);
                 SaadWidgetDataStore.updateAll(getContext());
+                SaadQuickSettingsTileService.refresh(getContext());
                 JSObject r = new JSObject(); r.put("synced", true); call.resolve(r);
             } catch (Exception e) { call.reject("widgets sync failed: " + e.getMessage()); }
         }).start();
@@ -4686,6 +4994,17 @@ public class SaadNativePlugin extends Plugin {
 
         String action = intent.getAction();
         Uri uri = null;
+
+        /* Task 12 isolated paths first: selected text and QS tile
+           long-press preferences never reach file/deep-link handling. */
+        if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+            handleProcessText(activity, intent, isColdStart);
+            return;
+        }
+        if ("android.service.quicksettings.action.QS_TILE_PREFERENCES".equals(action)) {
+            queueDeepLink(activity, "saad://system-shortcuts", "quick_tile", isColdStart);
+            return;
+        }
 
         if (Intent.ACTION_VIEW.equals(action)) {
             uri = intent.getData();
@@ -5364,19 +5683,19 @@ function writeAndroidResources() {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في صفقات", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", lock_title: "التطبيق مقفل", lock_subtitle: "تحقق بالبصمة أو الوجه أو رمز الجهاز", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في صفقات", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", lock_title: "التطبيق مقفل", lock_subtitle: "تحقق بالبصمة أو الوجه أو رمز الجهاز", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD", qs_tile_label: "أكمل في SAAD", process_text_label: "في SAAD" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", lock_title: "SAAD is locked", lock_subtitle: "Verify with fingerprint, face or device PIN", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", lock_title: "SAAD kilitli", lock_subtitle: "Parmak izi, yüz veya cihaz PINi ile doğrulayın", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", lock_title: "SAAD kilitli", lock_subtitle: "Parmak izi, yüz veya cihaz PINi ile doğrulayın", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın", qs_tile_label: "SAAD'da devam et", process_text_label: "SAAD'da" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -5426,7 +5745,9 @@ function writeAndroidResources() {
       saad_lock_title: strings.lock_title, saad_lock_subtitle: strings.lock_subtitle,
       saad_lock_unlock: strings.lock_unlock, saad_lock_cancel: strings.lock_cancel,
       saad_lock_enable_title: strings.lock_enable_title,
-      saad_lock_disable_title: strings.lock_disable_title
+      saad_lock_disable_title: strings.lock_disable_title,
+      saad_qs_tile_label: strings.qs_tile_label,
+      saad_process_text_label: strings.process_text_label
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -5767,6 +6088,41 @@ function patchAndroidManifest() {
             android:exported="false" />
     </application>`);
   }
+  // Task 12: Quick Settings tile + ACTION_PROCESS_TEXT alias (isolated
+  // from MainActivity file/deep-link filters; alias can be disabled alone).
+  if (!xml.includes("SaadQuickSettingsTileService")) {
+    xml = xml.replace("</application>", `        <service
+            android:name="com.safaqatkitabiya.saad.system.SaadQuickSettingsTileService"
+            android:label="@string/saad_qs_tile_label"
+            android:icon="@drawable/ic_qs_saad_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
+        </service>
+        <activity-alias
+            android:name="com.safaqatkitabiya.saad.ProcessTextAlias"
+            android:targetActivity="com.safaqatkitabiya.saad.MainActivity"
+            android:label="@string/saad_process_text_label"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+    </application>`);
+  }
+  if (!xml.includes("QS_TILE_PREFERENCES")) {
+    xml = xml.replace("</activity>", `            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>`);
+  }
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
@@ -5895,6 +6251,7 @@ function patchGradleFiles() {
     "-keep class com.safaqatkitabiya.saad.media.SaadMediaSessionService { *; }",
     "-keep class com.safaqatkitabiya.saad.widgets.** { *; }",
     "-keep class com.safaqatkitabiya.saad.security.** { *; }",
+    "-keep class com.safaqatkitabiya.saad.system.** { *; }",
     "-keep class androidx.media3.** { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadCast { *; }",
     "-keep class com.safaqatkitabiya.saad.media.SaadCastOptionsProvider { *; }",
@@ -5966,6 +6323,7 @@ function main() {
   writeSaadDownloadsAndReminders();
   writeSaadWidgets();
   writeSaadSecurity();
+  writeSaadSystemTouches();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();

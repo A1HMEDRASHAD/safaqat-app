@@ -91,6 +91,7 @@ export function parseDeepLink(rawUrl) {
       return id ? `episode/${encodeURIComponent(id)}` : "podcast";
     }
     case "library": return "library";
+    case "system-shortcuts": return "system-shortcuts";
     case "stats": return "stats";
     case "podcast-home": return "podcast";
     case "import-local": return "import-local";
@@ -129,6 +130,12 @@ export async function handleRoute(route) {
   if (clean === "stats") {
     ctxRef?.navigate?.("settings");
     setTimeout(() => document.querySelector(".stats-widget")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" }), 500);
+    haptic("light"); return true;
+  }
+  if (clean === "system-shortcuts") {
+    ctxRef?.navigate?.("settings");
+    setTimeout(() => document.getElementById("saad-system-settings")
       ?.scrollIntoView({ behavior: "smooth", block: "start" }), 500);
     haptic("light"); return true;
   }
