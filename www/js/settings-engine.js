@@ -935,6 +935,20 @@ export async function renderSettings(container, ctx) {
 
   const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
 
+  /* بطاقة إحصائيات جاهزة بصرياً كودجت: كل رسم مشتق من الرقم الحقيقي فقط */
+  const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0));
+  const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0));
+  const statListening = Math.max(0, Number(Store.stats?.listeningMinutes || 0));
+  const statBooks = Math.max(
+    Number(Store.stats?.booksCompleted || 0),
+    Object.values(Store.readingProgress || {}).filter((x) => x && (x.finished === true || Number(x.percent || 0) >= 100)).length
+  );
+  const statTimeMax = Math.max(statReading, statListening);
+  const statReadingPct = statTimeMax ? Math.round((statReading / statTimeMax) * 100) : 0;
+  const statListeningPct = statTimeMax ? Math.round((statListening / statTimeMax) * 100) : 0;
+  const statStreakDots = Array.from({ length: 7 }, (_, i) =>
+    `<span class="stats-dot${i < Math.min(statStreak, 7) ? " is-on" : ""}"></span>`).join("");
+
   const refreshSettings = () => renderSettings(container, ctx);
 
   container.innerHTML = `
@@ -1074,23 +1088,35 @@ export async function renderSettings(container, ctx) {
         <p style="font-size:0.82rem;color:var(--text-secondary);">جارٍ تحميل عناوينك المحفوظة…</p>
       </section>
 
-      <!-- شريط إنجازات القراءة والاستماع للملف النشط -->
-      <section class="reading-streak-banner">
-        <div class="streak-metric">
-          <strong>${Number(Store.stats?.streakDays || 0)}</strong>
-          <small>أيام الاستمرارية</small>
-        </div>
-        <div class="streak-metric">
-          <strong>${Number(Store.stats?.readingMinutes || 0)} د</strong>
-          <small>وقت القراءة</small>
-        </div>
-        <div class="streak-metric">
-          <strong>${Number(Store.stats?.listeningMinutes || 0)} د</strong>
-          <small>وقت البودكاست</small>
-        </div>
-        <div class="streak-metric">
-          <strong>${Math.max(Number(Store.stats?.booksCompleted || 0), Object.values(Store.readingProgress || {}).filter((p) => p && (p.finished === true || Number(p.percent || 0) >= 100)).length)}</strong>
-          <small>كتب أتممت قراءتها</small>
+      <!-- بطاقة إحصائيات الملف النشط: تصميم ودجت، رسوم من الأرقام الحقيقية فقط -->
+      <section class="reading-streak-banner stats-widget" aria-label="إحصائياتي">
+        <header class="stats-widget-head">
+          <span class="stats-widget-title"><i data-lucide="bar-chart-3"></i><span>إحصائياتي</span></span>
+          <span class="stats-streak-dots" aria-hidden="true">${statStreakDots}</span>
+        </header>
+        <div class="stats-widget-grid">
+          <div class="streak-metric stats-tile is-streak">
+            <span class="stats-tile-icon"><i data-lucide="flame"></i></span>
+            <strong>${statStreak}</strong>
+            <small>أيام الاستمرارية</small>
+          </div>
+          <div class="streak-metric stats-tile is-books">
+            <span class="stats-tile-icon"><i data-lucide="book-open-check"></i></span>
+            <strong>${statBooks}</strong>
+            <small>كتب أتممت قراءتها</small>
+          </div>
+          <div class="streak-metric stats-tile is-reading">
+            <span class="stats-tile-icon"><i data-lucide="book-open"></i></span>
+            <strong>${statReading} د</strong>
+            <small>وقت القراءة</small>
+            <span class="stats-bar" aria-hidden="true"><span style="width:${statReadingPct}%"></span></span>
+          </div>
+          <div class="streak-metric stats-tile is-listening">
+            <span class="stats-tile-icon"><i data-lucide="podcast"></i></span>
+            <strong>${statListening} د</strong>
+            <small>وقت البودكاست</small>
+            <span class="stats-bar" aria-hidden="true"><span style="width:${statListeningPct}%"></span></span>
+          </div>
         </div>
       </section>
 
