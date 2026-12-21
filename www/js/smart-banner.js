@@ -3,7 +3,7 @@
 "use strict";
 var header=document.querySelector(".site-banner,.saad-header,.app-banner,.site-header");
 if(!header)return;
-var compact=false,ticking=false;
+var compact=false,tucked=false,lastY=0,ticking=false;
 function route(){
  var q=new URLSearchParams(location.search),p=q.get("p")||"",id=q.get("id")||"";
  var h=(location.hash||"").replace(/^#\/?/,"").split("?")[0];
@@ -13,7 +13,9 @@ function mode(){
  var r=route(),b=document.body;
  var reader=document.getElementById("reader-root");
  if(reader&&!reader.classList.contains("hidden"))return"hidden";
- if(b.classList.contains("is-search-page")||r.page==="search")return"focus";
+ if(b.classList.contains("is-search-page")||b.classList.contains("sa-assistant-route"))return"hidden";
+ if(r.page==="search"||r.page==="assistant")return"hidden";
+ if(tucked)return"tucked";
  if(r.page==="account"&&(r.id==="cart"||r.id==="checkout"))return"focus";
  if(/checkout|login|auth/.test(r.page))return"focus";
  if(compact)return"compact";
@@ -24,13 +26,14 @@ function apply(){
  var m=mode();
  header.dataset.bannerMode=m;
  document.documentElement.dataset.bannerMode=m;
- header.setAttribute("aria-hidden",m==="hidden"?"true":"false");
+ header.setAttribute("aria-hidden",(m==="hidden"||m==="tucked")?"true":"false");
 }
 function onScroll(){
  if(ticking)return;ticking=true;
  requestAnimationFrame(function(){
-  ticking=false;var y=window.scrollY||0;
-  if(!compact&&y>=48)compact=true;else if(compact&&y<=16)compact=false;else return;
+  ticking=false;var y=window.scrollY||0,d=y-lastY;lastY=y;
+  if(y<=16){compact=false;tucked=false;}
+  else{if(!compact&&y>=48)compact=true;if(d>8&&y>140)tucked=true;else if(d<-8)tucked=false;}
   apply();
  });
 }
@@ -39,7 +42,7 @@ function onScroll(){
 });
 window.addEventListener("scroll",onScroll,{passive:true});
 window.addEventListener("popstate",apply);
-window.addEventListener("hashchange",apply);
+window.addEventListener("hashchange",function(){tucked=false;lastY=0;apply();});
 new MutationObserver(apply).observe(document.body,{attributes:true,attributeFilter:["class"]});
 var reader=document.getElementById("reader-root");
 if(reader)new MutationObserver(apply).observe(reader,{attributes:true,attributeFilter:["class"]});

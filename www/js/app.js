@@ -1804,7 +1804,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   const container = els.appView;
   document.body.classList.toggle("is-search-page", page === "search");
   document.body.classList.toggle("sa-assistant-route", page === "assistant");
-  els.appFooter?.classList.toggle("hidden", page === "settings" || page === "my-works" || page === "assistant");
+  els.appFooter?.classList.toggle("hidden", !(page === "discover" || page === "home")); // التذييلة للرئيسية فقط
 
   if (page === "search") {
     await renderSearchPage(params);

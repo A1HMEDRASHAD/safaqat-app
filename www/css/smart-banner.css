@@ -41,3 +41,15 @@
 .morphing-dock{max-width:calc(100vw - 16px)!important;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
 .morphing-dock::-webkit-scrollbar{display:none}
 .book-badge-top{max-width:calc(100% - 64px);white-space:normal;line-height:1.35;text-align:center}
+
+/* بانر زجاجي ذكي 2026-12-21: لا جدار خلف البانر، البانر نفسه زجاجي عائم */
+.saad-header{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:0!important;box-shadow:none!important;transition:transform 280ms ease,opacity 220ms ease}
+.saad-header .header-inner{background:rgba(30,21,25,.58)!important;backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border:1px solid rgba(255,248,244,.16)!important;box-shadow:0 12px 32px rgba(20,10,14,.28),inset 0 1px 0 rgba(255,255,255,.14)}
+html[data-sfq-theme="light"] .saad-header .header-inner{background:rgba(255,252,248,.66)!important;border-color:rgba(163,36,58,.14)!important;box-shadow:0 12px 32px rgba(126,20,40,.14),inset 0 1px 0 rgba(255,255,255,.75)}
+.saad-header .header-circle-btn,.saad-header .header-avatar-btn{background:rgba(255,255,255,.10)!important;border-color:rgba(255,248,244,.18)!important;color:#FFF8F4!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+html[data-sfq-theme="light"] .saad-header .header-circle-btn,html[data-sfq-theme="light"] .saad-header .header-avatar-btn{background:rgba(255,255,255,.55)!important;border-color:rgba(163,36,58,.14)!important;color:#211417!important}
+/* يختفي عند التمرير لأسفل ويعود عند الصعود أو بلوغ الأعلى */
+.saad-header[data-banner-mode="tucked"]{transform:translateY(calc(-100% - 14px));opacity:0;pointer-events:none}
+.saad-header[data-banner-mode="tucked"]:focus-within{transform:none;opacity:1;pointer-events:auto}
+@media(prefers-reduced-motion:reduce){.saad-header{transition:none!important}}
+@media(prefers-reduced-transparency:reduce){.saad-header .header-inner{background:var(--bg-elevated)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
