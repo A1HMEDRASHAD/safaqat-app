@@ -127,6 +127,7 @@ export const Store = {
     authorProfile: null
   },
   subscription: null,
+  packageLimits: null,
   isVip: false,
   // حالة هذا الجهاز ضمن حد أجهزة الاشتراك (يفرضها الجسر؛ null = لم تُحسم بعد)
   deviceAccess: { allowed: null, code: "", limit: null, deviceCount: null, devices: [] },
@@ -436,7 +437,19 @@ export function isKidsModeActive() {
 }
 
 export function getMaxProfilesAllowed() {
-  return Store.isVip || Store.roles.isDeveloper || Store.roles.isAdmin ? 5 : 2;
+  if (Store.roles.isDeveloper || Store.roles.isAdmin) return 10;
+  const n = Number(Store.packageLimits?.maxProfiles);
+  if (Store.isVip && Number.isInteger(n) && n >= 1 && n <= 10) return n;
+  return Store.isVip ? 5 : 2;
+}
+export async function refreshPackageLimits() {
+  const packageId = Store.subscription?.packageId || "";
+  if (!packageId || packageId === "custom") { Store.packageLimits = null; return null; }
+  try {
+    const snap = await getDoc(doc(db, "packages", packageId));
+    Store.packageLimits = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  } catch (_) { /* يبقى آخر حد معروف */ }
+  return Store.packageLimits;
 }
 
 export function getMaxOfflineEpisodesAllowed() {
@@ -575,6 +588,7 @@ export async function refreshEntitlementState() {
   Store.roles = { ...Store.roles, ...roles };
   matchAuthorRoleForCurrentUser();
   Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
+  await refreshPackageLimits();
   const privileged = Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
   const blockedByDeviceLimit = !privileged && Store.deviceAccess?.allowed === false;
   Store.isVip =
@@ -1298,6 +1312,7 @@ export async function syncUserSession(firebaseUser) {
   matchAuthorRoleForCurrentUser();
 
   Store.subscription = subSnap?.exists() ? { id: subSnap.id, ...subSnap.data() } : null;
+  await refreshPackageLimits();
   const privileged = Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff;
   Store.isVip = isSubscriptionActive(Store.subscription) || privileged;
 

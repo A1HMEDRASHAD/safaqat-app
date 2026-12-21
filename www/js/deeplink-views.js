@@ -221,10 +221,14 @@ export async function renderPackagesView(container, ctx, packageId = "") {
               ${isCurrent ? `<span class="book-badge-top book-badge-vip" style="position:static;">باقتك الحالية</span>` : ""}
               ${pkg.isPopular ? `<span class="book-badge-top book-badge-free" style="position:static;">الأكثر اختياراً</span>` : ""}
             </h3>
+            ${pkg.description ? `<p style="margin:0 0 8px;color:var(--text-secondary);">${esc(pkg.description)}</p>` : ""}
             ${pkg.promoTagline ? `<p style="margin:0 0 8px;color:var(--text-secondary);">${esc(pkg.promoTagline)}</p>` : ""}
             <p style="margin:0 0 8px;font-size:0.9rem;color:var(--text-secondary);">
               المدة: <span class="sfq-num">${esc(pkg.durationDays || 30)}</span> يوماً
               • حتى <span class="sfq-num">${esc(pkg.maxDevices || 5)}</span> أجهزة
+              • حتى <span class="sfq-num">${esc(pkg.maxProfiles || 5)}</span> ملفات
+              ${Number(pkg.trialDays) > 0 ? `• تجربة <span class="sfq-num">${esc(pkg.trialDays)}</span> يوماً` : ""}
+              ${Number(pkg.graceDays) > 0 ? `• سماح <span class="sfq-num">${esc(pkg.graceDays)}</span> أيام` : ""}
               ${Number(pkg.maxDownloads) > 0 ? `• حفظ دون اتصال حتى <span class="sfq-num">${esc(pkg.maxDownloads)}</span> كتاباً` : ""}
             </p>
             ${features.length ? `<ul style="margin:0;padding-inline-start:18px;line-height:1.9;">${features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}

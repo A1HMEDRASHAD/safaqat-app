@@ -1,0 +1,2 @@
+import test from "node:test"; import assert from "node:assert/strict"; import {readFileSync} from "node:fs";
+test("app enforces package profile limit dynamically",()=>{const s=readFileSync(new URL("../www/js/core-sync.js",import.meta.url),"utf8"); assert.ok(s.includes("refreshPackageLimits")); assert.ok(s.includes("packageLimits?.maxProfiles")); const d=readFileSync(new URL("../www/js/deeplink-views.js",import.meta.url),"utf8"); assert.ok(d.includes("pkg.maxProfiles"));});
