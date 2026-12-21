@@ -4,7 +4,7 @@
   "dir": "ltr",
   "source": "SAAD UI sweep step 1",
   "named_keys": 12,
-  "phrase_keys": 3475
+  "phrase_keys": 3492
  },
  "named": {
   "settings.language": "Interface language",
@@ -3495,6 +3495,23 @@
   "ui.3472": "+45 min",
   "ui.3473": "15 min",
   "ui.3474": "25 min",
-  "ui.3475": "45 min"
+  "ui.3475": "45 min",
+  "ui.3476": "Location permission was denied. Allow it in phone Settings: Apps, SAAD, Permissions, Location, or paste the map link manually.",
+  "ui.3477": "Microphone access was not allowed. Allow it in phone Settings: Apps, SAAD, Permissions, Microphone, then try again.",
+  "ui.3478": "Speech recognition is unavailable on this device. Use the keyboard microphone.",
+  "ui.3479": "This language is not supported for voice input on your device. Try another language in search settings.",
+  "ui.3480": "This voice language pack is unavailable on your device. Try another language in search settings.",
+  "ui.3481": "Speech recognition is busy right now. Wait a moment and try again.",
+  "ui.3482": "Notification permission was not granted. Allow it in phone Settings: Apps, SAAD, Permissions, Notifications.",
+  "ui.3483": "Location permission was denied. Allow it in phone Settings: Apps,",
+  "ui.3484": "Permissions, Location, or paste the map link manually",
+  "ui.3485": "Microphone access was not allowed. Allow it in phone Settings: Apps,",
+  "ui.3486": "Permissions, Microphone, then try again",
+  "ui.3487": "Speech recognition is unavailable on this device. Use the keyboard microphone",
+  "ui.3488": "This language is not supported for voice input on your device. Try another language in search settings",
+  "ui.3489": "This voice language pack is unavailable on your device. Try another language in search settings",
+  "ui.3490": "Speech recognition is busy right now. Wait a moment and try again",
+  "ui.3491": "Notification permission was not granted. Allow it in phone Settings: Apps,",
+  "ui.3492": "Permissions, Notifications"
  }
 }

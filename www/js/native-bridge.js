@@ -574,6 +574,20 @@ export const BackButton = {
  * ========================================================================== */
 
 let notificationsInitialized = false;
+let notificationTopics = ["saad_all", "new_books", "app_updates"];
+let pushRegistered = false;
+
+async function registerPushIfGranted(nb) {
+  if (!nb?.isNative || !nb.PushNotifications || pushRegistered) return false;
+  const perm = await nb.PushNotifications.checkPermissions().catch(() => null);
+  if (perm?.receive !== "granted") return false;
+  await nb.PushNotifications.register();
+  pushRegistered = true;
+  for (const t of notificationTopics) {
+    await nb.SaadNative?.subscribeToTopic?.({ topic: t }).catch(() => {});
+  }
+  return true;
+}
 
 export const NotificationsBridge = {
   async requestPermissions() {
@@ -589,6 +603,7 @@ export const NotificationsBridge = {
           const pushRes = await nb.PushNotifications.requestPermissions();
           if (pushRes?.receive === "granted") granted = true;
         }
+        if (granted) await registerPushIfGranted(nb).catch(() => {});
       } catch (_) {}
       return granted;
     }
@@ -601,6 +616,7 @@ export const NotificationsBridge = {
   },
 
   async init({ topic = "saad_all", topics = null, onNavigateRoute } = {}) {
+    notificationTopics = [...new Set([topic, ...(topics || []), "saad_all", "new_books", "app_updates"].filter(Boolean))];
     if (notificationsInitialized) return;
     notificationsInitialized = true;
 
@@ -629,18 +645,9 @@ export const NotificationsBridge = {
 
     try {
       if (nb.PushNotifications) {
-        let perm = await nb.PushNotifications.checkPermissions();
-        if (perm?.receive === "prompt") {
-          perm = await nb.PushNotifications.requestPermissions();
-        }
-        if (perm?.receive === "granted") {
-          await nb.PushNotifications.register();
-          // الجسر يبث إلى saad_all؛ الاشتراك فيه وفي مواضيع الكتب والتحديثات معاً
-          const allTopics = [...new Set([topic, ...(topics || []), "saad_all", "new_books", "app_updates"].filter(Boolean))];
-          for (const t of allTopics) {
-            await nb.SaadNative?.subscribeToTopic?.({ topic: t }).catch(() => {});
-          }
-        }
+        // لا طلب إذن عند الإقلاع: نسجّل فقط إن كان ممنوحاً أصلاً،
+        // والطلب يكون عند تفعيل المستخدم للإشعارات من داخل التطبيق.
+        await registerPushIfGranted(nb).catch(() => {});
 
         nb.PushNotifications.addListener("pushNotificationReceived", (ev) => {
           // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً

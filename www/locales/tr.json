@@ -4,7 +4,7 @@
   "dir": "ltr",
   "source": "SAAD UI sweep step 2 (Turkish)",
   "named_keys": 12,
-  "phrase_keys": 3475
+  "phrase_keys": 3492
  },
  "named": {
   "settings.language": "Arayüz dili",
@@ -3495,6 +3495,23 @@
   "ui.3472": "+45 dk",
   "ui.3473": "15 dk",
   "ui.3474": "25 dk",
-  "ui.3475": "45 dk"
+  "ui.3475": "45 dk",
+  "ui.3476": "Konum izni reddedildi. Telefon Ayarları: Uygulamalar, SAAD, İzinler, Konum bölümünden izin verin veya harita bağlantısını elle yapıştırın.",
+  "ui.3477": "Mikrofon erişimine izin verilmedi. Telefon Ayarları: Uygulamalar, SAAD, İzinler, Mikrofon bölümünden izin verip tekrar deneyin.",
+  "ui.3478": "Bu cihazda ses tanıma kullanılamıyor. Klavye mikrofonunu kullanın.",
+  "ui.3479": "Bu dil cihazınızda sesli giriş için desteklenmiyor. Arama ayarlarından başka bir dil deneyin.",
+  "ui.3480": "Bu ses dili paketi cihazınızda yok. Arama ayarlarından başka bir dil deneyin.",
+  "ui.3481": "Ses tanıma şu anda meşgul. Bir an bekleyip tekrar deneyin.",
+  "ui.3482": "Bildirim izni verilmedi. Telefon Ayarları: Uygulamalar, SAAD, İzinler, Bildirimler bölümünden izin verin.",
+  "ui.3483": "Konum izni reddedildi. Telefon Ayarları: Uygulamalar,",
+  "ui.3484": "İzinler, Konum bölümünden izin verin veya harita bağlantısını elle yapıştırın",
+  "ui.3485": "Mikrofon erişimine izin verilmedi. Telefon Ayarları: Uygulamalar,",
+  "ui.3486": "İzinler, Mikrofon bölümünden izin verip tekrar deneyin",
+  "ui.3487": "Bu cihazda ses tanıma kullanılamıyor. Klavye mikrofonunu kullanın",
+  "ui.3488": "Bu dil cihazınızda sesli giriş için desteklenmiyor. Arama ayarlarından başka bir dil deneyin",
+  "ui.3489": "Bu ses dili paketi cihazınızda yok. Arama ayarlarından başka bir dil deneyin",
+  "ui.3490": "Ses tanıma şu anda meşgul. Bir an bekleyip tekrar deneyin",
+  "ui.3491": "Bildirim izni verilmedi. Telefon Ayarları: Uygulamalar,",
+  "ui.3492": "İzinler, Bildirimler bölümünden izin verin"
  }
 }

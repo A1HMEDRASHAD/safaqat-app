@@ -2544,6 +2544,7 @@ function bindGlobalEvents() {
     session.wantListening = false;
     clearTimeout(session.silenceTimer);
     try { session.rec?.stop(); } catch (_) {}
+    try { session.native?.stopSpeechRecognition?.(); } catch (_) {}
     // إن لم يصل حدث end سريعاً نغلق الواجهة بأنفسنا حتى لا تعلق
     setTimeout(() => { if (saadVoiceSession === session) endVoiceSession(session); }, 600);
   };
@@ -2563,6 +2564,16 @@ function bindGlobalEvents() {
     "network": "تعذر الوصول لخدمة التعرف على الصوت، تحقق من الاتصال ثم حاول مرة أخرى.",
     "no-speech": "لم أسمع كلاماً واضحاً، قرّب الهاتف وتحدث ثم حاول مرة أخرى.",
     "language-not-supported": "هذه اللغة غير مدعومة صوتياً في متصفحك، جرّب لغة أخرى من ضبط البحث.",
+    "PERMISSION_DENIED": "لم يُسمح بالميكروفون. اسمح به من إعدادات الهاتف: التطبيقات، SAAD، الأذونات، الميكروفون، ثم حاول مرة أخرى.",
+    "SERVICE_UNAVAILABLE": "خدمة التعرف على الصوت غير متاحة على هذا الجهاز، استخدم ميكروفون لوحة المفاتيح.",
+    "LANGUAGE_NOT_SUPPORTED": "هذه اللغة غير مدعومة صوتياً على جهازك، جرّب لغة أخرى من ضبط البحث.",
+    "LANGUAGE_UNAVAILABLE": "حزمة هذه اللغة الصوتية غير متاحة على جهازك، جرّب لغة أخرى من ضبط البحث.",
+    "NO_MATCH": "لم أسمع كلاماً واضحاً، قرّب الهاتف وتحدث ثم حاول مرة أخرى.",
+    "NO_SPEECH": "لم أسمع كلاماً واضحاً، قرّب الهاتف وتحدث ثم حاول مرة أخرى.",
+    "NETWORK": "تعذر الوصول لخدمة التعرف على الصوت، تحقق من الاتصال ثم حاول مرة أخرى.",
+    "AUDIO_CAPTURE": "الميكروفون مشغول أو غير متاح الآن. أغلق أي تطبيق يستخدمه ثم حاول مرة أخرى.",
+    "RECOGNIZER_BUSY": "خدمة التعرف على الصوت مشغولة الآن، انتظر لحظة ثم حاول مرة أخرى.",
+    "ABORTED": "",
     "aborted": ""
   }[err] || "تعذر التعرف على الصوت، حاول مرة أخرى.");
 
@@ -2665,24 +2676,69 @@ function bindGlobalEvents() {
   voiceBtn?.addEventListener("click", async () => {
     if (saadVoiceSession?.wantListening) { stopVoiceSession(saadVoiceSession); return; }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    // جسر أندرويد الأصلي في APK إن وفر التعرف لاحقاً: نفس الزر ونفس التجربة
+    // في APK نستخدم تعرف أندرويد الأصلي أولاً دائماً: WebView لا يوفر
+    // webkitSpeechRecognition بثبات، واستدعاؤه بلا إذن ميكروفون معلن
+    // كان يغلق التطبيق فوراً. الإذن يطلبه النظام عند هذه الضغطة فقط.
     const native = window.Capacitor?.Plugins?.SaadNative;
-    if (!Recognition && typeof native?.startSpeechRecognition === "function") {
+    const isNativeApp = typeof window.Capacitor?.isNativePlatform === "function"
+      && window.Capacitor.isNativePlatform();
+    if (isNativeApp && typeof native?.startSpeechRecognition === "function") {
+      const lang = detectVoiceLanguage();
+      const session = {
+        rec: null, native, wantListening: true, chain: voiceLangChain(lang), chainIndex: 0,
+        lang, baseText: els.searchInput.value.trim(), finalText: "",
+        restarts: 0, gotResult: false, gotFinal: false, silenceTimer: 0
+      };
+      saadVoiceSession = session;
+      let listener = null;
       try {
-        const lang = detectVoiceLanguage();
         setVoiceUi(true, lang);
+        showToast(`تحدث الآن (${voiceLangLabel(lang)})، نكتب بحثك صوتياً… اضغط الميكروفون للإيقاف.`, "default", 2600);
+        listener = await native.addListener?.("speechRecognition", (ev) => {
+          if (saadVoiceSession !== session) return;
+          if (ev?.type === "partial" && ev.transcript) {
+            session.gotResult = true;
+            armSilenceTimer(session);
+            applyVoiceText(session, String(ev.transcript).trim());
+          } else if (ev?.type === "rms") {
+            voiceBtn?.style.setProperty("--voice-level", String(ev.level ?? 0.5));
+          } else if (ev?.type === "speechstart") {
+            voiceBtn?.style.setProperty("--voice-level", "0.9");
+            armSilenceTimer(session);
+          } else if (ev?.type === "speechend") {
+            voiceBtn?.style.setProperty("--voice-level", "0.35");
+          }
+        });
+        armSilenceTimer(session);
         const res = await native.startSpeechRecognition({ lang, interimResults: true });
         const text = String(res?.transcript || res?.text || "").trim();
         if (text) {
-          els.searchInput.value = text;
-          searchState.limit = SAAD_SEARCH_STEP;
-          syncSaadSearchUrl();
-          renderSmartSearchResults();
-          recordRecentSearch(text).catch(() => {});
+          session.gotFinal = true;
+          try { localStorage.setItem("saad-voice-last-lang", lang); } catch (_) {}
+          const cmd = text.replace(/[.!؟?،,]/g, "").trim().toLowerCase();
+          if (["امسح", "مسح", "clear", "sil", "temizle"].includes(cmd)) {
+            session.baseText = ""; session.finalText = "";
+            applyVoiceText(session, "");
+          } else if (!["ابحث", "بحث", "search", "ara"].includes(cmd)) {
+            session.finalText = text;
+            applyVoiceText(session, "");
+          }
         }
-      } catch (_) {
-        showToast("تعذر التعرف على الصوت في التطبيق، استخدم ميكروفون لوحة المفاتيح.", "warning", 3600);
-      } finally { setVoiceUi(false, detectVoiceLanguage()); }
+      } catch (err) {
+        const msg = voiceErrorMessage(err?.code || err?.error || "");
+        if (msg) showToast(msg, "warning", 5200);
+      } finally {
+        try { await listener?.remove?.(); } catch (_) {}
+        voiceBtn?.style.removeProperty("--voice-level");
+        if (saadVoiceSession === session) endVoiceSession(session);
+        else setVoiceUi(false, lang);
+      }
+      return;
+    }
+    if (isNativeApp) {
+      // نسخة APK أقدم بلا جسر صوتي: لا نلمس WebView حتى لا يغلق التطبيق
+      els.searchInput.focus({ preventScroll: false });
+      showToast("خدمة التعرف على الصوت غير متاحة على هذا الجهاز، استخدم ميكروفون لوحة المفاتيح.", "warning", 5200);
       return;
     }
     if (!Recognition) {

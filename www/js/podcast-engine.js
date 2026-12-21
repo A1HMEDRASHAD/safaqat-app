@@ -23,7 +23,7 @@ import {
   markAllPodcastsSeen,
   setPodcastInbox
 } from "./core-sync.js";
-import { haptic, ShareBridge } from "./native-bridge.js";
+import { haptic, ShareBridge, NotificationsBridge, isNativeApp } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
@@ -1085,18 +1085,16 @@ async function refreshSubscriptionsInbox({ force = false, notifyNew = false } = 
     if (
       notifyNew &&
       Store.prefs.podcastNotificationsEnabled &&
-      Store.podcastUnseenCount > prevUnseen &&
-      "Notification" in window &&
-      Notification.permission === "granted"
+      Store.podcastUnseenCount > prevUnseen
     ) {
       const newest = topItems.find((e) => e.isNew) || topItems[0];
       if (newest) {
-        try {
-          new Notification(`حلقة جديدة من ${newest.podcastTitle || "بودكاست"}`, {
-            body: newest.title,
-            icon: newest.artwork || undefined
-          });
-        } catch (_) {}
+        // في APK إشعار نظام أصلي، وفي الويب إشعار المتصفح إن مُنح إذنه
+        NotificationsBridge.showLocal({
+          title: `حلقة جديدة من ${newest.podcastTitle || "بودكاست"}`,
+          body: newest.title,
+          route: "podcast?tab=inbox"
+        }).catch(() => {});
       }
     }
 
@@ -1107,7 +1105,7 @@ async function refreshSubscriptionsInbox({ force = false, notifyNew = false } = 
 }
 
 async function togglePodcastNotifications(ctx) {
-  if (!("Notification" in window)) {
+  if (!isNativeApp() && !("Notification" in window)) {
     ctx.showToast("متصفحك الحالي لا يدعم إشعارات النظام، لكن ستظهر لك شارة «جديد اشتراكاتك» دائماً.", "warning", 3500);
     return;
   }
@@ -1118,13 +1116,16 @@ async function togglePodcastNotifications(ctx) {
     return;
   }
 
-  const perm = await Notification.requestPermission().catch(() => "denied");
-  if (perm === "granted") {
+  // إذن الإشعارات يطلب الآن فقط، لحظة تفعيل المستخدم للميزة
+  const granted = await NotificationsBridge.requestPermissions().catch(() => false);
+  if (granted) {
     await updatePreferences({ podcastNotificationsEnabled: true });
     haptic("success");
     ctx.showToast("تم تفعيل إشعارات الحلقات الجديدة لبرامجك المشترك بها.", "success");
   } else {
-    ctx.showToast("لم يُمنح إذن الإشعارات من المتصفح، يمكنك تفعيله من إعدادات المتصفح.", "warning");
+    ctx.showToast(isNativeApp()
+      ? "لم يُمنح إذن الإشعارات. اسمح به من إعدادات الهاتف: التطبيقات، SAAD، الأذونات، الإشعارات."
+      : "لم يُمنح إذن الإشعارات من المتصفح، يمكنك تفعيله من إعدادات المتصفح.", "warning", 5200);
   }
 }
 

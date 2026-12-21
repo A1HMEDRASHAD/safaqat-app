@@ -154,7 +154,7 @@ export function coordsMapsUrl(lat, lng) {
   return c ? `https://maps.google.com/?q=${c.lat},${c.lng}` : "";
 }
 export function geolocationErrorAr(err) {
-  if (err?.code === 1) return "رفضت إذن الموقع؛ اسمح بالموقع من إعدادات المتصفح أو الصق رابط الخريطة يدوياً.";
+  if (err?.code === 1) return "رفضت إذن الموقع؛ اسمح به من إعدادات الهاتف: التطبيقات، SAAD، الأذونات، الموقع، أو الصق رابط الخريطة يدوياً.";
   if (err?.code === 3) return "انتهت مهلة تحديد الموقع؛ تأكد من تشغيل GPS وحاول مجدداً أو الصق الرابط يدوياً.";
   return "تعذر تحديد موقعك الحالي؛ تأكد من تشغيل GPS وحاول مجدداً أو الصق الرابط يدوياً.";
 }

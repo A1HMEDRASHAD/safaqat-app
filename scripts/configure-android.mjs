@@ -606,17 +606,23 @@ function writeSaadNativePlugin() {
 
   const javaCode = `package com.safaqatkitabiya.saad;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.WindowManager;
 
@@ -628,19 +634,34 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 import androidx.fragment.app.FragmentActivity;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 
-@CapacitorPlugin(name = "SaadNative")
+@CapacitorPlugin(
+    name = "SaadNative",
+    permissions = {
+        @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "microphone"),
+        @Permission(strings = {
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        }, alias = "location"),
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+    }
+)
 public class SaadNativePlugin extends Plugin {
 
     private static final int MAX_IMPORT_BYTES = 65 * 1024 * 1024; // 65 MB
@@ -706,6 +727,201 @@ public class SaadNativePlugin extends Plugin {
         }
     }
 
+
+    /* Native voice search. Android WebView has no reliable
+       webkitSpeechRecognition and RECORD_AUDIO was not declared, so the
+       old web path could kill the app on tap. This uses the real Android
+       SpeechRecognizer and asks for the microphone only on user action. */
+    private SpeechRecognizer speechRecognizer = null;
+    private PluginCall pendingSpeechCall = null;
+    private String lastSpeechTranscript = "";
+
+    @PluginMethod
+    public void startSpeechRecognition(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("microphone", call, "speechPermissionCallback");
+            return;
+        }
+        beginSpeechRecognition(call);
+    }
+
+    @PermissionCallback
+    private void speechPermissionCallback(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) {
+            beginSpeechRecognition(call);
+        } else {
+            call.reject("Microphone permission denied", "PERMISSION_DENIED");
+        }
+    }
+
+    private void beginSpeechRecognition(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable", "SERVICE_UNAVAILABLE");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                    call.reject("Speech recognition unavailable", "SERVICE_UNAVAILABLE");
+                    return;
+                }
+                cancelSpeechRecognitionLocked(false);
+                pendingSpeechCall = call;
+                lastSpeechTranscript = "";
+                String lang = call.getString("lang", "ar-YE");
+                if (lang == null || lang.trim().isEmpty()) lang = "ar-YE";
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        JSObject data = new JSObject();
+                        data.put("type", "ready");
+                        notifyListeners("speechRecognition", data);
+                    }
+                    @Override public void onBeginningOfSpeech() {
+                        JSObject data = new JSObject();
+                        data.put("type", "speechstart");
+                        notifyListeners("speechRecognition", data);
+                    }
+                    @Override public void onRmsChanged(float rmsdB) {
+                        JSObject data = new JSObject();
+                        data.put("type", "rms");
+                        data.put("level", Math.max(0.0, Math.min(1.0, (rmsdB + 2.0) / 12.0)));
+                        notifyListeners("speechRecognition", data);
+                    }
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {
+                        JSObject data = new JSObject();
+                        data.put("type", "speechend");
+                        notifyListeners("speechRecognition", data);
+                    }
+                    @Override public void onError(int error) {
+                        String code;
+                        switch (error) {
+                            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                                code = "PERMISSION_DENIED"; break;
+                            case SpeechRecognizer.ERROR_NO_MATCH:
+                                code = "NO_MATCH"; break;
+                            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                                code = "NO_SPEECH"; break;
+                            case SpeechRecognizer.ERROR_NETWORK:
+                            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                                code = "NETWORK"; break;
+                            case SpeechRecognizer.ERROR_AUDIO:
+                                code = "AUDIO_CAPTURE"; break;
+                            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                                code = "RECOGNIZER_BUSY"; break;
+                            case SpeechRecognizer.ERROR_SERVER:
+                            case SpeechRecognizer.ERROR_SERVER_DISCONNECTED:
+                                code = "SERVICE_UNAVAILABLE"; break;
+                            default:
+                                if (Build.VERSION.SDK_INT >= 33
+                                        && error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
+                                    code = "LANGUAGE_NOT_SUPPORTED";
+                                } else if (Build.VERSION.SDK_INT >= 33
+                                        && error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                                    code = "LANGUAGE_UNAVAILABLE";
+                                } else {
+                                    code = "RECOGNITION_ERROR";
+                                }
+                        }
+                        finishSpeechWithError(code, "Speech recognition error " + error);
+                    }
+                    @Override public void onResults(Bundle results) {
+                        ArrayList<String> matches = results == null ? null
+                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        finishSpeechWithResults(matches);
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) {
+                        ArrayList<String> matches = partialResults == null ? null
+                            : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty()
+                                && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
+                            lastSpeechTranscript = matches.get(0).trim();
+                            JSObject data = new JSObject();
+                            data.put("type", "partial");
+                            data.put("transcript", lastSpeechTranscript);
+                            notifyListeners("speechRecognition", data);
+                        }
+                    }
+                    @Override public void onEvent(int eventType, Bundle params) {}
+                });
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE,
+                        getContext().getPackageName());
+                speechRecognizer.startListening(intent);
+            } catch (SecurityException e) {
+                finishSpeechWithError("PERMISSION_DENIED", e.getMessage());
+            } catch (Exception e) {
+                finishSpeechWithError("SERVICE_UNAVAILABLE", e.getMessage());
+            }
+        });
+    }
+
+    private void finishSpeechWithResults(ArrayList<String> matches) {
+        PluginCall call = pendingSpeechCall;
+        String transcript = matches != null && !matches.isEmpty() && matches.get(0) != null
+                ? matches.get(0).trim() : lastSpeechTranscript;
+        cancelSpeechRecognitionLocked(false);
+        if (call == null) return;
+        JSObject ret = new JSObject();
+        ret.put("transcript", transcript == null ? "" : transcript);
+        JSArray alternatives = new JSArray();
+        if (matches != null) {
+            for (String match : matches) if (match != null) alternatives.put(match);
+        }
+        ret.put("alternatives", alternatives);
+        call.resolve(ret);
+    }
+
+    private void finishSpeechWithError(String code, String message) {
+        PluginCall call = pendingSpeechCall;
+        String transcript = lastSpeechTranscript;
+        cancelSpeechRecognitionLocked(false);
+        if (call == null) return;
+        // A stop after partial speech still gives the user their words.
+        if (("NO_MATCH".equals(code) || "NO_SPEECH".equals(code))
+                && transcript != null && !transcript.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("transcript", transcript.trim());
+            call.resolve(ret);
+            return;
+        }
+        call.reject(message == null ? code : message, code);
+    }
+
+    private void cancelSpeechRecognitionLocked(boolean rejectPending) {
+        PluginCall call = pendingSpeechCall;
+        pendingSpeechCall = null;
+        if (speechRecognizer != null) {
+            try { speechRecognizer.cancel(); } catch (Exception ignored) {}
+            try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+            speechRecognizer = null;
+        }
+        if (rejectPending && call != null) {
+            call.reject("Speech recognition cancelled", "ABORTED");
+        }
+    }
+
+    @PluginMethod
+    public void stopSpeechRecognition(PluginCall call) {
+        Activity activity = getActivity();
+        Runnable stop = () -> {
+            if (speechRecognizer != null && pendingSpeechCall != null) {
+                try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+            }
+            JSObject ret = new JSObject();
+            ret.put("stopped", true);
+            call.resolve(ret);
+        };
+        if (activity != null) activity.runOnUiThread(stop); else stop.run();
+    }
 
     /* Android per-app language (languages step 1): real AppCompatDelegate
        integration, no stubs. mode "system" = empty locale list. */
@@ -812,6 +1028,7 @@ public class SaadNativePlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
+        cancelSpeechRecognitionLocked(true);
         JSObject data = new JSObject();
         data.put("type", "appStateChanged");
         data.put("state", "paused");
@@ -821,6 +1038,7 @@ public class SaadNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        cancelSpeechRecognitionLocked(true);
         if (activeInstance == this) {
             activeInstance = null;
         }
@@ -1693,6 +1911,13 @@ function patchAndroidManifest() {
 
   let xml = fs.readFileSync(manifestPath, "utf8");
 
+  // Every permission a shipped feature needs, declared so it appears in
+  // Android Settings > Apps > SAAD > Permissions. Runtime (dangerous)
+  // ones are requested only when the user invokes the feature:
+  // RECORD_AUDIO = voice search, ACCESS_*_LOCATION = one-tap address
+  // coordinates, POST_NOTIFICATIONS = new-book/episode notifications.
+  // File/photo/audio import uses the system picker (SAF) and offline
+  // downloads use app-private storage, so no storage/media permission.
   const requiredPermissions = [
     "android.permission.INTERNET",
     "android.permission.ACCESS_NETWORK_STATE",
@@ -1701,7 +1926,11 @@ function patchAndroidManifest() {
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.USE_BIOMETRIC",
-    "android.permission.VIBRATE"
+    "android.permission.VIBRATE",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.MODIFY_AUDIO_SETTINGS",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION"
   ];
 
   const missingPerms = requiredPermissions.filter((p) => !xml.includes(`android:name="${p}"`));
@@ -1710,6 +1939,19 @@ function patchAndroidManifest() {
       .map((p) => `    <uses-permission android:name="${p}" />`)
       .join("\n");
     xml = xml.replace(/<application\b/, `${permBlock}\n\n    <application`);
+  }
+
+  // Optional hardware: never filter out devices without a microphone/GPS.
+  for (const feature of ["android.hardware.microphone", "android.hardware.location.gps"]) {
+    if (!xml.includes(`android:name="${feature}"`)) {
+      xml = xml.replace(/<application\b/,
+        `    <uses-feature android:name="${feature}" android:required="false" />\n\n    <application`);
+    }
+  }
+  // Android 11+ package visibility for the speech recognition service.
+  if (!xml.includes("android.speech.RecognitionService")) {
+    xml = xml.replace(/<application\b/,
+      `    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>\n\n    <application`);
   }
 
   if (!xml.includes('android:supportsRtl="true"')) {
