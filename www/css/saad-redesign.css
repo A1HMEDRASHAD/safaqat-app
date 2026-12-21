@@ -2500,7 +2500,8 @@ button.is-loading {
 /* تكيّف بنيوي 2 ويب: نتائج بحث واسعة، قرص بودكاست ركني، أشرطة قارئ مقيّدة */
 @media (min-width:768px){.search-page .ss-books.ss-grid,.search-page .ss-authors.ss-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))!important}}
 @media (min-width:1024px){
-  .pod-floating-capsule{left:auto!important;right:24px;transform:none!important;bottom:24px}
+  .pod-floating-capsule:not(.is-collapsed){left:auto!important;right:24px;transform:none!important;bottom:24px}
+  .pod-floating-capsule.is-collapsed{bottom:auto!important}
   .reader-topbar,.reader-bottombar{padding-inline:max(16px,calc((100% - 980px)/2))}
 }
 

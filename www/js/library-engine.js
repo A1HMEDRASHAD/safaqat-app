@@ -259,9 +259,12 @@ async function importLocalFilesToVault(fileList, ctx, onDone) {
 
   libState.importing = true;
   let importedCount = 0;
+  let failedCount = 0;
   let lastRecord = null;
+  try {
 
   for (const file of files) {
+    try {
     const fmt = detectFormatFromFile(file);
     if (!fmt) {
       ctx.showToast(`صيغة الملف «${file.name}» غير مدعومة (يدعم PDF وEPUB وTXT).`, "warning");
@@ -298,9 +301,17 @@ async function importLocalFilesToVault(fileList, ctx, onDone) {
 
     importedCount += 1;
     lastRecord = saved;
+    } catch (err) {
+      failedCount += 1;
+      ctx.showToast(err?.message || `تعذر استيراد «${file.name}».`, "danger");
+    }
   }
-
-  libState.importing = false;
+  } finally {
+    libState.importing = false;
+  }
+  if (failedCount > 0 && importedCount > 0) {
+    ctx.showToast(`تعذر استيراد ${failedCount} من الملفات.`, "warning");
+  }
   if (importedCount > 0) {
     haptic("success");
     ctx.showToast(
@@ -531,7 +542,8 @@ function openShelfDetailSheet(shelf, allItemsMap, ctx, onChanged) {
 
 export async function renderLibrary(container, ctx, params) {
   if (params?.get("tab")) {
-    libState.activeTab = params.get("tab");
+    const requestedTab = params.get("tab");
+    libState.activeTab = ["reading","local","saved","offline","shelves","marks"].includes(requestedTab) ? requestedTab : "reading";
   }
 
   const [localBooks, offlineCloudBooks, offlineEpisodes] = await Promise.all([
@@ -641,8 +653,11 @@ export async function renderLibrary(container, ctx, params) {
   fileInput?.addEventListener("change", async (e) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    await importLocalFilesToVault(files, ctx, () => renderLibrary(container, ctx));
-    fileInput.value = "";
+    try {
+      await importLocalFilesToVault(files, ctx, () => renderLibrary(container, ctx));
+    } finally {
+      fileInput.value = "";
+    }
   });
 
   container.querySelectorAll("[data-lib-tab]").forEach((btn) => {
@@ -929,7 +944,7 @@ function renderSavedTab(slot, cloudById, localById, ctx, refreshView) {
       btn.setAttribute("aria-busy", "true");
       try {
         const res = await toggleFavoriteBook(id);
-        ctx.showToast(res?.added ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "default", 2000);
+        ctx.showToast((res === true || res?.added) ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "default", 2000);
         refreshView();
       } catch (err) {
         btn.disabled = false;
@@ -1695,6 +1710,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
   });
 
   container.querySelector("#btn-studio-finished")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "أتممت القراءة",
       message: `هل أنت متأكد أنك أتممت قراءة هذا الكتاب «${lb.title || cleanFileTitle(lb.fileName)}»؟\nسيُحفظ سحابياً في بياناتك وإحصائياتك ضمن الكتب التي قرأتها، ولن يُحذف الكتاب من مكتبتك المحلية.`,
@@ -1704,24 +1720,32 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
       icon: "book-open-check"
     });
     if (!ok) return;
-    e.currentTarget.disabled = true;
-    await markBookFinished({ bookId: lb.id, title: lb.title || cleanFileTitle(lb.fileName), authorName: lb.authorName || "", isLocal: true });
-    e.currentTarget.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
-    ctx.refreshIcons(e.currentTarget);
+    btn.disabled = true;
+    try {
+      await markBookFinished({ bookId: lb.id, title: lb.title || cleanFileTitle(lb.fileName), authorName: lb.authorName || "", isLocal: true });
+    } catch (err) {
+      btn.disabled = false;
+      ctx.showToast(err?.message || "تعذر حفظ إتمام القراءة حالياً.", "danger");
+      return;
+    }
+    btn.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
+    ctx.refreshIcons(btn);
     ctx.showToast("حُفظ سحابياً في إحصائياتك ضمن الكتب التي أتممت قراءتها.", "success");
   });
 
   container.querySelector("#btn-studio-fav")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
     const added = await toggleFavoriteBook(lb.id);
-    e.currentTarget.classList.toggle("active", added);
+    btn.classList.toggle("active", added);
     ctx.showToast(added ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "success", 1800);
   });
 
   container.querySelector("#btn-studio-later")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
     const added = await toggleReadLaterBook(lb.id);
-    e.currentTarget.classList.toggle("active", added);
+    btn.classList.toggle("active", added);
     ctx.showToast(added ? "أُضيف إلى القراءة لاحقاً." : "أُزيل من القراءة لاحقاً.", "success", 1800);
   });
 

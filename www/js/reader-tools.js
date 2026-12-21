@@ -297,7 +297,7 @@ export async function lookupArabicWord(rawWord, pagesTextList = [], currentPage 
     try {
       const wiktUrl =
         `https://ar.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=520&redirects=1&format=json&origin=*&titles=${encodeURIComponent(term)}`;
-      const res = await fetch(wiktUrl);
+      const res = await fetch(wiktUrl, { signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const json = await res.json();
         const pages = json?.query?.pages || {};
@@ -315,7 +315,7 @@ export async function lookupArabicWord(rawWord, pagesTextList = [], currentPage 
     for (const term of candidates) {
       try {
         const wikiUrl = `https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(term)}`;
-        const res = await fetch(wikiUrl);
+        const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(8000) });
         if (res.ok) {
           const json = await res.json();
           if (json?.extract && json.type !== "disambiguation") {

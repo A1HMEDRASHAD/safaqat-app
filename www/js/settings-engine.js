@@ -445,7 +445,13 @@ function openPinVerifySheet(targetProfile, ctx, onVerified) {
     }
 
     const entered = slot.querySelector("#input-verify-pin").value.trim();
-    const check = await verifyPin(entered, targetProfile.pinHash);
+    let check;
+    try {
+      check = await verifyPin(entered, targetProfile.pinHash);
+    } catch (_) {
+      ctx.showToast("تعذر التحقق من الرمز حالياً، حاول مجدداً.", "danger");
+      return;
+    }
     if (!check.ok) {
       const attempts = (lock.attempts || 0) + 1;
       let lockedUntilMs = 0;
@@ -1453,7 +1459,15 @@ export async function renderSettings(container, ctx) {
         refreshSettings();
       };
 
-      if (target.pinHash) {
+      const mainProfile = Store.profiles.find((p) => isMainProfile(p));
+      if (activeProfile?.isKids && !target.isKids && !isMainProfile(target)) {
+        // خروج من ملف الأطفال لملف بالغ: حماية المالك أولاً
+        if (mainProfile?.pinHash) openPinVerifySheet(mainProfile, ctx, doSwitch);
+        else if (Biometrics?.hasCredential?.("app")) {
+          try { await Biometrics.authenticate("app", "تأكيد مالك الحساب"); await doSwitch(); }
+          catch { ctx.showToast("يلزم تأكيد مالك الحساب للخروج من ملف الأطفال.", "error"); }
+        } else ctx.showToast("ملف الأطفال محمي: على المالك تعيين رمز PIN أو بصمة أولاً.", "error");
+      } else if (target.pinHash) {
         openPinVerifySheet(target, ctx, doSwitch);
       } else if (isMainProfile(target) && !isMainProfile(activeProfile)) {
         // العودة للمالك الرئيسي بلا رمز: بصمة الجهاز أو لا تبديل
@@ -1934,15 +1948,16 @@ async function loadSavedAddresses(container, ctx) {
     if (span && text) span.textContent = text;
   };
   section.querySelector("#btn-set-addr-add")?.addEventListener("click", (e) => {
-    busy(e.currentTarget, "جارٍ الفتح...");
-    openSavedAddressSheet(container, ctx, null);
+    const btn = e.currentTarget;
+    busy(btn, "جارٍ الفتح...");
+    openSavedAddressSheet(container, ctx, null, () => loadSavedAddresses(container, ctx));
   });
   section.querySelectorAll("[data-addr-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const addr = savedAddressesCache.find((a) => a.id === btn.getAttribute("data-addr-edit"));
       if (!addr) return ctx.showToast("تعذر العثور على هذا العنوان، حدّث الصفحة.", "warning");
       busy(btn, "جارٍ الفتح...");
-      openSavedAddressSheet(container, ctx, addr);
+      openSavedAddressSheet(container, ctx, addr, () => loadSavedAddresses(container, ctx));
     });
   });
   section.querySelectorAll("[data-addr-default]").forEach((btn) => {
@@ -1956,6 +1971,7 @@ async function loadSavedAddresses(container, ctx) {
       } catch (err) {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");
+        const span = btn.querySelector("span"); if (span) span.textContent = "تعيين افتراضي";
         ctx.showToast(err?.message || "تعذر تعيين العنوان الافتراضي.", "danger");
       }
     });
@@ -1982,13 +1998,14 @@ async function loadSavedAddresses(container, ctx) {
       } catch (err) {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");
+        const span = btn.querySelector("span"); if (span) span.textContent = "حذف";
         ctx.showToast(err?.message || "تعذر حذف العنوان.", "danger");
       }
     });
   });
 }
 
-function openSavedAddressSheet(container, ctx, existing = null) {
+function openSavedAddressSheet(container, ctx, existing = null, onClosed = null) {
   const isEdit = Boolean(existing?.id);
   const firstAddress = !isEdit && savedAddressesCache.length === 0;
   const field = (id, label, value, attrs = "") => `
@@ -1999,6 +2016,7 @@ function openSavedAddressSheet(container, ctx, existing = null) {
   const slot = ctx.openSheet({
     title: isEdit ? "تعديل العنوان المحفوظ" : "إضافة عنوان شحن",
     icon: "map-pin",
+    onClose: () => { if (typeof onClosed === "function") onClosed(); },
     bodyHtml: `
       <form id="form-saved-address" style="display:flex;flex-direction:column;gap:12px;">
         ${field("saddr-label", "اسم العنوان (المنزل، العمل...)", existing?.label, 'maxlength="40" placeholder="المنزل"')}

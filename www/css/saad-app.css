@@ -2052,7 +2052,7 @@ svg.lucide {
 }
 
 .toast-item {
-  pointer-events: auto;
+  pointer-events: none;
   width: fit-content;
   max-width: 100%;
   padding: 11px 16px;

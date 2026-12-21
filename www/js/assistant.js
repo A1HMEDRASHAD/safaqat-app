@@ -511,7 +511,8 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         }
         default: done = false;
       }
-      if (done) pushMsg("assistant", action.doneText || "تم التنفيذ.");
+      if (done) pushMsg("assistant", action.doneText || "تم التنفيذ."); else pushMsg("assistant", "تعذر تنفيذ هذا الإجراء هنا حالياً.");
+      paint();
       return done;
     });
   }
@@ -838,16 +839,22 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
     { label: "اشتراكي", prompt: "ما هي باقات الاشتراك؟" }
   ];
 
+  function quickChipsHtml() {
+    if (maintenanceActive() || state.busy) return "";
+    return '<div class="sa-quick-chips">' + QUICK.map(function (q, i) {
+      return '<button type="button" class="sa-quick-chip" data-sa-quick="' + i + '"><span>' + esc(q.label) + "</span></button>";
+    }).join("") + "</div>";
+  }
   var host = null;
   function maintenanceActive() { if (!state.maintenance) return false; var r = state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (r && r <= Date.now()) { state.maintenance = null; return false; } return true; }
   function countdownText() { var r = state.maintenance && state.maintenance.resetAt ? Date.parse(state.maintenance.resetAt) : 0; if (!r || r <= Date.now()) return ""; var sec = Math.ceil((r - Date.now()) / 1000); var h = Math.floor(sec / 3600); sec %= 3600; return [h, Math.floor(sec / 60), sec % 60].map(function (n) { return String(n).padStart(2, "0"); }).join(":"); }
   function maintenanceHtml() { if (!maintenanceActive()) return ""; var cd = countdownText(); return '<div class="sa-maintenance" role="status"><b>المساعد تحت الصيانة مؤقتاً</b><p>لا أستطيع المساعدة الآن، لكن محادثتك وبطاقاتك السابقة مقروءة كما هي. سأعمل تلقائياً عند عودة الخدمة.</p>' + (cd ? '<div class="sa-countdown" id="sa-countdown" dir="ltr">' + cd + '</div><small>العودة المتوقعة عند انتهاء العدّاد.</small>' : '<small>لا نعرف موعد العودة بدقة بعد.</small>') + "</div>"; }
-  setInterval(function () { var el = document.getElementById("sa-countdown"); if (el && maintenanceActive()) el.textContent = countdownText(); }, 1000);
+  setInterval(function () { var el = document.getElementById("sa-countdown"); if (!el) return; if (maintenanceActive()) el.textContent = countdownText(); else paint(); }, 1000);
   function chatBodyHtml(m) {
     return '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" +
       '<button type="button" class="sa-scroll-bottom" id="sa-scroll-bottom" aria-label="النزول إلى آخر رسالة"><i data-lucide="chevron-down"></i></button>' +
 
-      maintenanceHtml() +
+      maintenanceHtml() + quickChipsHtml() +
       '<form class="sa-input-form" id="sa-widget-form"><textarea id="sa-widget-input" class="sa-input-field" rows="1" ' + (maintenanceActive() ? 'disabled placeholder="المساعد تحت الصيانة — القراءة متاحة"' : 'placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو بودكاست أو إعداد..."') + ' autocomplete="off" aria-label="اكتب رسالتك إلى ' + esc(m.name) + '">' + esc(state.draft || "") + "</textarea>" +
       (state.busy
         ? '<button type="button" class="sa-send-btn is-stop" id="sa-stop-btn" aria-label="إيقاف الرد"><i data-lucide="square"></i></button>'
@@ -1023,7 +1030,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
             "<div><h3>" + esc(m.name) + '</h3><span class="sa-state-caption"><i data-lucide="' + esc(st.icon) + '"></i><span>' + esc(st.label) + "</span></span></div></div>" +
             '<div class="sa-panel-head-actions"><button type="button" class="sa-icon-btn" id="sa-btn-expand-chat" aria-label="فتح المحادثة صفحة كاملة"><i data-lucide="expand"></i></button><button type="button" class="sa-icon-btn" id="sa-btn-close-panel" aria-label="إغلاق نافذة المساعدة"><i data-lucide="x"></i></button></div></div>' +
           "</div>" +
-          '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" + +
+          '<div class="sa-messages" id="sa-widget-messages" aria-live="polite">' + messagesHtml() + "</div>" + quickChipsHtml() +
           '<form class="sa-input-form" id="sa-widget-form"' + (state.busy ? ' aria-busy="true"' : "") + '><input type="text" id="sa-widget-input" class="sa-input-field" placeholder="اسأل ' + esc(m.name) + ' عن كتاب أو اشتراك..." autocomplete="off" value="' + esc(prevVal) + '" aria-label="اكتب سؤالك للمساعد">' +
           '<button type="submit" class="sa-send-btn" ' + (state.busy ? 'disabled aria-busy="true"' : "") + ' aria-label="إرسال الرسالة"><i data-lucide="send"></i></button></form>' +
         "</section>" : "");
@@ -1472,11 +1479,11 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
         ? "المساعد متاح لصاحب حساب مسجّل فقط. سجّل دخولك من بطاقة حسابك أعلاه، ثم اختر شخصية مساعدك من هنا."
         : "كل ما يخص مساعدك يُتحكَّم به من هنا فقط: الشخصية (مي/راوي) لا تتبدل إلا من إعدادات حسابك، وصورة الشخصية المختارة هي أيقونة الشريط السفلي، وتكبر داخل المحادثة عند فتحها. يمكنك أيضاً إخفاء المساعد كلياً أو تهدئة وضعياته متى شئت.") + "</p>" +
       '<div class="sa-settings-opts" role="radiogroup" aria-label="اختيار شخصية المساعد">' +
-        '<button type="button" class="sa-settings-opt' + (state.persona === "mai" ? " active" : "") + '" data-sa-set-persona="mai" role="radio" aria-checked="' + (state.persona === "mai") + '"' + (guest ? " disabled" : "") + ">" + maiAv + "<span><strong>مي</strong><small>مساعدة القراءة والكتب</small></span></button>" +
-        '<button type="button" class="sa-settings-opt' + (state.persona === "rawi" ? " active" : "") + '" data-sa-set-persona="rawi" role="radio" aria-checked="' + (state.persona === "rawi") + '"' + (guest ? " disabled" : "") + ">" + rawiAv + "<span><strong>راوي</strong><small>مساعد القراءة والكتب</small></span></button>" +
+        '<button type="button" class="sa-settings-opt' + (state.persona === "mai" ? " active" : "") + '" data-sa-set-persona="mai" role="radio" aria-checked="' + (state.persona === "mai") + '"' + ">" + maiAv + "<span><strong>مي</strong><small>مساعدة القراءة والكتب</small></span></button>" +
+        '<button type="button" class="sa-settings-opt' + (state.persona === "rawi" ? " active" : "") + '" data-sa-set-persona="rawi" role="radio" aria-checked="' + (state.persona === "rawi") + '"' + ">" + rawiAv + "<span><strong>راوي</strong><small>مساعد القراءة والكتب</small></span></button>" +
       "</div>" +
-      switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل صورة الشخصية من الشريط السفلي فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, guest) +
-      switchRow("motion", "الوضعيات الحية", "داخل المحادثة فقط: قراءة وقهوة وسماعة وترحيب، ونصف الجسم العلوي غالباً. إيقافها يعني ثباتاً تاماً بلا حركة.", state.prefs.motion === "live", guest);
+      switchRow("visible", "إظهار المساعد", "إخفاؤه يزيل صورة الشخصية من الشريط السفلي فوراً ويُحفظ؛ وإعادة إظهاره من إعدادات حسابك هنا فقط.", state.prefs.visible, false) +
+      switchRow("motion", "الوضعيات الحية", "داخل المحادثة فقط: قراءة وقهوة وسماعة وترحيب، ونصف الجسم العلوي غالباً. إيقافها يعني ثباتاً تاماً بلا حركة.", state.prefs.motion === "live", false);
     if (existing) existing.remove();
     var slotTarget = document.getElementById("set-assistant-slot");
     if (slotTarget) slotTarget.appendChild(card);
@@ -1496,6 +1503,7 @@ function buildAvatarHtml(personaId = "mai", { size = "md", state = "idle" } = {}
           Promise.resolve(window.SaadSetProfilePersona(nextPersona)).catch(function () {});
         }
         state.messages = [];
+        ensureGreeting();
         applyPose("wave");
         injectAssistantSettings(); syncDock(); paint(); schedulePose();
       });

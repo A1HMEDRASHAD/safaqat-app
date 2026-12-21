@@ -17,6 +17,12 @@
     el.id = "saad-gate-banner"; el.setAttribute("role", "alert");
     el.style.cssText = "position:fixed;inset-inline:16px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:9999;background:#C4324B;color:#fff;padding:14px 18px;border-radius:20px;font:600 15px system-ui;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.25)";
     el.textContent = text;
+    var close = document.createElement("button");
+    close.type = "button"; close.textContent = "إغلاق";
+    close.setAttribute("aria-label", "إغلاق التنبيه");
+    close.style.cssText = "display:block;margin:10px auto 0;background:#fff;color:#A3243A;border:0;border-radius:999px;padding:8px 18px;font-weight:700;cursor:pointer";
+    close.addEventListener("click", function () { el.remove(); });
+    el.appendChild(close);
     document.body.appendChild(el);
   }
   fetch(API + "/config/app?versionCode=" + VERSION_CODE)
@@ -24,7 +30,7 @@
     .then(function (d) {
       if (!d || !d.ok) return;
       window.SaadAppConfig = d.config;
-      if (d.maintenance) banner(d.config.maintenance.message);
+      if (d.maintenance) banner((d.config && d.config.maintenance && d.config.maintenance.message) || "التطبيق تحت الصيانة مؤقتاً، حاول بعد قليل.");
       else if (d.updateRequired) banner("يتوفر تحديث إلزامي لـ SAAD، حدّث التطبيق للمتابعة.");
     }).catch(function () {});
   var sent = {};

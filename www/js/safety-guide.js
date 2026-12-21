@@ -75,7 +75,10 @@
     var plugin = window.Capacitor && window.Capacitor.Plugins &&
       window.Capacitor.Plugins.SaadNative;
     if (plugin && typeof plugin.openPlayProtect === 'function') {
-      plugin.openPlayProtect().catch(function () { showSteps(); });
+      try {
+        var res = plugin.openPlayProtect();
+        if (res && typeof res.catch === 'function') res.catch(function () { showSteps(); });
+      } catch (_) { showSteps(); }
     } else {
       showSteps();
     }
@@ -123,7 +126,8 @@
       if (!btn) return;
       var s = readState();
       if (btn.getAttribute('data-safety') === 'scan') {
-        s.done = true; s.doneAt = Date.now(); s.scanned = true;
+        s.scanned = true;
+        s.snoozedUntil = Date.now() + SNOOZE_MS;
         writeState(s);
         dismiss(card);
         openPlayProtect();

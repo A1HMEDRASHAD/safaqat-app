@@ -36,7 +36,8 @@ import {
   recordRecentSearch,
   clearRecentSearches,
   removeRecentSearch,
-  revalidateAllOfflineEntitlements
+  revalidateAllOfflineEntitlements,
+  updatePreferences
 } from "./core-sync.js";
 import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
 import {
@@ -1129,6 +1130,7 @@ function bindHorizontalCapsuleDrag(container) {
       if (!isDown) return;
       isDown = false;
       strip.classList.remove("is-dragging");
+      if (moved) setTimeout(() => { moved = false; }, 0);
     };
     strip.addEventListener("pointerup", endDrag);
     strip.addEventListener("pointercancel", endDrag);
@@ -1459,8 +1461,15 @@ function renderSmartSearchResults() {
         e.stopPropagation();
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        await removeRecentSearch(btn.getAttribute("data-remove-recent"));
-        showToast("تم حذف العنصر من سجل البحث.", "default", 2000);
+        try {
+          await removeRecentSearch(btn.getAttribute("data-remove-recent"));
+          showToast("تم حذف العنصر من سجل البحث.", "default", 2000);
+        } catch (_) {
+          showToast("تعذر حذف العنصر من سجل البحث.", "danger", 2000);
+        } finally {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+        }
         renderSmartSearchResults();
       });
     });
@@ -1476,8 +1485,15 @@ function renderSmartSearchResults() {
       if (!ok) return;
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
-      await clearRecentSearches();
-      showToast("تم مسح سجل البحث.", "default", 2200);
+      try {
+        await clearRecentSearches();
+        showToast("تم مسح سجل البحث.", "default", 2200);
+      } catch (_) {
+        showToast("تعذر مسح سجل البحث.", "danger", 2200);
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
       renderSmartSearchResults();
     });
     return;
@@ -1485,7 +1501,7 @@ function renderSmartSearchResults() {
 
   const pool = buildSearchPool();
   const rankedAll = rankSearchItems(pool, rawQuery, { limit: Math.max(pool.length, 500) }).filter(({ item }) => {
-    if (searchState.freeOnly && item.type === "book" && !item.isFree) return false;
+    if (searchState.freeOnly && !(item.type === "book" && item.isFree)) return false;
     if (searchState.offlineOnly && !item.isOffline) return false;
     return true;
   });

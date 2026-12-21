@@ -612,7 +612,11 @@ export async function startOrResumeChunkedDownload(episode, ctx) {
   try {
     if (!meta) {
       const probe = await probeAudioForChunkedDownload(bridgeUrl, episode.sizeBytes);
-      if (taskState.paused || taskState.cancelled) return;
+      if (taskState.paused || taskState.cancelled) {
+        activeDownloadControllers.delete(epId);
+        notifyDownloadUi();
+        return;
+      }
 
       if (!probe.supportsRange || probe.totalBytes <= 0) {
         // خادم نادر لا يدعم Range — تراجع سلس للتحميل المباشر عبر الجسر
@@ -879,8 +883,17 @@ async function runFallbackStreamingDownload(episode, bridgeUrl, contentType, tas
   }
 }
 
+const offlineToggleInFlight = new Set();
 async function handleToggleEpisodeOffline(episode, ctx) {
-  if (!episode?.id) return;
+  if (!episode?.id || offlineToggleInFlight.has(episode.id)) return;
+  offlineToggleInFlight.add(episode.id);
+  try {
+    await handleToggleEpisodeOfflineInner(episode, ctx);
+  } finally {
+    offlineToggleInFlight.delete(episode.id);
+  }
+}
+async function handleToggleEpisodeOfflineInner(episode, ctx) {
 
   // 1) إذا كان قيد التحميل الآن -> إيقاف مؤقت فوري مع حفظ الكراتين
   if (activeDownloadControllers.has(episode.id)) {
@@ -1213,10 +1226,16 @@ function openListeningHistorySheet(ctx, onChanged) {
         if (!ok) return;
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        await removePodcastProgressEntry(btn.getAttribute("data-hist-remove"));
-        ctx.showToast("تمت إزالة الحلقة من سجل الاستماع.", "default", 2200);
-        onChanged?.();
-        renderList(slot);
+        try {
+          await removePodcastProgressEntry(btn.getAttribute("data-hist-remove"));
+          ctx.showToast("تمت إزالة الحلقة من سجل الاستماع.", "default", 2200);
+          onChanged?.();
+          renderList(slot);
+        } catch (err) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          ctx.showToast(err?.message || "تعذرت الإزالة حالياً.", "danger");
+        }
       });
     });
   };
@@ -1307,6 +1326,7 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
 
   fileInput?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     try {
       const text = await file.text();
@@ -1325,6 +1345,10 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
         }
       }
 
+      if (outlines.length === 0) {
+        ctx.showToast("الملف لا يحتوي برامج بودكاست صالحة.", "warning");
+        return;
+      }
       ctx.closeSheet();
       ctx.showToast(
         addedCount > 0 ? `تم استيراد ${addedCount} برنامج بودكاست بنجاح.` : "جميع البرامج في الملف مضافة مسبقاً.",
@@ -1979,6 +2003,7 @@ export async function renderPodcastHome(container, ctx, params) {
       downloadUiListeners.delete(activeHomeDownloadUnsub);
       return;
     }
+    if (currentHashRoute() !== "podcast") return;
     if (podState.activeTab === "offline" || podState.activeTab === "inbox") {
       if (!syncDownloadUiInPlace(container)) renderPodcastHome(container, ctx);
     }
@@ -2186,9 +2211,15 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
       if (!ok) return;
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
-      await savePodcastQueue([]);
-      ctx.showToast("تم تفريغ قائمة التشغيل.", "default", 2200);
-      renderPodcastHome(appView, ctx);
+      try {
+        await savePodcastQueue([]);
+        ctx.showToast("تم تفريغ قائمة التشغيل.", "default", 2200);
+        renderPodcastHome(appView, ctx);
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر تفريغ القائمة حالياً.", "danger");
+      }
     });
 
     bodySlot.querySelectorAll("[data-q-up]").forEach((btn) => {
@@ -2224,9 +2255,15 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
         if (btn.disabled) return;
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        await PodcastPlayer.removeFromQueue(btn.getAttribute("data-queue-remove"));
-        ctx.showToast("تمت إزالة الحلقة من قائمة التشغيل.", "default", 2000);
-        renderPodcastHome(appView, ctx);
+        try {
+          await PodcastPlayer.removeFromQueue(btn.getAttribute("data-queue-remove"));
+          ctx.showToast("تمت إزالة الحلقة من قائمة التشغيل.", "default", 2000);
+          renderPodcastHome(appView, ctx);
+        } catch (err) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          ctx.showToast(err?.message || "تعذرت الإزالة حالياً.", "danger");
+        }
       });
     });
 
@@ -2719,6 +2756,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
             url: saadShareUrl(`podcast/${encodeURIComponent(show.id)}`)
           });
           if (res.method === "clipboard") ctx.showToast("تم نسخ رابط البودكاست.", "success");
+          else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
         }
       }
     ]);
@@ -2819,7 +2857,16 @@ export async function renderShowDetail(container, ctx, podcastId) {
     const epSearchInput = container.querySelector("#input-show-ep-search");
     epSearchInput?.addEventListener("input", () => {
       podState.showSearchQuery = epSearchInput.value;
-      paintShow();
+      const caret = epSearchInput.selectionStart;
+      clearTimeout(epSearchInput._paintTimer);
+      epSearchInput._paintTimer = setTimeout(async () => {
+        await paintShow();
+        const nextInput = container.querySelector("#input-show-ep-search");
+        if (nextInput && currentHashRoute() === "podcast") {
+          nextInput.focus();
+          try { nextInput.setSelectionRange(caret, caret); } catch (_) {}
+        }
+      }, 250);
     });
 
     container.querySelector("#btn-show-sort")?.addEventListener("click", () => {
@@ -2849,7 +2896,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
 
   if (activeShowDownloadUnsub) downloadUiListeners.delete(activeShowDownloadUnsub);
   activeShowDownloadUnsub = () => {
-    if (!container.isConnected) {
+    if (!container.isConnected || currentHashRoute() !== "podcast") {
       downloadUiListeners.delete(activeShowDownloadUnsub);
       return;
     }
@@ -2965,6 +3012,9 @@ async function resolveEpisodeById(episodeId) {
 }
 
 let activeEpDownloadUnsub = null;
+function currentHashRoute() {
+  return String(window.location.hash || "").replace(/^#\/?/, "").split(/[/?]/)[0];
+}
 let activeEpPlayerUnsub = null;
 
 async function saveOfflineEpisodeToDevice(ep, ctx) {
@@ -2974,7 +3024,7 @@ async function saveOfflineEpisodeToDevice(ep, ctx) {
     const a = document.createElement("a");
     const safeName = String(ep.title || "episode").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80);
     a.href = url;
-    a.download = `${safeName}.mp3`;
+    a.download = `${safeName}.${String(off.blob.type || "").includes("mp4") || String(off.blob.type || "").includes("m4a") ? "m4a" : "mp3"}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -2992,7 +3042,9 @@ async function saveOfflineEpisodeToDevice(ep, ctx) {
     a.click();
     a.remove();
     ctx.showToast("تم فتح رابط التنزيل المباشر للحلقة.", "default", 2200);
+    return;
   }
+  ctx.showToast("لا توجد نسخة محفوظة ولا رابط مباشر لهذه الحلقة.", "warning", 2400);
 }
 
 export async function renderEpisodeDetail(container, ctx, episodeId, params) {
@@ -3506,7 +3558,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
         return;
       }
       // إن انتقل المشغل تلقائياً للحلقة التالية أو السابقة أثناء فتح الصفحة، نفتح صفحتها الكاملة
-      if ((evName === "load") && nextSt.episode?.id && nextSt.episode.id !== ep.id) {
+      if ((evName === "load") && nextSt.episode?.id && nextSt.episode.id !== ep.id && currentHashRoute() === "episode") {
         ctx.navigate(`episode/${encodeURIComponent(nextSt.episode.id)}`, { replace: true });
         return;
       }
@@ -3692,8 +3744,14 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
       downloadErrors.delete(ep.id);
-      await cancelEpisodeDownload(ep.id, ctx);
-      paintEpisode();
+      try {
+        await cancelEpisodeDownload(ep.id, ctx);
+        paintEpisode();
+      } catch (err) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+        ctx.showToast(err?.message || "تعذر إلغاء التحميل حالياً.", "danger");
+      }
     });
 
     container.querySelector("#btn-ep-save-file")?.addEventListener("click", () => {
@@ -3711,13 +3769,15 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     });
 
     container.querySelector("#btn-ep-voice-boost")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const on = await PodcastPlayer.toggleVoiceBoost();
-      e.currentTarget.classList.toggle("active", on);
+      btn.classList.toggle("active", on);
     });
 
     container.querySelector("#btn-ep-trim-silence")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
       const on = await PodcastPlayer.toggleTrimSilence();
-      e.currentTarget.classList.toggle("active", on);
+      btn.classList.toggle("active", on);
     });
 
     container.querySelector("#btn-ep-sleep")?.addEventListener("click", () => {
@@ -3742,6 +3802,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
         url: saadShareUrl(`episode/${encodeURIComponent(ep.id)}?podcast=${encodeURIComponent(ep.podcastId || "")}`)
       });
       if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الحلقة.", "success");
+          else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
     });
 
     container.querySelector("#btn-ep-play-next-q")?.addEventListener("click", async () => {
@@ -3805,7 +3866,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
 
   if (activeEpDownloadUnsub) downloadUiListeners.delete(activeEpDownloadUnsub);
   activeEpDownloadUnsub = () => {
-    if (!container.isConnected) {
+    if (!container.isConnected || currentHashRoute() !== "episode") {
       downloadUiListeners.delete(activeEpDownloadUnsub);
       return;
     }

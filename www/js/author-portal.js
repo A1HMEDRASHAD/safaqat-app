@@ -511,7 +511,7 @@ export async function renderAuthorPortal(container, ctx) {
       <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;align-items:center;gap:14px;">
           <div class="author-avatar-overlap" style="margin-top:0;width:62px;height:62px;font-size:1.3rem;">
-            ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<span>${ctx.escapeHtml(author.name.charAt(0))}</span>`}
+            ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<span>${ctx.escapeHtml(String(author.name || "؟").charAt(0))}</span>`}
           </div>
           <div style="flex:1;min-width:0;">
             <span class="stat-pill" style="margin-bottom:4px;">
@@ -593,11 +593,17 @@ export async function renderAuthorPortal(container, ctx) {
   ctx.refreshIcons(container);
 
   container.querySelector("#btn-portal-refresh")?.addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget;
+    btn.disabled = true;
     portalState.interactionsCache.clear();
-    await loadInitialCoreData().catch(() => {});
-    ctx.showToast("تم تحديث إحصائياتك بنجاح.", "success", 1800);
-    refreshPortal();
+    try {
+      await loadInitialCoreData();
+      ctx.showToast("تم تحديث إحصائياتك بنجاح.", "success", 1800);
+      refreshPortal();
+    } catch (err) {
+      btn.disabled = false;
+      ctx.showToast(err?.message || "تعذر تحديث الإحصائيات حالياً.", "danger");
+    }
   });
 
   container.querySelector("#sel-portal-author-switch")?.addEventListener("change", (e) => {
@@ -660,7 +666,7 @@ function renderPortalWorksTab(slot, author, authorBooks, ctx) {
                   <span><i data-lucide="book-open"></i>${formatNumberArabic(book.readsCount)} قراءة</span>
                   <span><i data-lucide="eye"></i>${formatNumberArabic(book.viewsCount)} مشاهدة</span>
                   <span><i data-lucide="heart"></i>${formatNumberArabic(book.favoritesCount)}</span>
-                  <span><i data-lucide="star"></i>${book.ratingAvg > 0 ? `${book.ratingAvg.toFixed(1)} (${book.ratingCount})` : "—"}</span>
+                  <span><i data-lucide="star"></i>${book.ratingAvg > 0 ? `${Number(book.ratingAvg).toFixed(1)} (${book.ratingCount})` : "—"}</span>
                 </div>
               </div>
               <button type="button" class="icon-btn" data-share-author-book="${ctx.escapeHtml(book.id)}" aria-label="مشاركة الكتاب">

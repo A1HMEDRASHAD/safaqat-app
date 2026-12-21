@@ -199,8 +199,23 @@ export const ScreenControl = {
     return false;
   },
 
-  keepAwake() {
-    return this.setKeepAwake(true);
+  keepAwake(on = true) {
+    return this.setKeepAwake(on !== false);
+  },
+
+  async lockOrientation(mode = "unlock") {
+    const nb = getNativeBridge();
+    try {
+      if (nb?.isNative && nb.SaadNative?.lockOrientation) {
+        await nb.SaadNative.lockOrientation({ mode });
+        return true;
+      }
+      const orientation = typeof screen !== "undefined" ? screen.orientation : null;
+      if (!orientation) return false;
+      if (mode === "unlock") { orientation.unlock?.(); return true; }
+      if (typeof orientation.lock === "function") { await orientation.lock(mode); return true; }
+    } catch (_) {}
+    return false;
   },
 
   allowSleep() {

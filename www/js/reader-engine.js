@@ -1597,9 +1597,10 @@ function openAppearanceDrawer() {
   });
 
   body.querySelector("#sw-show-zoom-pill")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const next = !Store.prefs.readerShowZoomControls;
+    btn.classList.toggle("on", next);
     await updatePreferences({ readerShowZoomControls: next });
-    e.currentTarget.classList.toggle("on", next);
     syncZoomPillUI();
   });
 
@@ -1650,16 +1651,18 @@ function openAppearanceDrawer() {
   });
 
   body.querySelector("#sw-dual-page")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const next = !Store.prefs.readerDualPage;
+    btn.classList.toggle("on", next);
     await updatePreferences({ readerDualPage: next });
-    e.currentTarget.classList.toggle("on", next);
     renderActiveReadingMode();
   });
 
   body.querySelector("#sw-slim-footer")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const next = Store.prefs.readerSlimFooter === false;
+    btn.classList.toggle("on", next);
     await updatePreferences({ readerSlimFooter: next });
-    e.currentTarget.classList.toggle("on", next);
     applyReaderTypographyVars();
   });
 
@@ -1942,9 +1945,10 @@ function openToolsDrawer() {
   });
 
   body.querySelector("#sw-keep-awake")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const next = Store.prefs.readerKeepAwake === false;
+    btn.classList.toggle("on", next);
     await updatePreferences({ readerKeepAwake: next });
-    e.currentTarget.classList.toggle("on", next);
     ScreenControl.keepAwake(next).catch(() => {});
   });
 }
@@ -2359,6 +2363,7 @@ async function openQuoteStudioDrawer(quoteText) {
   const imgEl = body.querySelector("#quote-card-preview-img");
 
   const rebuild = async () => {
+    try {
     const { dataUrl } = await renderQuoteCardToBlob({
       quoteText,
       bookTitle: session.title,
@@ -2367,6 +2372,9 @@ async function openQuoteStudioDrawer(quoteText) {
       aspect
     });
     if (imgEl) imgEl.src = dataUrl;
+    } catch (_) {
+      session.ctx.showToast("تعذر تجهيز معاينة بطاقة الاقتباس حالياً.", "danger");
+    }
   };
 
   body.querySelectorAll("[data-qtheme]").forEach((btn) => {
@@ -2386,7 +2394,8 @@ async function openQuoteStudioDrawer(quoteText) {
   });
 
   body.querySelector("#btn-share-quote-card")?.addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true;
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       await shareOrDownloadQuoteCard({
         quoteText,
@@ -2399,7 +2408,7 @@ async function openQuoteStudioDrawer(quoteText) {
     } catch (_) {
       session.ctx.showToast("تعذر حفظ البطاقة حالياً.", "danger");
     } finally {
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
 
@@ -2657,8 +2666,10 @@ function bindReaderChromeEvents(root) {
 
   root.querySelectorAll("[data-hl-color]").forEach((dot) => {
     dot.addEventListener("click", async () => {
-      if (!session.selectedText) return;
+      if (!session.selectedText || dot.disabled) return;
+      dot.disabled = true;
       const color = dot.getAttribute("data-hl-color");
+      try {
       await addBookmarkOrHighlight({
         kind: "highlight",
         bookId: session.bookId,
@@ -2674,6 +2685,11 @@ function bindReaderChromeEvents(root) {
       haptic("success");
       session.ctx.showToast("تم حفظ التظليل في إشاراتك.", "success", 1800);
       if (session.format !== "pdf") renderActiveReadingMode();
+      } catch (err) {
+        session.ctx.showToast(err?.message || "تعذر حفظ التظليل حالياً.", "danger");
+      } finally {
+        dot.disabled = false;
+      }
     });
   });
 
@@ -2713,12 +2729,12 @@ function bindReaderChromeEvents(root) {
         });
         haptic("success");
         closeDrawer();
+        session.ctx.showToast("تم حفظ الملاحظة والتظليل.", "success");
       } catch (err) {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");
         session.ctx.showToast(err?.message || "تعذر حفظ الملاحظة والتظليل.", "danger");
       }
-      session.ctx.showToast("تم حفظ الملاحظة والتظليل.", "success");
     });
   });
 

@@ -1103,6 +1103,10 @@ class PodcastPlayerEngine {
 
   async enqueueNext(episode) {
     if (!episode?.id) return;
+    if (this.currentEpisode?.id === episode.id) {
+      this.ctx?.showToast("هذه الحلقة تعمل الآن بالفعل.", "default", 2000);
+      return;
+    }
     const filtered = Store.podcastQueue.filter((e) => e.id !== episode.id);
     await savePodcastQueue([episode, ...filtered]);
     haptic("light");
@@ -1112,6 +1116,10 @@ class PodcastPlayerEngine {
 
   async enqueueEnd(episode) {
     if (!episode?.id) return;
+    if (this.currentEpisode?.id === episode.id) {
+      this.ctx?.showToast("هذه الحلقة تعمل الآن بالفعل.", "default", 2000);
+      return;
+    }
     const filtered = Store.podcastQueue.filter((e) => e.id !== episode.id);
     await savePodcastQueue([...filtered, episode]);
     haptic("light");
@@ -1169,8 +1177,13 @@ class PodcastPlayerEngine {
   }
 
   async playNextInQueue() {
-    if (Store.podcastQueue.length === 0) return false;
-    const [nextEp, ...rest] = Store.podcastQueue;
+    let queue = [...Store.podcastQueue];
+    while (queue.length && queue[0]?.id === this.currentEpisode?.id) queue = queue.slice(1);
+    if (queue.length === 0) {
+      if (Store.podcastQueue.length) await savePodcastQueue([]);
+      return false;
+    }
+    const [nextEp, ...rest] = queue;
     await savePodcastQueue(rest);
     await this.playEpisode(nextEp, { ctx: this.ctx });
     return true;

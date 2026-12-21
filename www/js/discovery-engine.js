@@ -411,16 +411,18 @@ function openQuickPeekSheet(book, ctx) {
   });
 
   slot.querySelector("#qp-fav")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
     const added = await toggleFavoriteBook(book.id);
-    e.currentTarget.classList.toggle("active", added);
+    btn.classList.toggle("active", added);
     ctx.showToast(added ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "success", 2000);
   });
 
   slot.querySelector("#qp-later")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
     const added = await toggleReadLaterBook(book.id);
-    e.currentTarget.classList.toggle("active", added);
+    btn.classList.toggle("active", added);
     ctx.showToast(added ? "أُضيف إلى قائمة القراءة لاحقاً." : "أُزيل من قائمة القراءة لاحقاً.", "success", 2000);
   });
 }
@@ -1144,7 +1146,7 @@ export async function renderDiscover(container, ctx, params) {
     btn.addEventListener("click", () => {
       haptic("light");
       const id = btn.getAttribute("data-row-sort");
-      discoverState.sortBy = id === "newest" ? "newest" : id === "trending" ? "most_active" : "top_rated";
+      discoverState.sortBy = id === "newest" ? "newest" : id === "trending" ? "most_active" : "smart";
       renderDiscover(container, ctx);
       container.querySelector("#discover-catalog-section")?.scrollIntoView({ behavior: "smooth" });
     });
@@ -1154,7 +1156,7 @@ export async function renderDiscover(container, ctx, params) {
     btn.addEventListener("click", async () => {
       haptic("light");
       const nextMode = btn.getAttribute("data-view-mode");
-      await updatePreferences({ booksViewMode: nextMode });
+      try { await updatePreferences({ booksViewMode: nextMode }); } catch (_) {}
       renderDiscover(container, ctx);
     });
   });
@@ -1275,19 +1277,23 @@ function openShelvesAssignSheet(book, ctx) {
     slot.querySelector("#form-new-shelf")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = slot.querySelector("#input-new-shelf").value.trim();
-      if (!name) return;
-      await saveShelf({ name, bookIds: [book.id] });
-      ctx.showToast(`أُضيف الكتاب إلى رف «${name}».`, "success");
-      renderList(slot);
+      if (!name) { ctx.showToast("اكتب اسم الرف أولاً.", "warning"); return; }
+      try {
+        await saveShelf({ name, bookIds: [book.id] });
+        ctx.showToast(`أُضيف الكتاب إلى رف «${name}».`, "success");
+        renderList(slot);
+      } catch (err) { ctx.showToast(err?.message || "تعذر إنشاء الرف حالياً.", "danger"); }
     });
 
     slot.querySelectorAll("[data-shelf-toggle]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         haptic("light");
         const sid = btn.getAttribute("data-shelf-toggle");
-        const added = await toggleBookInShelf(sid, book.id);
-        ctx.showToast(added ? "أُضيف الكتاب للرف." : "أُزيل الكتاب من الرف.", "success", 1800);
-        renderList(slot);
+        try {
+          const added = await toggleBookInShelf(sid, book.id);
+          ctx.showToast(added ? "أُضيف الكتاب للرف." : "أُزيل الكتاب من الرف.", "success", 1800);
+          renderList(slot);
+        } catch (err) { ctx.showToast(err?.message || "تعذر تحديث الرف حالياً.", "danger"); }
       });
     });
   };
@@ -1447,6 +1453,7 @@ export async function renderBookDetail(container, ctx, bookId) {
       url: shareUrl
     });
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب للمشاركة.", "success");
+    else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
   };
 
   const syncContextualDock = (favActive) => {
@@ -1678,6 +1685,7 @@ export async function renderBookDetail(container, ctx, bookId) {
   container.querySelector("#btn-detail-read")?.addEventListener("click", openBookInReader);
 
   container.querySelector("#btn-detail-finished")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "أتممت القراءة",
       message: `هل أنت متأكد أنك أتممت قراءة هذا الكتاب «${book.title}»؟\nسيُحفظ في بياناتك وإحصائياتك ضمن الكتب التي قرأتها، ولن يُحذف الكتاب.`,
@@ -1687,27 +1695,35 @@ export async function renderBookDetail(container, ctx, bookId) {
       icon: "book-open-check"
     });
     if (!ok) return;
-    e.currentTarget.disabled = true;
-    await markBookFinished({ bookId: book.id, title: book.title, authorName: book.authorName });
-    e.currentTarget.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
-    ctx.refreshIcons(e.currentTarget);
+    btn.disabled = true;
+    try {
+      await markBookFinished({ bookId: book.id, title: book.title, authorName: book.authorName });
+    } catch (err) {
+      btn.disabled = false;
+      ctx.showToast(err?.message || "تعذر حفظ إتمام القراءة حالياً.", "danger");
+      return;
+    }
+    btn.innerHTML = `<i data-lucide="book-open-check"></i><span>تم إتمام قراءة هذا الكتاب</span>`;
+    ctx.refreshIcons(btn);
     ctx.showToast("حُفظ في إحصائياتك ضمن الكتب التي أتممت قراءتها.", "success");
   });
 
   container.querySelector("#btn-detail-fav")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
-    e.currentTarget.classList.toggle("active"); e.currentTarget.setAttribute("aria-pressed", e.currentTarget.classList.contains("active"));
+    btn.classList.toggle("active"); btn.setAttribute("aria-pressed", btn.classList.contains("active"));
     const added = await toggleFavoriteBook(book.id);
-    e.currentTarget.classList.toggle("active", added); e.currentTarget.setAttribute("aria-pressed", added);
+    btn.classList.toggle("active", added); btn.setAttribute("aria-pressed", added);
     syncContextualDock(added);
     ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
   });
 
   container.querySelector("#btn-detail-later")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     haptic("light");
-    e.currentTarget.classList.toggle("active"); e.currentTarget.setAttribute("aria-pressed", e.currentTarget.classList.contains("active"));
+    btn.classList.toggle("active"); btn.setAttribute("aria-pressed", btn.classList.contains("active"));
     const added = await toggleReadLaterBook(book.id);
-    e.currentTarget.classList.toggle("active", added); e.currentTarget.setAttribute("aria-pressed", added);
+    btn.classList.toggle("active", added); btn.setAttribute("aria-pressed", added);
     ctx.showToast(added ? "أُضيف إلى قائمة القراءة لاحقاً." : "أُزيل من قائمة القراءة لاحقاً.", "success", 1800);
   });
 
@@ -1744,6 +1760,8 @@ export async function renderBookDetail(container, ctx, bookId) {
         offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
         ctx.refreshIcons(offlineBtn);
         ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
+      } catch (err) {
+        ctx.showToast(err?.message || "تعذر حذف النسخة المحفوظة حالياً.", "danger");
       } finally {
         offlineBtn.disabled = false;
         offlineBtn.removeAttribute("aria-busy");
@@ -1952,7 +1970,7 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
   commentsSlot.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px;">
       <form id="form-book-comment" style="display:flex;flex-direction:column;gap:10px;">
-        <textarea id="input-book-comment" class="field-textarea" style="min-height:82px;" placeholder="اكتب رأيك أو استفسارك وناقش القرّاء..."></textarea>
+        <textarea id="input-book-comment" class="field-textarea" style="min-height:82px;" required placeholder="اكتب رأيك أو استفسارك وناقش القرّاء..."></textarea>
         <button type="submit" class="btn btn-primary btn-sm" style="align-self:flex-start;" id="btn-post-comment">
           <i data-lucide="send"></i>
           <span>انشر التعليق</span>
@@ -2108,7 +2126,8 @@ async function loadAndRenderBookInteractions(book, container, ctx) {
     }
     const input = commentsSlot.querySelector("#input-book-comment");
     const btn = commentsSlot.querySelector("#btn-post-comment");
-    if (!input.value.trim() || btn.disabled) return;
+    if (btn.disabled) return;
+    if (!input.value.trim()) { ctx.showToast("اكتب تعليقك أولاً.", "warning"); input.focus(); return; }
     const orig = btn.innerHTML;
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
@@ -2286,6 +2305,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
       url
     });
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط صفحة الكاتب.", "success");
+    else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
   };
 
   const handleToggleFollow = async () => {
@@ -2294,7 +2314,12 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
       return;
     }
     haptic("light");
-    isFollowing = await toggleFollowAuthor(author.id);
+    try {
+      isFollowing = await toggleFollowAuthor(author.id);
+    } catch (err) {
+      ctx.showToast(err?.message || "تعذر تحديث المتابعة حالياً.", "danger");
+      return;
+    }
     ctx.showToast(isFollowing ? `أصبحت تتابع ${author.name}.` : `تم إلغاء متابعة ${author.name}.`, "success", 2000);
     renderAuthorDetail(container, ctx, authorRef);
   };
@@ -2511,6 +2536,7 @@ export async function renderAuthorDetail(container, ctx, authorRef) {
         text: `«${target.content || target.text || ""}»\n— ${author.name}`
       });
       if (res.method === "clipboard") ctx.showToast("تم نسخ المقتطف للمشاركة.", "success");
+      else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
     });
   });
 }

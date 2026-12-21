@@ -6,7 +6,7 @@
  * ========================================================================== */
 
 import { db, doc, getDoc, getDocs, collection } from "./firebase-config.js";
-import { Store, getVisibleBooks } from "./core-sync.js";
+import { Store, getVisibleBooks, toggleFavoriteBook } from "./core-sync.js";
 
 function bundleBookIdsFromDoc(data) {
   const raw = data?.bookIds || data?.books || data?.items || data?.book_ids || [];
@@ -26,6 +26,23 @@ function bindBookCards(container, ctx) {
       ctx.navigate(`book/${encodeURIComponent(el.getAttribute("data-open-book"))}`);
     });
   });
+  container.querySelectorAll("[data-toggle-fav]").forEach((el) => {
+    el.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      if (el.disabled) return;
+      el.disabled = true;
+      try {
+        const added = await toggleFavoriteBook(el.getAttribute("data-toggle-fav"));
+        el.classList.toggle("active", added);
+        el.setAttribute("aria-pressed", String(added));
+        ctx.showToast(added ? "أُضيف إلى المفضلة." : "أُزيل من المفضلة.", "success", 2000);
+      } catch (err) {
+        ctx.showToast(err?.message || "تعذر تحديث المفضلة حالياً.", "danger");
+      } finally {
+        el.disabled = false;
+      }
+    });
+  });
   container.querySelectorAll("[data-open-author]").forEach((el) => {
     el.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -34,12 +51,16 @@ function bindBookCards(container, ctx) {
   });
 }
 
-function emptyState(ctx, icon, title, text) {
+function emptyState(ctx, icon, title, text, retry = false) {
   return `
     <div class="empty-state-card glass-surface">
       <div class="empty-state-icon"><i data-lucide="${icon}"></i></div>
       <h2 class="empty-state-title">${ctx.escapeHtml(title)}</h2>
       <p class="empty-state-text">${ctx.escapeHtml(text)}</p>
+      ${retry ? `<button type="button" class="btn btn-primary" data-deeplink-retry>
+        <i data-lucide="refresh-cw"></i>
+        <span>إعادة المحاولة</span>
+      </button>` : ""}
       <button type="button" class="btn btn-primary" data-deeplink-back>
         <i data-lucide="arrow-right"></i>
         <span>رجوع للاكتشاف</span>
@@ -47,10 +68,13 @@ function emptyState(ctx, icon, title, text) {
     </div>`;
 }
 
-function bindBack(container, ctx) {
+function bindBack(container, ctx, retryFn = null) {
   container.querySelector("[data-deeplink-back]")?.addEventListener("click", () =>
     ctx.goBack("discover")
   );
+  if (retryFn) {
+    container.querySelector("[data-deeplink-retry]")?.addEventListener("click", () => retryFn());
+  }
 }
 
 /** صفحة باكج: id إما معرّفات كتب مفصولة بفاصلة (تلقائي) أو معرّف باكج مخزّن،
@@ -70,6 +94,7 @@ export async function renderBundleView(container, ctx, id = "") {
   if (!rawId) {
     // قائمة الباكجات المخزّنة النشطة
     let bundles = [];
+    let bundlesLoadFailed = false;
     try {
       const snap = await getDocs(collection(db, "bundles"));
       bundles = snap.docs
@@ -81,10 +106,12 @@ export async function renderBundleView(container, ctx, id = "") {
             b.hidden !== true &&
             (!b.status || ["active", "published", "live"].includes(String(b.status).toLowerCase()))
         );
-    } catch (_) {}
+    } catch (_) { bundlesLoadFailed = true; }
     if (!bundles.length) {
-      container.innerHTML = emptyState(ctx, "gift", "لا باكجات متاحة حالياً", "ترقّب عروض وباكجات الدار قريباً.");
-      bindBack(container, ctx);
+      container.innerHTML = bundlesLoadFailed
+        ? emptyState(ctx, "wifi-off", "تعذر تحميل الباكجات", "تحقق من اتصالك ثم أعد المحاولة.", true)
+        : emptyState(ctx, "gift", "لا باكجات متاحة حالياً", "ترقّب عروض وباكجات الدار قريباً.");
+      bindBack(container, ctx, () => renderBundleView(container, ctx, id));
       ctx.refreshIcons(container);
       return;
     }
@@ -172,13 +199,14 @@ export async function renderPackagesView(container, ctx, packageId = "") {
   ]);
 
   let packages = [];
+  let packagesLoadFailed = false;
   try {
     const snap = await getDocs(collection(db, "packages"));
     packages = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((p) => p.active !== false && p.hidden !== true)
       .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
-  } catch (_) {}
+  } catch (_) { packagesLoadFailed = true; }
 
   const currentId = Store.subscription?.packageId || "";
   const highlighted = packages.find((p) => p.id === packageId) || null;
@@ -187,13 +215,15 @@ export async function renderPackagesView(container, ctx, packageId = "") {
     : packages;
 
   if (!ordered.length) {
-    container.innerHTML = emptyState(
-      ctx,
-      "crown",
-      "مزايا عضوية SAAD",
-      "تُدار عضويتك وتفعيل القراءة الكاملة من خلال حسابك في دار صفقات كتابية."
-    );
-    bindBack(container, ctx);
+    container.innerHTML = packagesLoadFailed
+      ? emptyState(ctx, "wifi-off", "تعذر تحميل الباقات", "تحقق من اتصالك ثم أعد المحاولة.", true)
+      : emptyState(
+          ctx,
+          "crown",
+          "مزايا عضوية SAAD",
+          "تُدار عضويتك وتفعيل القراءة الكاملة من خلال حسابك في دار صفقات كتابية."
+        );
+    bindBack(container, ctx, () => renderPackagesView(container, ctx, packageId));
     ctx.refreshIcons(container);
     return;
   }
