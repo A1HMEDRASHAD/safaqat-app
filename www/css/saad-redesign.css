@@ -2687,3 +2687,20 @@ html[data-sfq-theme="light"] .search-sort-sheet button::after{border-color:rgba(
 .search-sort-sheet button.is-active{background:rgba(196,50,75,.20);color:#EC6B7E}
 html[data-sfq-theme="light"] .search-sort-sheet button.is-active{color:#A3243A}
 .search-sort-sheet button.is-active::after{border-color:#C4324B;background:radial-gradient(circle,#C4324B 0 5px,transparent 6px)}
+
+/* ترتيب البحث والصوت الذكي 2026-12-21: النتائج أولاً، الفلاتر والسجل آخراً، زجاج شفاف */
+.search-page .search-results{padding-top:8px}
+.search-page .search-tools{margin-top:4px;padding-bottom:calc(96px + var(--safe-bottom,0px))}
+.search-page .filter-chip,.search-page .search-filter-chip,.search-page .search-recent-chip,.search-page .hashtag-btn,.search-page .search-tag-pill,.search-page .search-mini-btn,.search-page .search-quick-tile,.search-page .ss-term,.search-page .ss-author-card,.search-page .ss-book-card,.search-page .smart-result-row,.search-settings-btn,.search-sort-btn,#btn-search-load-more,.search-voice-lang-chip{background:rgba(255,255,255,.08)!important;backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);border:1px solid rgba(245,236,230,.18)!important;box-shadow:0 6px 20px rgba(0,0,0,.14)}
+html[data-sfq-theme="light"] .search-page .filter-chip,html[data-sfq-theme="light"] .search-page .search-filter-chip,html[data-sfq-theme="light"] .search-page .search-recent-chip,html[data-sfq-theme="light"] .search-page .hashtag-btn,html[data-sfq-theme="light"] .search-page .search-tag-pill,html[data-sfq-theme="light"] .search-page .search-mini-btn,html[data-sfq-theme="light"] .search-page .search-quick-tile,html[data-sfq-theme="light"] .search-page .ss-term,html[data-sfq-theme="light"] .search-page .ss-author-card,html[data-sfq-theme="light"] .search-page .ss-book-card,html[data-sfq-theme="light"] .search-page .smart-result-row,html[data-sfq-theme="light"] .search-settings-btn,html[data-sfq-theme="light"] .search-sort-btn,html[data-sfq-theme="light"] #btn-search-load-more,html[data-sfq-theme="light"] .search-voice-lang-chip{background:rgba(255,255,255,.38)!important;border-color:rgba(255,255,255,.65)!important;box-shadow:0 6px 20px rgba(33,20,23,.08)}
+.search-page .search-filter-chip.is-active,.search-voice-lang-chip.is-active{background:rgba(196,50,75,.55)!important;border-color:rgba(255,255,255,.35)!important;color:#FFF8F4!important;backdrop-filter:blur(18px) saturate(190%);-webkit-backdrop-filter:blur(18px) saturate(190%)}
+.search-page .search-filter-card,.search-empty-panel .search-discover-section{background:rgba(36,26,30,.34)!important;backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%)}
+html[data-sfq-theme="light"] .search-page .search-filter-card,html[data-sfq-theme="light"] .search-empty-panel .search-discover-section{background:rgba(255,255,255,.34)!important}
+/* الشريط العائم: زجاج شفاف قدر المستطاع، ولا شريط خلفه نهائياً */
+body.is-search-page .search-page .search-bar-row.search-bottom-bar{background:transparent!important;border:none!important;box-shadow:none!important;outline:none!important}
+body.is-search-page .search-page .search-bar-row.search-bottom-bar::before,body.is-search-page .search-page .search-bar-row.search-bottom-bar::after{content:none!important;display:none!important;background:none!important}
+.search-bottom-bar .search-field-shell{background:rgba(36,26,30,.32)!important;backdrop-filter:blur(28px) saturate(190%);-webkit-backdrop-filter:blur(28px) saturate(190%);border:1px solid rgba(245,236,230,.28)!important;box-shadow:0 10px 30px rgba(0,0,0,.20)}
+html[data-sfq-theme="light"] .search-bottom-bar .search-field-shell{background:rgba(255,255,255,.36)!important;border-color:rgba(255,255,255,.72)!important;box-shadow:0 10px 30px rgba(33,20,23,.12)}
+.search-voice-lang-setting{flex-wrap:wrap;cursor:default}
+.search-voice-lang-row{justify-content:flex-end}
+.search-voice-lang-chip{min-height:38px;padding-inline:14px;font-size:.85rem}

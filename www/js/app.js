@@ -1459,6 +1459,29 @@ function renderSmartSearchResults() {
         </section>
 
         ${
+          popularTags.length
+            ? `
+          <section class="search-discover-section search-tags-divider" aria-label="وسوم رائجة">
+            <div class="search-section-head">
+              <strong class="search-section-title">وسوم رائجة</strong>
+            </div>
+            <div class="search-chips-wrap search-chips-scroll">
+              ${popularTags
+                .map(
+                  (t) => `
+                <button type="button" class="filter-chip search-tag-pill" data-search-tag="${escapeHtml(t)}">
+                  <i data-lucide="hash"></i>
+                  <span>${escapeHtml(t)}</span>
+                </button>
+              `
+                )
+                .join("")}
+            </div>
+          </section>
+        `
+            : ""
+        }
+        ${
           recents.length
             ? `
           <section class="search-discover-section" aria-label="عمليات بحث أخيرة">
@@ -1481,29 +1504,6 @@ function renderSmartSearchResults() {
                   </button>
                 </span>`;
                 })
-                .join("")}
-            </div>
-          </section>
-        `
-            : ""
-        }
-        ${
-          popularTags.length
-            ? `
-          <section class="search-discover-section search-tags-divider" aria-label="وسوم رائجة">
-            <div class="search-section-head">
-              <strong class="search-section-title">وسوم رائجة</strong>
-            </div>
-            <div class="search-chips-wrap search-chips-scroll">
-              ${popularTags
-                .map(
-                  (t) => `
-                <button type="button" class="filter-chip search-tag-pill" data-search-tag="${escapeHtml(t)}">
-                  <i data-lucide="hash"></i>
-                  <span>${escapeHtml(t)}</span>
-                </button>
-              `
-                )
                 .join("")}
             </div>
           </section>
@@ -2163,69 +2163,269 @@ function bindGlobalEvents() {
     saveSaadSearchSettings({ ...getSaadSearchSettings(), showTrending: e.target.checked });
     renderSmartSearchResults();
   });
-  // الكتابة بالصوت في شريط البحث السفلي (سامسونج): تعرّف كلام المتصفح إن توفر
-  let saadSpeechRecognition = null;
-  document.getElementById("btn-search-voice")?.addEventListener("click", (e) => {
-    const btn = e.currentTarget;
+  // الكتابة بالصوت الذكية في بحث SAAD — سجل لغات قابل للتوسع:
+  // لإضافة لغة جديدة مستقبلاً أضف سطراً واحداً هنا فقط، فيظهر في ضبط البحث
+  // ويعمل في الكشف التلقائي وسلسلة البدائل دون أي إعادة بناء.
+  const SAAD_VOICE_LANGUAGES = [
+    { code: "ar-YE", label: "العربية", short: "عربي", fallbacks: ["ar-SA", "ar"] },
+    { code: "en-US", label: "English", short: "EN", fallbacks: ["en-GB", "en"] },
+    { code: "tr-TR", label: "Türkçe", short: "TR", fallbacks: ["tr"] }
+  ];
+  const voiceLangPref = () => {
+    try { return localStorage.getItem("saad-voice-lang") || "auto"; } catch (_) { return "auto"; }
+  };
+  const detectVoiceLanguage = () => {
+    const pref = voiceLangPref();
+    if (pref !== "auto" && SAAD_VOICE_LANGUAGES.some((l) => l.code === pref)) return pref;
+    // تلقائي: خط النص الحالي، ثم آخر لغة نجحت، ثم لغة الواجهة، ثم لغات الجهاز
+    const text = els.searchInput?.value || "";
+    if (/[\u0600-\u06FF]/.test(text)) return "ar-YE";
+    if (/[ğşıİĞŞ]/.test(text)) return "tr-TR";
+    if (/[a-zA-Z]/.test(text)) return "en-US";
+    try {
+      const last = localStorage.getItem("saad-voice-last-lang");
+      if (last && SAAD_VOICE_LANGUAGES.some((l) => l.code === last)) return last;
+    } catch (_) {}
+    const ui = (document.documentElement.lang || "").toLowerCase();
+    const byUi = SAAD_VOICE_LANGUAGES.find((l) => l.code.toLowerCase().startsWith(ui.split("-")[0]));
+    if (byUi) return byUi.code;
+    for (const nav of navigator.languages || [navigator.language]) {
+      const hit = SAAD_VOICE_LANGUAGES.find((l) => l.code.toLowerCase().startsWith(String(nav).toLowerCase().split("-")[0]));
+      if (hit) return hit.code;
+    }
+    return SAAD_VOICE_LANGUAGES[0].code;
+  };
+  const voiceLangChain = (startCode) => {
+    const entry = SAAD_VOICE_LANGUAGES.find((l) => l.code === startCode) || SAAD_VOICE_LANGUAGES[0];
+    const chain = [entry.code, ...(entry.fallbacks || [])];
+    for (const l of SAAD_VOICE_LANGUAGES) if (!chain.includes(l.code)) chain.push(l.code);
+    return chain;
+  };
+  const voiceLangLabel = (code) =>
+    SAAD_VOICE_LANGUAGES.find((l) => l.code === code)?.label || code;
+  // اختيار لغة الصوت في ضبط البحث: كبسولات تتولد من السجل نفسه
+  const renderVoiceLangChips = () => {
+    const row = document.getElementById("search-voice-lang-row");
+    if (!row) return;
+    const pref = voiceLangPref();
+    const options = [{ code: "auto", label: "تلقائي" }, ...SAAD_VOICE_LANGUAGES];
+    row.innerHTML = options.map((l) =>
+      `<button type="button" class="filter-chip search-filter-chip search-voice-lang-chip${pref === l.code ? " is-active" : ""}" data-voice-lang="${l.code}" aria-pressed="${pref === l.code}"><span>${l.label}</span></button>`
+    ).join("");
+    row.querySelectorAll("[data-voice-lang]").forEach((chip) => chip.addEventListener("click", () => {
+      try { localStorage.setItem("saad-voice-lang", chip.getAttribute("data-voice-lang")); } catch (_) {}
+      renderVoiceLangChips();
+      const code = chip.getAttribute("data-voice-lang");
+      showToast(code === "auto" ? "لغة الصوت: تلقائي، نتعرفها من كلامك وسياقك." : `لغة الصوت: ${voiceLangLabel(code)}`, "default", 2200);
+    }));
+  };
+  renderVoiceLangChips();
+
+  let saadVoiceSession = null;
+  const voiceBtn = document.getElementById("btn-search-voice");
+  const setVoiceUi = (listening, langCode) => {
+    if (!voiceBtn) return;
+    voiceBtn.classList.toggle("is-listening", listening);
+    voiceBtn.setAttribute("aria-pressed", String(listening));
+    voiceBtn.setAttribute("aria-label", listening ? "إيقاف الكتابة بالصوت" : "الكتابة بالصوت");
+    voiceBtn.title = listening
+      ? `أستمع الآن (${voiceLangLabel(langCode)})، اضغط للإيقاف`
+      : "الكتابة بالصوت";
+  };
+  const applyVoiceText = (session, interim) => {
+    const parts = [session.baseText, session.finalText, interim].map((s) => (s || "").trim()).filter(Boolean);
+    els.searchInput.value = parts.join(" ");
+    els.btnClearSearch?.classList.toggle("hidden", !els.searchInput.value);
+    searchState.limit = SAAD_SEARCH_STEP;
+    syncSaadSearchUrl();
+    renderSmartSearchResults();
+  };
+  const endVoiceSession = (session, { focus = true } = {}) => {
+    if (saadVoiceSession === session) saadVoiceSession = null;
+    clearTimeout(session.silenceTimer);
+    setVoiceUi(false, session.lang);
+    const q = els.searchInput.value.trim();
+    if (q && session.gotFinal) recordRecentSearch(q).catch(() => {});
+    if (focus) els.searchInput.focus({ preventScroll: true });
+  };
+  const stopVoiceSession = (session) => {
+    session.wantListening = false;
+    clearTimeout(session.silenceTimer);
+    try { session.rec?.stop(); } catch (_) {}
+    // إن لم يصل حدث end سريعاً نغلق الواجهة بأنفسنا حتى لا تعلق
+    setTimeout(() => { if (saadVoiceSession === session) endVoiceSession(session); }, 600);
+  };
+  const armSilenceTimer = (session) => {
+    clearTimeout(session.silenceTimer);
+    session.silenceTimer = setTimeout(() => {
+      if (session.wantListening) {
+        showToast("توقف الاستماع لعدم سماع كلام، اضغط الميكروفون للاستكمال.", "default", 2600);
+        stopVoiceSession(session);
+      }
+    }, 7000);
+  };
+  const voiceErrorMessage = (err) => ({
+    "not-allowed": "الميكروفون محظور لهذا الموقع. اسمح به من إعدادات المتصفح بجانب شريط العنوان ثم حاول، أو استخدم ميكروفون لوحة المفاتيح.",
+    "service-not-allowed": "خدمة التعرف على الصوت محظورة في هذا المتصفح. جرّب Chrome أو استخدم ميكروفون لوحة المفاتيح.",
+    "audio-capture": "الميكروفون مشغول أو غير متاح الآن. أغلق أي تطبيق يستخدمه ثم حاول مرة أخرى.",
+    "network": "تعذر الوصول لخدمة التعرف على الصوت، تحقق من الاتصال ثم حاول مرة أخرى.",
+    "no-speech": "لم أسمع كلاماً واضحاً، قرّب الهاتف وتحدث ثم حاول مرة أخرى.",
+    "language-not-supported": "هذه اللغة غير مدعومة صوتياً في متصفحك، جرّب لغة أخرى من ضبط البحث.",
+    "aborted": ""
+  }[err] || "تعذر التعرف على الصوت، حاول مرة أخرى.");
+
+  const startVoiceRecognition = async (session) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      showToast("الكتابة بالصوت غير متاحة في هذا المتصفح، اكتب بحثك أو استخدم ميكروفون لوحة المفاتيح.", "warning", 3600);
+    const lang = session.chain[session.chainIndex];
+    session.lang = lang;
+    const rec = new Recognition();
+    session.rec = rec;
+    rec.lang = lang;
+    rec.interimResults = true;      // نتائج جزئية حية أثناء الكلام
+    rec.continuous = true;          // جلسة ممتدة مع إيقاف/استكمال يدوي
+    rec.maxAlternatives = 3;        // بدائل نختار أوثقها
+    // معالجة على الجهاز إن توفرت حزمة اللغة (Chrome 139+): أسرع وأكثر خصوصية،
+    // وإن لم تتوفر يبقى التعرف السحابي للمتصفح كما هو دون تعطيل.
+    try {
+      if (typeof Recognition.available === "function") {
+        const status = await Recognition.available({ langs: [lang], processLocally: true });
+        if (status === "available") rec.processLocally = true;
+        else if (status === "downloadable" && typeof Recognition.install === "function") {
+          Recognition.install({ langs: [lang], processLocally: true }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+    // انحياز سياقي لمصطلحات البحث الأخيرة والرائجة إن دعمها المتصفح
+    try {
+      if (typeof window.SpeechRecognitionPhrase === "function" && "phrases" in rec) {
+        const terms = [...document.querySelectorAll(".search-recent-term span, .search-tag-pill span")]
+          .map((el) => el.textContent.trim()).filter(Boolean).slice(0, 20);
+        if (terms.length) rec.phrases = terms.map((t) => new window.SpeechRecognitionPhrase(t, 2));
+      }
+    } catch (_) {}
+    rec.onresult = (ev) => {
+      session.gotResult = true;
+      armSilenceTimer(session);
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const result = ev.results[i];
+        let best = result[0];
+        for (let a = 1; a < result.length; a++) {
+          if ((result[a].confidence || 0) > (best.confidence || 0)) best = result[a];
+        }
+        const text = (best?.transcript || "").trim();
+        if (!text) continue;
+        if (result.isFinal) {
+          session.gotFinal = true;
+          try { localStorage.setItem("saad-voice-last-lang", session.chain[0]); } catch (_) {}
+          const cmd = text.replace(/[.!؟?،,]/g, "").trim().toLowerCase();
+          if (["امسح", "مسح", "clear", "sil", "temizle"].includes(cmd)) {
+            session.baseText = ""; session.finalText = "";
+            applyVoiceText(session, "");
+            continue;
+          }
+          if (["ابحث", "بحث", "search", "ara"].includes(cmd)) { stopVoiceSession(session); continue; }
+          session.finalText = [session.finalText, text].filter(Boolean).join(" ");
+        } else {
+          interim = [interim, text].filter(Boolean).join(" ");
+        }
+      }
+      applyVoiceText(session, interim);
+    };
+    rec.onspeechstart = () => { voiceBtn?.style.setProperty("--voice-level", "0.9"); armSilenceTimer(session); };
+    rec.onspeechend = () => voiceBtn?.style.setProperty("--voice-level", "0.35");
+    rec.onerror = (ev) => {
+      const err = ev.error || "";
+      // لغة غير مدعومة: نجرّب التالية في السلسلة تلقائياً دون إزعاج المستخدم
+      if (err === "language-not-supported" && session.wantListening && session.chainIndex < session.chain.length - 1) {
+        session.chainIndex += 1;
+        session.rec = null;
+        startVoiceRecognition(session).catch(() => {});
+        return;
+      }
+      if (err === "no-speech" && session.wantListening && !session.gotResult && session.restarts < 2) {
+        session.restarts += 1;
+        return; // onend سيعيد التشغيل
+      }
+      session.wantListening = false;
+      const msg = voiceErrorMessage(err);
+      if (msg) showToast(msg, "warning", 4200);
+      if (err === "not-allowed" || err === "service-not-allowed") els.searchInput.focus({ preventScroll: true });
+    };
+    rec.onend = () => {
+      voiceBtn?.style.removeProperty("--voice-level");
+      if (saadVoiceSession !== session) return;
+      // المتصفح ينهي الجلسة من نفسه أحياناً: نستكمل ما دام المستخدم يريد الاستماع
+      if (session.wantListening && session.restarts < 6) {
+        session.restarts += 1;
+        session.baseText = els.searchInput.value.trim();
+        session.finalText = "";
+        setTimeout(() => { if (session.wantListening) startVoiceRecognition(session).catch(() => endVoiceSession(session)); }, 250);
+        return;
+      }
+      endVoiceSession(session);
+    };
+    setVoiceUi(true, lang);
+    armSilenceTimer(session);
+    rec.start();
+  };
+
+  voiceBtn?.addEventListener("click", async () => {
+    if (saadVoiceSession?.wantListening) { stopVoiceSession(saadVoiceSession); return; }
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    // جسر أندرويد الأصلي في APK إن وفر التعرف لاحقاً: نفس الزر ونفس التجربة
+    const native = window.Capacitor?.Plugins?.SaadNative;
+    if (!Recognition && typeof native?.startSpeechRecognition === "function") {
+      try {
+        const lang = detectVoiceLanguage();
+        setVoiceUi(true, lang);
+        const res = await native.startSpeechRecognition({ lang, interimResults: true });
+        const text = String(res?.transcript || res?.text || "").trim();
+        if (text) {
+          els.searchInput.value = text;
+          searchState.limit = SAAD_SEARCH_STEP;
+          syncSaadSearchUrl();
+          renderSmartSearchResults();
+          recordRecentSearch(text).catch(() => {});
+        }
+      } catch (_) {
+        showToast("تعذر التعرف على الصوت في التطبيق، استخدم ميكروفون لوحة المفاتيح.", "warning", 3600);
+      } finally { setVoiceUi(false, detectVoiceLanguage()); }
       return;
     }
-    if (saadSpeechRecognition) { saadSpeechRecognition.stop(); return; }
-    const rec = new Recognition();
-    saadSpeechRecognition = rec;
-    rec.lang = document.documentElement.lang?.startsWith("tr") ? "tr-TR"
-      : document.documentElement.lang?.startsWith("en") ? "en-US" : "ar-SA";
-    rec.interimResults = true;
-    rec.continuous = false;
-    btn.classList.add("is-listening");
-    btn.setAttribute("aria-pressed", "true");
-    let voiceStream = null, voiceCtx = null, voiceRaf = 0;
-    navigator.mediaDevices?.getUserMedia?.({ audio: true }).then((stream) => {
-      voiceStream = stream;
-      voiceCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const analyser = voiceCtx.createAnalyser(); analyser.fftSize = 256;
-      voiceCtx.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        analyser.getByteTimeDomainData(data);
-        let sum = 0; for (const v of data) sum += (v - 128) ** 2;
-        const level = Math.min(1, Math.sqrt(sum / data.length) / 42);
-        btn.style.setProperty("--voice-level", level.toFixed(3));
-        voiceRaf = requestAnimationFrame(tick);
-      };
-      tick();
-    }).catch(() => {});
-    rec.__stopVoiceMeter = () => {
-      cancelAnimationFrame(voiceRaf);
-      voiceStream?.getTracks().forEach((t) => t.stop());
-      voiceCtx?.close().catch(() => {});
-      btn.style.removeProperty("--voice-level");
+    if (!Recognition) {
+      // بديل عملي: نركز حقل البحث لتظهر لوحة المفاتيح بميكروفونها (سامسونج/Gboard)
+      els.searchInput.focus({ preventScroll: false });
+      showToast("هذا المتصفح لا يوفر التعرف على الصوت داخل الصفحة. استخدم ميكروفون لوحة المفاتيح الظاهرة الآن، أو افتح SAAD في Chrome.", "warning", 5200);
+      return;
+    }
+    if (!window.isSecureContext) {
+      showToast("الكتابة بالصوت تحتاج اتصالاً آمناً HTTPS.", "warning", 3600);
+      return;
+    }
+    try {
+      const perm = await navigator.permissions?.query?.({ name: "microphone" });
+      if (perm?.state === "denied") {
+        showToast(voiceErrorMessage("not-allowed"), "warning", 5200);
+        els.searchInput.focus({ preventScroll: true });
+        return;
+      }
+    } catch (_) {}
+    const startLang = detectVoiceLanguage();
+    const session = {
+      rec: null, wantListening: true, chain: voiceLangChain(startLang), chainIndex: 0,
+      lang: startLang, baseText: els.searchInput.value.trim(), finalText: "",
+      restarts: 0, gotResult: false, gotFinal: false, silenceTimer: 0
     };
-    rec.onresult = (ev) => {
-      const transcript = [...ev.results].map((r) => r[0]?.transcript || "").join(" ").trim();
-      if (!transcript) return;
-      els.searchInput.value = transcript;
-      searchState.limit = SAAD_SEARCH_STEP;
-      syncSaadSearchUrl();
-      renderSmartSearchResults();
-      if (ev.results[ev.results.length - 1]?.isFinal) recordRecentSearch(transcript).catch(() => {});
-    };
-    const done = () => {
-      rec.__stopVoiceMeter?.();
-      saadSpeechRecognition = null;
-      btn.classList.remove("is-listening");
-      btn.setAttribute("aria-pressed", "false");
-      els.searchInput.focus();
-    };
-    rec.onend = done;
-    rec.onerror = (ev) => {
-      if (ev.error !== "aborted") showToast("تعذر التعرف على الصوت، حاول مرة أخرى.", "warning", 3000);
-      done();
-    };
-    try { rec.start(); showToast("تحدث الآن، نكتب بحثك صوتياً…", "default", 2400); }
-    catch (_) { done(); }
+    saadVoiceSession = session;
+    try {
+      await startVoiceRecognition(session);
+      showToast(`تحدث الآن (${voiceLangLabel(startLang)})، نكتب بحثك صوتياً… اضغط الميكروفون للإيقاف.`, "default", 2600);
+    } catch (_) {
+      session.wantListening = false;
+      endVoiceSession(session);
+      showToast("تعذر بدء الكتابة بالصوت، حاول مرة أخرى.", "warning", 3200);
+    }
   });
   // الشريط السفلي العائم يرتفع فوق لوحة المفاتيح بدل أن يختفي خلفها
   const syncSearchBottomBar = () => {

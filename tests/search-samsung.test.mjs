@@ -40,4 +40,21 @@ assert.equal(rankSearchItems(pool, "تعز")[0].item.title, "يمنستان");
 assert.ok(!/body\.is-search-page \.app-shell\{display:none/.test(css), "app-shell must not be hidden on search page");
 assert.match(css, /body\.is-search-page \.app-shell\{padding-bottom:0/);
 
+
+// الصوت الذكي: سجل لغات قابل للتوسع، كشف تلقائي، بدائل، إيقاف/استكمال، بلا تيار ميكروفون منافس
+for (const keep of ["SAAD_VOICE_LANGUAGES", "detectVoiceLanguage", "voiceLangChain", "search-voice-lang-row",
+  "interimResults = true", "continuous = true", "maxAlternatives = 3", "processLocally",
+  "language-not-supported", "not-allowed", "audio-capture", "startSpeechRecognition", "saad-voice-lang"]) {
+  assert.ok(js.includes(keep) || html.includes(keep), `voice feature ${keep}`);
+}
+assert.ok(!js.includes("getUserMedia"), "voice meter must not compete with recognition for the mic");
+assert.ok(html.includes('id="search-voice-lang-row"') && html.includes("لغة الكتابة بالصوت"));
+// ترتيب الصفحة: النتائج أولاً، الفلاتر تحت، والسجل آخر لوحة الفراغ
+assert.ok(html.indexOf('id="smart-global-results"') < html.indexOf('class="search-tools"'), "results before filters");
+assert.ok(js.indexOf('aria-label="وسوم رائجة"') < js.indexOf('aria-label="عمليات بحث أخيرة"'), "history last");
+// زجاج شفاف: كبسولات وشريط عائم بلا شريط خلفه
+assert.match(css, /\.search-bottom-bar \.search-field-shell\{background:rgba\(36,26,30,\.32\)!important;backdrop-filter:blur\(28px\)/);
+assert.match(css, /search-bottom-bar::before,body\.is-search-page \.search-page \.search-bar-row\.search-bottom-bar::after\{content:none!important/);
+assert.match(css, /\.search-voice-lang-chip\.is-active\{background:rgba\(196,50,75,\.55\)!important/);
+
 console.log("saad samsung search OK");

@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="./css/sfq-field.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-card.css?v=1" />
   <link rel="stylesheet" href="./css/sfq-tokens.css?v=1" />
-  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221searchfix1" />
+  <link rel="stylesheet" href="./css/saad-redesign.css?v=20261221voice1" />
   <link rel="stylesheet" href="./css/smart-banner.css?v=20261221glass1" />
 </head>
 <body class="saad-body">
@@ -165,6 +165,10 @@
           <span>ضبط البحث</span>
         </button>
       </div>
+      <div id="smart-global-results" class="search-results"></div>
+      <div id="search-load-more-wrap" class="search-load-more-wrap hidden">
+        <button type="button" id="btn-search-load-more" class="filter-chip"><span>عرض المزيد</span></button>
+      </div>
       <div class="search-tools" aria-label="أدوات البحث">
         <div class="search-filter-card">
           <div class="search-filter-group">
@@ -220,10 +224,6 @@
           </div>
         </div>
       </div>
-      <div id="smart-global-results" class="search-results"></div>
-      <div id="search-load-more-wrap" class="search-load-more-wrap hidden">
-        <button type="button" id="btn-search-load-more" class="filter-chip"><span>عرض المزيد</span></button>
-      </div>
       <div id="search-settings-sheet" class="search-settings-sheet hidden" role="dialog" aria-modal="false" aria-label="ضبط البحث">
         <div class="search-settings-head">
           <strong>ضبط البحث</strong>
@@ -239,6 +239,10 @@
           <span>إظهار الأكثر بحثاً عنها</span>
           <input type="checkbox" id="search-setting-trending" class="search-switch" checked />
         </label>
+        <div class="search-setting-row search-voice-lang-setting">
+          <span>لغة الكتابة بالصوت</span>
+          <div id="search-voice-lang-row" class="search-chip-wrap search-voice-lang-row" role="group" aria-label="لغة الكتابة بالصوت"></div>
+        </div>
       </div>
       <div class="search-bar-row search-bottom-bar">
         <div class="search-field-shell">
@@ -272,7 +276,7 @@
   <!-- حاوية الإشعارات العائمة الهادئة -->
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./js/app.js?v=20261221pod1"></script>
+  <script type="module" src="./js/app.js?v=20261221voice1"></script>
   <script>window.SAFAQAT_ASSISTANT={mode:"app"}</script>
   <script src="./js/assistant-profile-brain.js" defer></script>
   <script src="./js/assistant.js?v=20261221nopose1" defer></script>
