@@ -1954,6 +1954,8 @@ function patchGradleFiles() {
     "-keep class com.google.android.play.** { *; }",
     "-dontwarn com.google.firebase.**",
     "-dontwarn com.google.android.gms.**",
+    "# مزود Facebook Auth الاختياري غير مستخدم في تطبيق ص",
+    "-dontwarn com.facebook.**",
     "-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*",
     ""
   ].join("\n"), "utf8");
