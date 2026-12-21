@@ -2575,3 +2575,12 @@ button.stat-pill{cursor:pointer;font:inherit}
 .book-cover-actions .book-status-floating.is-browse{background:rgba(120,72,20,.94);color:#FFF8F4}
 .book-cover-actions .book-status-floating.is-locked{background:rgba(155,28,28,.94);color:#FFF8F4}
 .book-cover-actions .book-fav-floating.is-fav{background:var(--crimson-primary,#A3243A);color:#fff}
+
+/* إصلاح معاينة سريعة 2026-12-21: بطاقة الحالة لا تفيض ولا تمرير أفقي */
+.sheet-body:has(.quick-peek-head){overflow-x:hidden;max-width:100%}
+.quick-peek-head,.quick-peek-meta,.quick-peek-tags,.quick-peek-desc,.quick-peek-actions{max-width:100%;min-width:0;box-sizing:border-box}
+.quick-peek-tags .stat-pill{white-space:normal;flex:0 1 auto;max-width:100%;overflow-wrap:break-word;text-align:center;line-height:1.45;padding:5px 10px;font-size:.78rem;border-radius:14px}
+.quick-peek-actions>.stat-pill{white-space:normal;flex:0 1 auto;width:100%;max-width:100%;box-sizing:border-box;overflow-wrap:break-word;line-height:1.5;padding:10px 12px!important;font-size:.86rem;border-radius:16px}
+.quick-peek-desc{overflow-x:hidden;overflow-wrap:break-word}
+.quick-peek-actions .btn,.quick-peek-actions .icon-btn{min-width:0}
+@media (max-width:400px){.quick-peek-head{gap:12px}.quick-peek-cover{width:88px;height:128px}}
