@@ -635,6 +635,9 @@ import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.content.pm.ShortcutInfoCompat;
+import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -676,6 +679,11 @@ public class SaadNativePlugin extends Plugin {
     private static final long MAX_IMPORT_BYTES = 250L * 1024 * 1024; // Task 5: streamed to private storage, never RAM/base64
     private static volatile SaadNativePlugin activeInstance = null;
     private static volatile JSObject pendingFilePayload = null;
+    /* Task 6: pending deep link (cold start) + dynamic shortcut state */
+    private static volatile JSObject pendingDeepLink = null;
+    private static volatile String lastDeepLinkUrl = "";
+    private static final java.util.List<JSObject> dynamicShortcutState =
+        java.util.Collections.synchronizedList(new java.util.ArrayList<>());
     private static volatile boolean cloudShieldActive = false;
     private static volatile String cloudShieldBookId = "";
     private java.util.function.Consumer<Integer> recordingCallback = null;
@@ -1643,6 +1651,95 @@ public class SaadNativePlugin extends Plugin {
         });
     }
 
+
+    /* Task 6: App Links pending queue + dynamic icon shortcuts.
+       File intents (Task 5) are handled first and never reach here. */
+    @PluginMethod
+    public void consumePendingDeepLink(PluginCall call) {
+        JSObject payload = pendingDeepLink;
+        pendingDeepLink = null;
+        if (payload != null) call.resolve(payload);
+        else { JSObject e = new JSObject(); e.put("hasLink", false); call.resolve(e); }
+    }
+    @PluginMethod
+    public void setDynamicShortcuts(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            org.json.JSONArray arr = call.getArray("shortcuts");
+            java.util.List<ShortcutInfoCompat> list = new java.util.ArrayList<>();
+            dynamicShortcutState.clear();
+            int count = arr == null ? 0 : Math.min(arr.length(), 2);
+            for (int i = 0; i < count; i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                String id = o.optString("id", "dynamic_" + i);
+                String uri = o.optString("uri", "");
+                if (uri.isEmpty() || !uri.startsWith("saad://")) continue;
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                intent.setPackage(ctx.getPackageName());
+                intent.putExtra("saad_shortcut_uri", uri);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                int iconRes = ctx.getResources().getIdentifier(
+                    o.optString("icon", "ic_shortcut_continue_book"), "drawable", ctx.getPackageName());
+                ShortcutInfoCompat.Builder b = new ShortcutInfoCompat.Builder(ctx, id)
+                    .setShortLabel(o.optString("shortLabel", "SAAD"))
+                    .setLongLabel(o.optString("longLabel", o.optString("shortLabel", "SAAD")))
+                    .setRank(o.optInt("rank", i))
+                    .setIntent(intent);
+                if (iconRes != 0) b.setIcon(IconCompat.createWithResource(ctx, iconRes));
+                list.add(b.build());
+                JSObject st = new JSObject();
+                st.put("id", id); st.put("shortLabel", o.optString("shortLabel", ""));
+                st.put("longLabel", o.optString("longLabel", "")); st.put("uri", uri);
+                dynamicShortcutState.add(st);
+            }
+            boolean ok = ShortcutManagerCompat.setDynamicShortcuts(ctx, list);
+            JSObject r = new JSObject(); r.put("ok", ok); r.put("count", list.size());
+            call.resolve(r);
+        } catch (Exception e) { call.reject("shortcuts failed"); }
+    }
+    @PluginMethod
+    public void clearDynamicShortcuts(PluginCall call) {
+        try { ShortcutManagerCompat.removeAllDynamicShortcuts(getContext()); } catch (Exception ignored) {}
+        dynamicShortcutState.clear();
+        JSObject r = new JSObject(); r.put("ok", true); call.resolve(r);
+    }
+    @PluginMethod
+    public void getShortcutsDiagnostics(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("activeDynamicShortcutsCount", dynamicShortcutState.size());
+        JSArray ids = new JSArray();
+        synchronized (dynamicShortcutState) {
+            for (JSObject st : dynamicShortcutState) ids.put(st);
+        }
+        r.put("dynamicShortcuts", ids);
+        r.put("lastDeepLink", lastDeepLinkUrl);
+        r.put("hasPendingDeepLink", pendingDeepLink != null);
+        call.resolve(r);
+    }
+    private void emitDeepLink(JSObject payload) {
+        Activity act = getActivity();
+        if (act == null) { pendingDeepLink = payload; return; }
+        act.runOnUiThread(() -> {
+            JSObject d = new JSObject();
+            d.put("type", "deepLinkReceived");
+            d.put("url", payload.optString("url", ""));
+            d.put("source", payload.optString("source", ""));
+            notifyListeners("nativeEvent", d);
+        });
+    }
+    private static void queueDeepLink(Activity activity, String url, String source, boolean isColdStart) {
+        if (url == null || url.isEmpty()) return;
+        lastDeepLinkUrl = url;
+        JSObject payload = new JSObject();
+        payload.put("hasLink", true);
+        payload.put("url", url);
+        payload.put("source", source);
+        payload.put("timestamp", System.currentTimeMillis());
+        SaadNativePlugin inst = activeInstance;
+        if (isColdStart || inst == null) pendingDeepLink = payload;
+        else inst.emitDeepLink(payload);
+    }
+
     public static void handleIntentFromActivity(Activity activity, Intent intent, boolean isColdStart) {
         if (activity == null || intent == null) return;
 
@@ -1661,12 +1758,26 @@ public class SaadNativePlugin extends Plugin {
             }
         }
 
+        /* Task 6: shortcut extra / deep link, only after the Task 5 file
+           check below decides this is not an incoming file. */
+        String shortcutUri = intent.getStringExtra("saad_shortcut_uri");
+        if (shortcutUri != null && !shortcutUri.isEmpty()) {
+            queueDeepLink(activity, shortcutUri, "shortcut", isColdStart);
+            return;
+        }
         if (uri == null) return;
 
         String scheme = uri.getScheme();
         if (scheme == null) return;
         String lowerScheme = scheme.toLowerCase(Locale.ROOT);
         if (!"content".equals(lowerScheme) && !"file".equals(lowerScheme)) {
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            boolean ours = "saad".equals(lowerScheme)
+                || ("https".equals(lowerScheme) && (host.equals("safaqatkitabiya.com")
+                    || host.equals("www.safaqatkitabiya.com")
+                    || host.equals("app.safaqatkitabiya.com")));
+            if (ours) queueDeepLink(activity, uri.toString(),
+                "saad".equals(lowerScheme) ? "custom_scheme" : "app_link", isColdStart);
             return;
         }
 
@@ -2158,6 +2269,30 @@ function writeAndroidResources() {
         android:pathData="M12.01,5V1L17,6L12.01,11V7C8.69,7 6,9.69 6,13C6,16.31 8.69,19 12.01,19C15.32,19 18,16.31 18,13H20C20,17.42 16.42,21 12.01,21C7.59,21 4,17.42 4,13C4,8.58 7.59,5 12.01,5Z" />
 </vector>
 `,
+"ic_shortcut_continue_book.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#9E1B32" android:pathData="M12,2a10,10 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,7.2C10.9,6.3 9.3,5.8 7,5.8v10.6c2.3,0 3.9,0.5 5,1.4 1.1,-0.9 2.7,-1.4 5,-1.4V5.8c-2.3,0 -3.9,0.5 -5,1.4zM12,15.9V8.6c0.9,-0.8 2.3,-1.2 3.8,-1.3v7.8c-1.5,0.1 -2.9,0.5 -3.8,0.8zM8.2,7.3c1.5,0.1 2.9,0.5 3.8,1.3v7.3c-0.9,-0.3 -2.3,-0.7 -3.8,-0.8z"/>
+</vector>
+`,
+    "ic_shortcut_continue_podcast.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#9E1B32" android:pathData="M12,2a10,10 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,4.5a5.5,5.5 0,0 1,5.5 5.5v3.2c0,0.9 -0.7,1.6 -1.6,1.6h-0.9v-5.1h1.3a4.3,4.3 0,1 0,-8.6 0h1.3v5.1H8.1c-0.9,0 -1.6,-0.7 -1.6,-1.6V10A5.5,5.5 0,0 1,12 4.5zM10.6,15.5h2.8v1.6c0,0.9 -0.6,1.6 -1.4,1.6s-1.4,-0.7 -1.4,-1.6z"/>
+</vector>
+`,
+    "ic_shortcut_library.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#9E1B32" android:pathData="M12,2a10,10 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M6.5,5.5h2.6v13H6.5zM10.3,5.5h2.6v13h-2.6zM14.6,6.1l2.5,-0.6 2.9,12.6 -2.5,0.6z"/>
+</vector>
+`,
+    "ic_shortcut_open_local.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#9E1B32" android:pathData="M12,2a10,10 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M7,4.5h6l4,4v11H7zM12.5,5.8v3.7h3.7zM11,10h2v2.5h2.5v2H13V17h-2v-2.5H8.5v-2H11z"/>
+</vector>
+`,
     "ic_media_close_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -2209,11 +2344,50 @@ function writeAndroidResources() {
     <cache-path name="share_cache" path="share/" />
 </paths>
 `, "utf8");
+  // Task 6: static icon shortcuts (library + import local)
+  fs.writeFileSync(path.join(xmlDir, "shortcuts.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_library"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_library"
+        android:shortcutShortLabel="@string/shortcut_library"
+        android:shortcutLongLabel="@string/shortcut_library">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="saad://library"
+            android:targetPackage="com.safaqatkitabiya.saad"
+            android:targetClass="com.safaqatkitabiya.saad.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_import_local"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_open_local"
+        android:shortcutShortLabel="@string/shortcut_import_local"
+        android:shortcutLongLabel="@string/shortcut_import_local">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="saad://import-local"
+            android:targetPackage="com.safaqatkitabiya.saad"
+            android:targetClass="com.safaqatkitabiya.saad.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
+`, "utf8");
   const localeStrings = {
-    "values": { language: "Interface language", system: "Automatic (device language)" },
-    "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)" },
-    "values-en": { language: "Interface language", system: "Automatic (device language)" },
-    "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)" }
+    "values": { language: "Interface language", system: "Automatic (device language)",
+      shortcut_library: "My library", shortcut_import_local: "Open a book from device",
+      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening" },
+    "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
+      shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
+      shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع" },
+    "values-en": { language: "Interface language", system: "Automatic (device language)",
+      shortcut_library: "My library", shortcut_import_local: "Open a book from device",
+      shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening" },
+    "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
+      shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
+      shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -2228,7 +2402,10 @@ function writeAndroidResources() {
       : `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n`;
     const entries = {
       app_name: "SAAD", title_activity_main: "SAAD",
-      saad_interface_language: strings.language, saad_language_system: strings.system
+      saad_interface_language: strings.language, saad_language_system: strings.system,
+      shortcut_library: strings.shortcut_library, shortcut_import_local: strings.shortcut_import_local,
+      shortcut_continue_reading: strings.shortcut_continue_reading,
+      shortcut_continue_listening: strings.shortcut_continue_listening
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -2484,6 +2661,11 @@ function patchAndroidManifest() {
 `;
     xml = xml.replace("</activity>", `${gatewayFilters}        </activity>`);
   }
+  // Task 6: static shortcuts meta-data on MainActivity
+  if (!xml.includes("android.app.shortcuts")) {
+    xml = xml.replace("</activity>",
+      '            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n        </activity>');
+  }
   // Strip text/plain only from the SEND filter (keep VIEW .txt intact)
   xml = xml.replace(/(<action android:name="android\.intent\.action\.SEND" \/>[\s\S]*?)\s*<data android:mimeType="text\/plain" \/>/, "$1");
   fs.writeFileSync(manifestPath, xml, "utf8");
@@ -2606,6 +2788,9 @@ function patchGradleFiles() {
     "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
     "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
     "-keep class androidx.core.content.FileProvider { *; }",
+    "-keep class androidx.core.content.pm.ShortcutManagerCompat { *; }",
+    "-keep class androidx.core.content.pm.ShortcutInfoCompat { *; }",
+    "-keep class androidx.core.graphics.drawable.IconCompat { *; }",
     "-keep class com.getcapacitor.** { *; }",
     "-keep interface com.getcapacitor.** { *; }",
     "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }",

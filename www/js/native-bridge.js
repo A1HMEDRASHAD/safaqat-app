@@ -720,7 +720,8 @@ export const NotificationsBridge = {
 
 const ALLOWED_INTERNAL_ROUTES = new Set([
   "discover", "home", "book", "author", "bundle", "package", "subscriptions",
-  "library", "local-book", "podcast", "episode", "assistant", "my-works", "settings"
+  "library", "local-book", "podcast", "episode", "assistant", "my-works", "settings",
+  "search", "read", "import-local"
 ]);
 
 export function sanitizeInternalRoute(rawRoute) {
@@ -764,7 +765,7 @@ export const DeepLinksBridge = {
       if (!isCustomScheme && !isSafaqatHost) return "";
 
       const cleanHash = parsed.hash.replace(/^#\/?/, "").trim();
-      if (cleanHash && /^(discover|book|author|bundle|package|packages|subscriptions|offers|podcast|episode|library|local-book|settings|my-works)(\/|$|\?)/i.test(cleanHash)) {
+      if (cleanHash && /^(discover|book|author|bundle|package|packages|subscriptions|offers|podcast|episode|library|local-book|settings|my-works|search|read|import-local)(\/|$|\?)/i.test(cleanHash)) {
         return cleanHash;
       }
 
@@ -827,6 +828,22 @@ export const DeepLinksBridge = {
       if (["discover", "library", "settings", "my-works"].includes(first)) {
         return `${first}${qs}`;
       }
+      /* Task 6: read/search/continue/import (existing routes above untouched) */
+      if (first === "read" && second) {
+        const origin = parsed.searchParams.get("origin") || "safaqat_cloud";
+        return `read/${encodeURIComponent(decodeURIComponent(second))}?origin=${encodeURIComponent(origin)}`;
+      }
+      if (first === "continue-reading") {
+        const id = parsed.searchParams.get("id") || second;
+        const origin = parsed.searchParams.get("origin") || "safaqat_cloud";
+        return id ? `read/${encodeURIComponent(id)}?origin=${encodeURIComponent(origin)}` : "library";
+      }
+      if (first === "continue-podcast") {
+        const id = parsed.searchParams.get("id") || second;
+        return id ? `episode/${encodeURIComponent(id)}` : "podcast";
+      }
+      if (first === "import-local") return "import-local";
+      if (first === "search") return `search${qs}`;
 
       return "discover";
     } catch (_) {

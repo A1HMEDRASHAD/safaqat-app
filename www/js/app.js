@@ -2,6 +2,7 @@ import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
 import { ContentShield } from "./modules/content-shield.js";
 import { FileGateways } from "./modules/file-gateways.js";
+import { DeepLinksShortcuts } from "./modules/deep-links-shortcuts.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -2924,6 +2925,7 @@ function bindGlobalEvents() {
   });
 
   subscribeStore((_, reason) => {
+    if (reason === "auth_signed_out") DeepLinksShortcuts.clearCloudShortcut();
     if (
       reason === "core_loaded" ||
       reason === "auth_synced" ||
@@ -2970,6 +2972,7 @@ async function bootstrap() {
   initReaderSecurityGuard();
   ContentShield.init();
   FileGateways.init(getAppContext());
+  DeepLinksShortcuts.init(getAppContext());
   applyAppChrome();
   refreshIcons(document.body);
 
@@ -2989,7 +2992,7 @@ async function bootstrap() {
 
   // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
   DeepLinksBridge.init({
-    onRoute: (targetRoute) => navigate(targetRoute),
+    onRoute: async (targetRoute) => { if (!(await DeepLinksShortcuts.handleRoute(targetRoute))) navigate(targetRoute); },
     onIncomingFile: (fileObj) => handleIncomingExternalFile(fileObj)
   }).catch(() => {});
 

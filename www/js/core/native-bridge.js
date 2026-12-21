@@ -147,6 +147,10 @@ export const NativeAndroidBridge = {
   async consumePendingIncomingFile() { const n=plugin(); const m=n?.consumePendingIncomingFile||n?.consumePendingFile; return m ? m.call(n) : {hasFile:false}; },
   async deleteLocalImportedFile(sha256OrFileName) { const n=plugin(); return n?.deleteLocalImportedFile ? n.deleteLocalImportedFile({sha256OrFileName}) : null; },
   async shareNative(opts={}) { const n=plugin(); return n?.shareNative ? n.shareNative(opts) : null; },
+  async consumePendingDeepLink() { const n=plugin(); return n?.consumePendingDeepLink ? n.consumePendingDeepLink() : {hasLink:false}; },
+  async setDynamicShortcuts(shortcuts=[]) { const n=plugin(); return n?.setDynamicShortcuts ? n.setDynamicShortcuts({shortcuts}) : null; },
+  async clearDynamicShortcuts() { const n=plugin(); return n?.clearDynamicShortcuts ? n.clearDynamicShortcuts() : null; },
+  async getShortcutsDiagnostics() { const n=plugin(); return n?.getShortcutsDiagnostics ? n.getShortcutsDiagnostics() : null; },
   async getFileGatewaysStatus() { const n=plugin(); return n?.getFileGatewaysStatus ? n.getFileGatewaysStatus() : {fileGatewaysReady:false,fileProviderConfigured:false,localBooksCount:0}; },
   health() {
     return {
@@ -165,6 +169,7 @@ export const NativeAndroidBridge = {
       hapticsEnabled: (() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })(),
       readerErgonomics: (typeof window !== "undefined" && window.__SAAD_READER_ERGO__) || null,
       fileGateways: (typeof window !== "undefined" && window.__SAAD_FILE_GATEWAYS__) || null,
+      appLinksShortcuts: (typeof window !== "undefined" && window.__SAAD_SHORTCUTS__) || null,
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),
       recentEvents: AppEventBus.recentEvents(),

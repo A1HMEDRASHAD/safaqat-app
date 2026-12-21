@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.safaqatkitabiya.saad",
+      "sha256_cert_fingerprints": [
+        "41:33:4B:56:D4:EC:1F:62:0A:2F:22:52:AC:5E:6B:51:C8:97:4F:8C:1C:2A:2D:DC:7F:30:02:64:4A:1A:27:4F",
+        "B2:4C:CD:CE:9A:55:5F:E5:17:E9:6C:43:DD:8A:70:43:3E:DF:AE:11:D4:69:AF:75:6B:A8:41:27:4C:FD:C7:A6"
+      ]
+    }
+  }
+]

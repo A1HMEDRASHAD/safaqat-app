@@ -3584,6 +3584,12 @@
     "task05.unsupported": "Unsupported file format",
     "task05.tooLarge": "File is too large to import",
     "task05.corrupt": "File is damaged or not a valid book",
-    "task05.shareLocalFile": "Share book file"
+    "task05.shareLocalFile": "Share book file",
+    "task06.continueReading": "Continue reading",
+    "task06.continueListening": "Continue listening",
+    "task06.myLibrary": "My library",
+    "task06.openLocal": "Open a book from device",
+    "task06.invalidLink": "This link is invalid or currently unavailable",
+    "task06.bookUnavailable": "This book is currently unavailable, we took you to your library"
   }
 }

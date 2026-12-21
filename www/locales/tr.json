@@ -3584,6 +3584,12 @@
     "task05.unsupported": "Desteklenmeyen dosya biçimi",
     "task05.tooLarge": "Dosya aktarılamayacak kadar büyük",
     "task05.corrupt": "Dosya bozuk veya geçerli bir kitap değil",
-    "task05.shareLocalFile": "Kitap dosyasını paylaş"
+    "task05.shareLocalFile": "Kitap dosyasını paylaş",
+    "task06.continueReading": "Okumaya devam et",
+    "task06.continueListening": "Dinlemeye devam et",
+    "task06.myLibrary": "Kütüphanem",
+    "task06.openLocal": "Cihazdan kitap aç",
+    "task06.invalidLink": "Bu bağlantı geçersiz veya şu anda kullanılamıyor",
+    "task06.bookUnavailable": "Bu kitap şu anda kullanılamıyor, sizi kütüphanenize götürdük"
   }
 }

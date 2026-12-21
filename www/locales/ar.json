@@ -3584,6 +3584,12 @@
     "task05.unsupported": "صيغة الملف غير مدعومة",
     "task05.tooLarge": "الملف كبير جداً للاستيراد",
     "task05.corrupt": "الملف تالف أو ليس كتاباً صالحاً",
-    "task05.shareLocalFile": "مشاركة ملف الكتاب"
+    "task05.shareLocalFile": "مشاركة ملف الكتاب",
+    "task06.continueReading": "أكمل القراءة",
+    "task06.continueListening": "أكمل الاستماع",
+    "task06.myLibrary": "مكتبتي",
+    "task06.openLocal": "افتح كتاباً من الجهاز",
+    "task06.invalidLink": "هذا الرابط غير صالح أو غير متاح حالياً",
+    "task06.bookUnavailable": "هذا الكتاب غير متاح حالياً، انتقلنا بك إلى مكتبتك"
   }
 }
