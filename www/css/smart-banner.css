@@ -57,3 +57,6 @@ html[data-sfq-theme="light"] .saad-header .header-circle-btn,html[data-sfq-theme
 /*guest-icon-contrast: أيقونة الضيف الافتراضية واضحة في الليلي والنهاري*/
 .saad-header .header-avatar-placeholder{color:inherit!important}
 .saad-header .header-avatar-placeholder svg{stroke:currentColor}
+
+/* شعار الكنترول الرسمي بلا صندوق أبيض في الليلي */
+.saad-header .header-logo-img{background:transparent!important;border:0!important;box-shadow:none!important}

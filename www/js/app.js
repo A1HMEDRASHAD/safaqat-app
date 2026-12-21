@@ -43,7 +43,7 @@ import {
   removeRecentSearch,
   revalidateAllOfflineEntitlements,
   updatePreferences
-} from "./core-sync.js";
+} from "./core-sync.js?v=20261221logo2";
 import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
 import {
   haptic,

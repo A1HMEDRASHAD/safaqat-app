@@ -768,7 +768,7 @@ export function getBrandLogoUrl() {
     const resolved = resolveMediaAssetUrl(urlCandidate, keyCandidate);
     if (resolved) return resolved;
   }
-  return "https://api.safaqatkitabiya.com/public/brand/1796801438811_4073e6c0_139091.png";
+  return "https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png"; // شعار الكنترول الرسمي، لا أيقونة التطبيق
 }
 
 export function getUserDisplayName() {
