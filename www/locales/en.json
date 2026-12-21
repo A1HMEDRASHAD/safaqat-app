@@ -3,7 +3,7 @@
     "locale": "en",
     "dir": "ltr",
     "source": "SAAD UI sweep step 1",
-    "named_keys": 12,
+    "named_keys": 24,
     "phrase_keys": 3492
   },
   "named": {
@@ -18,7 +18,19 @@
     "library.books_count": "{count} books",
     "common.done": "Done",
     "common.cancel": "Cancel",
-    "common.retry": "Retry"
+    "common.retry": "Retry",
+    "stats.today": "My stats today",
+    "stats.goal": "Daily goal",
+    "stats.reading_today": "Reading today",
+    "stats.podcast_today": "Podcast today",
+    "stats.pages_today": "Pages today",
+    "stats.streak": "day streak",
+    "stats.best_streak": "Best streak",
+    "stats.last7": "Last 7 days",
+    "stats.add_widget": "Add widget to home screen",
+    "stats.widget_reading": "Continue reading",
+    "stats.widget_podcast": "Podcast player",
+    "stats.widget_stats": "My SAAD stats"
   },
   "phrases": {
     "ui.0001": ",",

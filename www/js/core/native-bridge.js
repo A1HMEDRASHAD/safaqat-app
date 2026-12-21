@@ -182,6 +182,12 @@ export const NativeAndroidBridge = {
   async openSystemNotificationSettings() { const n=plugin(); return n?.openSystemNotificationSettings ? n.openSystemNotificationSettings() : null; },
   async storageGetBreakdown() { const n=plugin(); return n?.storageGetBreakdown ? n.storageGetBreakdown() : null; },
   async storageClearCategory(category) { const n=plugin(); return n?.storageClearCategory ? n.storageClearCategory({category}) : null; },
+  async widgetsSyncSnapshot(snapshot={}) { const n=plugin(); return n?.widgetsSyncSnapshot ? n.widgetsSyncSnapshot(snapshot) : null; },
+  async statsGetNativeSummary() { const n=plugin(); return n?.statsGetNativeSummary ? n.statsGetNativeSummary() : null; },
+  async statsGetNativeDelta() { const n=plugin(); return n?.statsGetNativeDelta ? n.statsGetNativeDelta() : null; },
+  async widgetsCanPin() { const n=plugin(); return n?.widgetsCanPin ? n.widgetsCanPin() : {supported:false}; },
+  async widgetsRequestPin(widgetType) { const n=plugin(); return n?.widgetsRequestPin ? n.widgetsRequestPin({widgetType}) : null; },
+  async widgetsGetDiagnostics() { const n=plugin(); return n?.widgetsGetDiagnostics ? n.widgetsGetDiagnostics() : null; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -202,6 +208,7 @@ export const NativeAndroidBridge = {
       appLinksShortcuts: (typeof window !== "undefined" && window.__SAAD_SHORTCUTS__) || null,
       autoCast: (typeof window !== "undefined" && window.__SAAD_AUTO_CAST__) || null,
       downloads: (typeof window !== "undefined" && window.__SAAD_DOWNLOADS__) || null,
+      stats: (typeof window !== "undefined" && window.__SAAD_STATS__) || null,
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),
       registeredEventListenersCount: AppEventBus.listenerCount(),

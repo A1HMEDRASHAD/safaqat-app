@@ -18,7 +18,8 @@ export const FEATURE_FLAGS = Object.freeze({
   FEATURE_ANDROID_AUTO_CAST: true,
   task09: true,
   FEATURE_WORKMANAGER_STORAGE: true,
-  task10: false,
+  task10: true,
+  FEATURE_STATS_AND_WIDGETS: true,
   task11: false,
   task12: false
 });

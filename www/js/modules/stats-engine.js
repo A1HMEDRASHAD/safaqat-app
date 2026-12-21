@@ -1,0 +1,348 @@
+/* Task 10: upgraded stats engine + home-widget snapshot sync.
+   Existing stats (Store.stats: readingMinutes/listeningMinutes/
+   booksCompleted/streakDays/lastActiveDate, synced per profile) are
+   migrated, never reset: legacy totals only ever grow (max-merge). */
+import { AppEventBus, APP_EVENTS } from "../core/event-bus.js";
+import { NativeAndroidBridge } from "../core/native-bridge.js";
+import { isFeatureEnabled } from "../core/feature-flags.js";
+import { Store } from "../core-sync.js";
+
+export const STATS_MSG = {
+  today: "إحصائياتي اليوم", goal: "الهدف اليومي", minutes: "دقيقة",
+  readingToday: "قراءة اليوم", podcastToday: "بودكاست اليوم",
+  pagesToday: "صفحات اليوم", streak: "أيام متتالية", bestStreak: "أفضل سلسلة",
+  last7: "آخر ٧ أيام", addWidget: "أضف الويدجت للشاشة الرئيسية",
+  widgetReading: "أكمل القراءة", widgetPodcast: "مشغل البودكاست",
+  widgetStats: "إحصائياتي في صفقات", totalReading: "إجمالي القراءة",
+  totalListening: "إجمالي الاستماع"
+};
+const LABELS = {
+  ar: STATS_MSG,
+  en: { today: "My stats today", goal: "Daily goal", minutes: "min",
+    readingToday: "Reading today", podcastToday: "Podcast today",
+    pagesToday: "Pages today", streak: "day streak", bestStreak: "Best streak",
+    last7: "Last 7 days", addWidget: "Add widget to home screen",
+    widgetReading: "Continue reading", widgetPodcast: "Podcast player",
+    widgetStats: "My SAAD stats", totalReading: "Total reading",
+    totalListening: "Total listening" },
+  tr: { today: "Bugünkü istatistiklerim", goal: "Günlük hedef", minutes: "dk",
+    readingToday: "Bugün okuma", podcastToday: "Bugün podcast",
+    pagesToday: "Bugün sayfa", streak: "gün üst üste", bestStreak: "En iyi seri",
+    last7: "Son 7 gün", addWidget: "Ana ekrana widget ekle",
+    widgetReading: "Okumaya devam et", widgetPodcast: "Podcast oynatıcı",
+    widgetStats: "SAAD istatistiklerim", totalReading: "Toplam okuma",
+    totalListening: "Toplam dinleme" }
+};
+const KEY = "saad_stats_engine_v1";
+const GOALS = [10, 15, 20, 30, 45, 60];
+let ctxRef = null, started = false, state = null;
+let readerOpen = false, lastActivityMs = 0, lastTickMs = 0;
+let podcastPlaying = false, lastPodcast = null, syncTimer = null;
+const seenPages = new Set();
+
+function locale() {
+  try {
+    const l = document.documentElement.lang || localStorage.getItem("saad_locale_v1") || "ar";
+    return LABELS[l] ? l : "ar";
+  } catch (_) { return "ar"; }
+}
+export function dayKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function shiftDay(key, delta) {
+  const d = new Date(`${key}T12:00:00`);
+  d.setDate(d.getDate() + delta);
+  return dayKey(d);
+}
+const num = (v) => Math.max(0, Number(v) || 0);
+
+/* Zero-loss migration: legacy totals are kept and only ever raised. */
+export function migrateStats(existing, legacy = {}) {
+  const s = existing && typeof existing === "object" ? existing : {};
+  const old = s.legacy || {};
+  return {
+    version: 1,
+    legacy: {
+      readingMinutes: Math.max(num(old.readingMinutes), num(legacy.readingMinutes)),
+      listeningMinutes: Math.max(num(old.listeningMinutes), num(legacy.listeningMinutes)),
+      booksCompleted: Math.max(num(old.booksCompleted), num(legacy.booksCompleted)),
+      streakDays: Math.max(num(old.streakDays), num(legacy.streakDays)),
+      lastActiveDate: String(legacy.lastActiveDate || old.lastActiveDate || "")
+    },
+    dailyGoalMinutes: GOALS.includes(Number(s.dailyGoalMinutes)) ? Number(s.dailyGoalMinutes) : 20,
+    days: s.days && typeof s.days === "object" ? s.days : {},
+    totalPages: num(s.totalPages),
+    episodesCompleted: num(s.episodesCompleted),
+    bestStreakDays: Math.max(num(s.bestStreakDays), num(legacy.streakDays)),
+    lastNativeSeq: num(s.lastNativeSeq),
+    migratedAt: s.migratedAt || Date.now()
+  };
+}
+function dayOf(s, key) {
+  if (!s.days[key]) s.days[key] = { readingSec: 0, podcastSec: 0, pages: 0 };
+  return s.days[key];
+}
+export function computeSummary(s, today = dayKey()) {
+  const t = s.days[today] || { readingSec: 0, podcastSec: 0, pages: 0 };
+  const readingToday = Math.floor(num(t.readingSec) / 60);
+  const podcastToday = Math.floor(num(t.podcastSec) / 60);
+  const totalToday = readingToday + podcastToday;
+  const goal = Number(s.dailyGoalMinutes) || 20;
+  const active = (key) => {
+    const d = s.days[key];
+    return d && (num(d.readingSec) + num(d.podcastSec)) >= 180;
+  };
+  let current = 0;
+  let cursor = active(today) ? today : shiftDay(today, -1);
+  while (active(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
+  if (!current && s.legacy.lastActiveDate >= shiftDay(today, -1)) {
+    current = num(s.legacy.streakDays);
+  }
+  let best = Math.max(num(s.bestStreakDays), current, num(s.legacy.streakDays));
+  const last7Days = Array.from({ length: 7 }, (_, i) => {
+    const date = shiftDay(today, i - 6);
+    const d = s.days[date] || { readingSec: 0, podcastSec: 0, pages: 0 };
+    const r = Math.floor(num(d.readingSec) / 60), p = Math.floor(num(d.podcastSec) / 60);
+    return { date, readingMinutes: r, podcastMinutes: p,
+      totalMinutes: r + p, goalMet: r + p >= goal };
+  });
+  const sumMin = (field) => Object.values(s.days)
+    .reduce((a, d) => a + Math.floor(num(d[field]) / 60), 0);
+  return {
+    date: today,
+    readingMinutesToday: readingToday,
+    podcastMinutesToday: podcastToday,
+    totalMinutesToday: totalToday,
+    pagesReadToday: num(t.pages),
+    dailyGoalMinutes: goal,
+    goalPercent: Math.min(100, Math.round((totalToday / goal) * 100)),
+    currentStreakDays: current,
+    bestStreakDays: best,
+    last7Days,
+    totalReadingMinutes: num(s.legacy.readingMinutes) + sumMin("readingSec"),
+    totalListeningMinutes: num(s.legacy.listeningMinutes) + sumMin("podcastSec"),
+    totalPages: num(s.totalPages),
+    booksCompleted: num(s.legacy.booksCompleted),
+    episodesCompleted: num(s.episodesCompleted)
+  };
+}
+function load() {
+  let existing = null;
+  try { existing = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {}
+  state = migrateStats(existing, Store.stats || {});
+  save();
+  return state;
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+}
+function publish() {
+  const summary = computeSummary(state);
+  state.bestStreakDays = summary.bestStreakDays;
+  // Keep the legacy Store.stats in step (totals only grow, never reset).
+  if (Store.stats) {
+    Store.stats.readingMinutes = Math.max(num(Store.stats.readingMinutes), summary.totalReadingMinutes);
+    Store.stats.listeningMinutes = Math.max(num(Store.stats.listeningMinutes), summary.totalListeningMinutes);
+    Store.stats.streakDays = Math.max(num(Store.stats.streakDays), summary.currentStreakDays);
+    if (summary.totalMinutesToday > 0) Store.stats.lastActiveDate = summary.date;
+  }
+  save();
+  if (typeof window !== "undefined") window.__SAAD_STATS__ = summary;
+  AppEventBus.emit(APP_EVENTS.STATS_UPDATED, summary);
+  scheduleWidgetSync(summary);
+  renderIntoSettings(summary);
+  return summary;
+}
+function scheduleWidgetSync(summary) {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncWidgets(summary), 600);
+}
+async function syncWidgets(summary = computeSummary(state)) {
+  let continueReading = null;
+  try {
+    const sc = JSON.parse(localStorage.getItem("saad_shortcuts_state_v1") || "{}");
+    const last = sc.lastBook;
+    if (last?.id) {
+      const prog = Store.readingProgress?.[last.id] || {};
+      const book = (Store.books || []).find((b) => b.id === last.id) || {};
+      continueReading = {
+        bookId: String(last.id),
+        origin: last.origin === "local_device" ? "local_device" : "safaqat_cloud",
+        title: String(prog.title || book.title || last.title || ""),
+        author: String(prog.authorName || book.authorName || ""),
+        progressPercent: Math.min(100, Math.round(num(prog.percent))),
+        currentPage: num(prog.page || prog.currentPage),
+        totalPages: num(prog.totalPages),
+        coverUrl: String(book.coverUrl || book.cover || "")
+        // No excerpt, no file/R2 link: cloud books stay shielded.
+      };
+    }
+    if (sc.lastEpisode?.id && !lastPodcast) {
+      lastPodcast = { episodeId: String(sc.lastEpisode.id),
+        title: sc.lastEpisode.title || "", showTitle: "", isPlaying: false,
+        positionMs: 0, durationMs: 0, coverUrl: "" };
+    }
+  } catch (_) {}
+  const loc = locale();
+  await NativeAndroidBridge.widgetsSyncSnapshot({
+    locale: loc, isRtl: loc === "ar",
+    continueReading, podcast: lastPodcast, stats: summary
+  }).catch(() => {});
+}
+async function mergeNativeDelta() {
+  const delta = await NativeAndroidBridge.statsGetNativeDelta().catch(() => null);
+  if (!delta?.days) return;
+  let changed = false;
+  for (const [date, sec] of Object.entries(delta.days)) {
+    const known = num(state.days[date]?.nativePodcastSec);
+    const add = Math.max(0, num(sec) - known);
+    if (add > 0) {
+      const d = dayOf(state, date);
+      d.podcastSec = num(d.podcastSec) + add;
+      d.nativePodcastSec = num(sec);
+      changed = true;
+    }
+  }
+  if (num(delta.seq) > state.lastNativeSeq) {
+    state.lastNativeSeq = num(delta.seq); changed = true;
+  }
+  if (changed) publish();
+}
+function tick() {
+  const now = Date.now();
+  const elapsed = Math.min(30, Math.max(0, Math.round((now - lastTickMs) / 1000)));
+  lastTickMs = now;
+  if (!elapsed) return;
+  let changed = false;
+  // Anti-AFK: reading counts only in foreground with recent activity.
+  if (readerOpen && document.visibilityState === "visible" &&
+      now - lastActivityMs < 90_000) {
+    dayOf(state, dayKey()).readingSec += elapsed;
+    changed = true;
+  }
+  // Web preview counts listening here; on Android the native service
+  // counts it (even locked / in the car) and mergeNativeDelta adds it.
+  if (podcastPlaying && !NativeAndroidBridge.isNative()) {
+    dayOf(state, dayKey()).podcastSec += elapsed;
+    changed = true;
+  }
+  if (changed) {
+    NativeAndroidBridge.reminderMarkReadToday("").catch(() => {});
+    publish();
+  }
+}
+function renderIntoSettings(summary) {
+  const host = document.querySelector(".stats-widget");
+  if (!host) return;
+  const m = LABELS[locale()];
+  let box = host.querySelector(".saad-stats-engine");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "saad-stats-engine";
+    host.appendChild(box);
+  }
+  const max7 = Math.max(1, ...summary.last7Days.map((d) => d.totalMinutes));
+  const bars = summary.last7Days.map((d) =>
+    `<span title="${d.date}" style="display:inline-block;width:10px;margin-inline:2px;vertical-align:bottom;height:${Math.max(3, Math.round((d.totalMinutes / max7) * 36))}px;border-radius:3px;background:${d.goalMet ? "#C4324B" : "rgba(196,50,75,.35)"}"></span>`).join("");
+  const goalBtns = GOALS.map((g) =>
+    `<button type="button" data-stats-goal="${g}" style="padding:4px 10px;border-radius:999px;border:1px solid rgba(196,50,75,.4);background:${g === summary.dailyGoalMinutes ? "#C4324B" : "transparent"};color:${g === summary.dailyGoalMinutes ? "#fff" : "inherit"}">${g}</button>`).join(" ");
+  const pin = NativeAndroidBridge.isNative()
+    ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" data-pin-widget="reading">${m.widgetReading}</button>
+        <button type="button" data-pin-widget="podcast">${m.widgetPodcast}</button>
+        <button type="button" data-pin-widget="stats">${m.widgetStats}</button></div>`
+    : "";
+  box.innerHTML = `
+    <div style="margin-top:10px">
+      <strong>${m.today}: ${summary.totalMinutesToday} / ${summary.dailyGoalMinutes} ${m.minutes} (${summary.goalPercent}%)</strong>
+      <div style="height:8px;border-radius:99px;background:rgba(196,50,75,.18);overflow:hidden;margin:6px 0">
+        <div style="height:100%;width:${summary.goalPercent}%;background:#C4324B"></div></div>
+      <div>${m.readingToday} ${summary.readingMinutesToday} · ${m.podcastToday} ${summary.podcastMinutesToday} · ${m.pagesToday} ${summary.pagesReadToday}</div>
+      <div>${m.streak}: ${summary.currentStreakDays} · ${m.bestStreak}: ${summary.bestStreakDays}</div>
+      <div aria-label="${m.last7}" style="margin:6px 0">${bars}</div>
+      <div>${m.goal}: ${goalBtns}</div>
+      ${pin ? `<div style="margin-top:8px">${m.addWidget}${pin}</div>` : ""}
+    </div>`;
+  box.querySelectorAll("[data-stats-goal]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.dailyGoalMinutes = Number(b.dataset.statsGoal);
+      publish();
+    }));
+  box.querySelectorAll("[data-pin-widget]").forEach((b) =>
+    b.addEventListener("click", () =>
+      NativeAndroidBridge.widgetsRequestPin(b.dataset.pinWidget).catch(() => {})));
+}
+
+export const StatsEngine = {
+  init(ctx) {
+    ctxRef = ctx || ctxRef;
+    if (started || !isFeatureEnabled("task10")) return;
+    started = true;
+    load();
+    publish();
+    lastTickMs = Date.now();
+    lastActivityMs = Date.now();
+    setInterval(tick, 15_000);
+    const activity = () => { lastActivityMs = Date.now(); };
+    ["pointerdown", "keydown", "touchstart", "scroll"].forEach((e) =>
+      document.addEventListener(e, activity, { passive: true }));
+    AppEventBus.on(APP_EVENTS.READER_OPENED, () => {
+      readerOpen = true; activity(); scheduleWidgetSync();
+    });
+    AppEventBus.on(APP_EVENTS.READER_CLOSED, () => {
+      readerOpen = false; tick(); publish();
+    });
+    AppEventBus.on(APP_EVENTS.READING_PROGRESS_UPDATED, (d) => {
+      activity();
+      const page = num(d?.page || d?.currentPage);
+      const id = String(d?.bookId || d?.id || "");
+      if (id && page) {
+        const key = `${id}:${page}`;
+        if (!seenPages.has(key)) {
+          seenPages.add(key);
+          const day = dayOf(state, dayKey());
+          day.pages = num(day.pages) + 1;
+          state.totalPages = num(state.totalPages) + 1;
+        }
+      }
+      NativeAndroidBridge.reminderMarkReadToday(d?.title || "").catch(() => {});
+      publish();
+    });
+    AppEventBus.on(APP_EVENTS.PODCAST_STATE_CHANGED, (d) => {
+      podcastPlaying = Boolean(d?.isPlaying || d?.playing);
+      const ep = d?.item || d?.episode;
+      if (ep?.id) {
+        lastPodcast = { episodeId: String(ep.id), title: ep.title || "",
+          showTitle: ep.showTitle || ep.podcastTitle || "",
+          isPlaying: podcastPlaying,
+          positionMs: num(d?.positionMs), durationMs: num(d?.durationMs),
+          coverUrl: ep.coverUrl || ep.image || "" };
+      } else if (lastPodcast) lastPodcast.isPlaying = podcastPlaying;
+      if (!podcastPlaying) { tick(); mergeNativeDelta(); }
+      publish();
+    });
+    AppEventBus.on(APP_EVENTS.PODCAST_PROGRESS_UPDATED, (d) => {
+      if (lastPodcast) {
+        lastPodcast.positionMs = num(d?.positionMs || lastPodcast.positionMs);
+        lastPodcast.durationMs = num(d?.durationMs || lastPodcast.durationMs);
+      }
+    });
+    AppEventBus.on(APP_EVENTS.LOCALE_CHANGED, () => publish());
+    AppEventBus.on(APP_EVENTS.APP_READY, () => { load(); mergeNativeDelta(); publish(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") { lastTickMs = Date.now(); mergeNativeDelta(); }
+      else tick();
+    });
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(() => {
+        if (document.querySelector(".stats-widget") &&
+            !document.querySelector(".saad-stats-engine")) {
+          renderIntoSettings(computeSummary(state));
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+  },
+  summary: () => computeSummary(state || load()),
+  migrateStats, computeSummary
+};

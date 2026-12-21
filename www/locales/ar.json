@@ -3,7 +3,7 @@
     "locale": "ar",
     "dir": "rtl",
     "source": "SAAD UI sweep step 1",
-    "named_keys": 12,
+    "named_keys": 24,
     "phrase_keys": 3492
   },
   "named": {
@@ -18,7 +18,19 @@
     "library.books_count": "{count} كتاب",
     "common.done": "تم",
     "common.cancel": "إلغاء",
-    "common.retry": "إعادة المحاولة"
+    "common.retry": "إعادة المحاولة",
+    "stats.today": "إحصائياتي اليوم",
+    "stats.goal": "الهدف اليومي",
+    "stats.reading_today": "قراءة اليوم",
+    "stats.podcast_today": "بودكاست اليوم",
+    "stats.pages_today": "صفحات اليوم",
+    "stats.streak": "أيام متتالية",
+    "stats.best_streak": "أفضل سلسلة",
+    "stats.last7": "آخر ٧ أيام",
+    "stats.add_widget": "أضف الويدجت للشاشة الرئيسية",
+    "stats.widget_reading": "أكمل القراءة",
+    "stats.widget_podcast": "مشغل البودكاست",
+    "stats.widget_stats": "إحصائياتي في صفقات"
   },
   "phrases": {
     "ui.0001": "،",

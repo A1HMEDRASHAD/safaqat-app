@@ -91,6 +91,8 @@ export function parseDeepLink(rawUrl) {
       return id ? `episode/${encodeURIComponent(id)}` : "podcast";
     }
     case "library": return "library";
+    case "stats": return "stats";
+    case "podcast-home": return "podcast";
     case "import-local": return "import-local";
     case "search": {
       const q = String(u.searchParams.get("q") || "").slice(0, 120);
@@ -124,6 +126,12 @@ async function openReadRoute(id, origin) {
 export async function handleRoute(route) {
   const clean = String(route || "").replace(/^#?\//, "");
   if (!clean) return false;
+  if (clean === "stats") {
+    ctxRef?.navigate?.("settings");
+    setTimeout(() => document.querySelector(".stats-widget")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" }), 500);
+    haptic("light"); return true;
+  }
   if (clean === "import-local") {
     ctxRef?.navigate?.("library?tab=local");
     setTimeout(() => document.querySelector("#input-lib-local-files")?.click(), 600);

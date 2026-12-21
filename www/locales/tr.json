@@ -3,7 +3,7 @@
     "locale": "tr",
     "dir": "ltr",
     "source": "SAAD UI sweep step 2 (Turkish)",
-    "named_keys": 12,
+    "named_keys": 24,
     "phrase_keys": 3492
   },
   "named": {
@@ -18,7 +18,19 @@
     "library.books_count": "{count} kitap",
     "common.done": "Tamam",
     "common.cancel": "İptal",
-    "common.retry": "Tekrar dene"
+    "common.retry": "Tekrar dene",
+    "stats.today": "Bugünkü istatistiklerim",
+    "stats.goal": "Günlük hedef",
+    "stats.reading_today": "Bugün okuma",
+    "stats.podcast_today": "Bugün podcast",
+    "stats.pages_today": "Bugün sayfa",
+    "stats.streak": "gün üst üste",
+    "stats.best_streak": "En iyi seri",
+    "stats.last7": "Son 7 gün",
+    "stats.add_widget": "Ana ekrana widget ekle",
+    "stats.widget_reading": "Okumaya devam et",
+    "stats.widget_podcast": "Podcast oynatıcı",
+    "stats.widget_stats": "SAAD istatistiklerim"
   },
   "phrases": {
     "ui.0001": ",",
