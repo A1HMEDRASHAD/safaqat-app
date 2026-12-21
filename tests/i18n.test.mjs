@@ -49,7 +49,7 @@ test("engine: text+attrs, longest phrase, dir/lang, Intl, reader content exempt"
     ]) assert.ok(src.includes(needle), needle);
   }
   // step 1: system mode, completed languages only, leak scan, data-i18n keys
-  for (const needle of ["saad-lang-mode", 'COMPLETED=["ar","en"]', "leakScan",
+  for (const needle of ["saad-lang-mode", 'COMPLETED=["ar","en","tr"]', "leakScan",
     "data-i18n-placeholder", "data-i18n-aria", "is-rtl", "is-ltr",
     "تلقائي (لغة الجهاز)", "settings.language_android"])
     assert.ok(wwwI18n.includes(needle), needle);
@@ -63,8 +63,9 @@ function loadI18n(langValue) {
     console, Intl, WeakMap, Map, Set, Object, Array, JSON, RegExp, String, Number, Date, CustomEvent: class {},
     localStorage: { getItem: (k) => (k === "saad-lang-mode" ? langValue : null), setItem() {} },
     navigator: { language: "ar-EG" },
-    SAAD_LOCALE_EN: JSON.parse(read("../www/js/locales-en.js").match(/window\.SAAD_LOCALE_EN=(\{.*\});\nwindow\.SAAD_LOCALE_NAMED=/s)[1]),
-    SAAD_LOCALE_NAMED: { ar: { "settings.language": "لغة الواجهة" }, en: { "settings.language": "Interface language" } },
+    SAAD_LOCALE_EN: JSON.parse(read("../www/js/locales-en.js").match(/window\.SAAD_LOCALE_EN=(\{.*?\});\nwindow\.SAAD_LOCALE_/s)[1]),
+    SAAD_LOCALE_TR: JSON.parse(read("../www/js/locales-en.js").match(/window\.SAAD_LOCALE_TR=(\{.*?\});\nwindow\.SAAD_LOCALE_NAMED=/s)[1]),
+    SAAD_LOCALE_NAMED: { ar: { "settings.language": "لغة الواجهة" }, en: { "settings.language": "Interface language" }, tr: { "settings.language": "Arayüz dili" } },
     document: {
       readyState: "loading", title: "", body: null, documentElement: {},
       addEventListener() {}, createTreeWalker() { return { nextNode: () => null }; },
@@ -88,6 +89,12 @@ test("translateString: exact, longest substring, boundaries, Intl helpers", () =
   assert.equal(en.t("حفظ للقراءة بدون إنترنت"), "Save for offline reading");
   // substring inside a composite UI string
   assert.equal(en.t("ابحث عن كتاب أو مؤلف"), "Search for a book or author");
+  const tr = loadI18n("tr");
+  assert.equal(tr.lang(), "tr");
+  assert.equal(tr.locale(), "tr-TR");
+  assert.equal(tr.t("settings.language"), "Arayüz dili");
+  assert.ok(!/[\u0600-\u06FF]/.test(tr.t("حفظ للقراءة بدون إنترنت")));
+  assert.ok(!/[\u0600-\u06FF]/.test(tr.t("مكتبتي المعزولة")));
   assert.ok(en.t("عدد الصفحات: 120").startsWith("Number of pages"));
   // Arabic-letter boundary: no partial corruption of an unknown longer word
   assert.equal(en.t("البحثية"), "البحثية");
@@ -161,8 +168,8 @@ test("merge onto latest main: remote expansion preserved", () => {
   }
   for (const needle of ["sa-chat-sidebar", "sa-sidebar-new", "sa-history-current"])
     assert.ok(landingAssistant.includes(needle), needle);
-  assert.ok(wwwHtml.includes("locales-en.js?v=20261221i18n2"), "www locale dictionary");
-  assert.ok(wwwHtml.includes("i18n.js?v=20261221i18n1"), "www i18n step1");
+  assert.ok(wwwHtml.includes("locales-en.js?v=20261221tr1"), "www locale dictionary");
+  assert.ok(wwwHtml.includes("i18n.js?v=20261221tr1"), "www i18n step1");
   assert.ok(wwwHtml.includes("smart-banner"), "remote smart-banner kept (www)");
   assert.ok(landingHtml.includes("smart-banner"), "remote smart-banner kept (landing)");
   assert.ok(landingHtml.includes("app.js?v=20261221deep1"), "remote landing app kept");

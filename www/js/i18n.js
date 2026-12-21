@@ -1,5 +1,5 @@
-/* SAAD interface languages — step 1: foundation + Arabic + English.
-   Source of truth: www/locales/ar.json + www/locales/en.json.
+/* SAAD interface languages — step 2: foundation + Arabic + English + Turkish.
+   Source of truth: www/locales/ar.json + en.json + tr.json.
    Runtime dictionary: www/js/locales-en.js (generated, offline).
    Mode "system" follows the device language (Android per-app locale via
    SaadNative, navigator.language on web); routing ar/tr/es/fr/zh, else en.
@@ -9,8 +9,9 @@
 "use strict";
 
 var MODE_KEY="saad-lang-mode", KEY="saad-lang";
-var COMPLETED=["ar","en"];
-var DICT_EN=(typeof window!=="undefined"&&window.SAAD_LOCALE_EN)||{};
+var COMPLETED=["ar","en","tr"];
+var DICTS={en:(typeof window!=="undefined"&&window.SAAD_LOCALE_EN)||{},tr:(typeof window!=="undefined"&&window.SAAD_LOCALE_TR)||{}};
+function dict(){return DICTS[lang()]||DICTS.en}
 var NAMED=(typeof window!=="undefined"&&window.SAAD_LOCALE_NAMED)||{};
 
 function route(tag){
@@ -37,7 +38,7 @@ function lang(){
   var routed=route(navigator.language||"ar");
   return COMPLETED.indexOf(routed)>=0?routed:"en";
 }
-function locale(){return lang()==="ar"?"ar-EG":"en-US"}
+function locale(){return lang()==="ar"?"ar-EG":lang()==="tr"?"tr-TR":"en-US"}
 function t(key,params){
   var table=NAMED[lang()]||NAMED.ar||{};
   if(!(key in table)&&!(NAMED.ar&&key in NAMED.ar))return translateString(key);
@@ -51,7 +52,7 @@ function t(key,params){
 var phraseRegexCache=null;
 function phraseRegex(){
   if(phraseRegexCache)return phraseRegexCache;
-  var keys=Object.keys(DICT_EN).filter(function(k){return k.length>=2})
+  var keys=Object.keys(DICTS.en).filter(function(k){return k.length>=2})
     .sort(function(a,b){return b.length-a.length});
   var esc=function(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")};
   phraseRegexCache=new RegExp("(^|[^\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])("+keys.map(esc).join("|")+")(?![\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])","g");
@@ -65,9 +66,9 @@ function translateString(src){
   /* multi-line source strings must match single-space dictionary phrases */
   s=s.replace(/\s+/g," ");
   var trim=s.trim();
-  if(DICT_EN[trim])return s.replace(trim,DICT_EN[trim]);
+  var d=dict();if(d[trim])return s.replace(trim,d[trim]);
   if(!/[\u0600-\u06FF]/.test(s))return s;
-  var out=s.replace(phraseRegex(),function(m,pre,key){return pre+(DICT_EN[key]||key)});
+  var out=s.replace(phraseRegex(),function(m,pre,key){return pre+(d[key]||key)});
   out=out.replace(/[،؛؟٪]/g,function(c){return PUNCT[c]||c});
   out=out.replace(/[٠-٩]/g,function(d){return String("٠١٢٣٤٥٦٧٨٩".indexOf(d))});
   return out;
@@ -143,7 +144,7 @@ function setLang(m){
   try{window.dispatchEvent(new CustomEvent("saad:langchange",{detail:detail}))}catch(e){}
   if(window.SaadI18nEngine&&window.SaadI18nEngine.setLocale)window.SaadI18nEngine.setLocale(m);
 }
-/* live zero-leak scan: static UI text still containing Arabic in en mode */
+/* live zero-leak scan: static UI text still containing Arabic in foreign mode */
 function leakScan(){
   if(lang()==="ar"||!document.body)return{locale:lang(),leaks:0,samples:[]};
   var samples=[],count=0;
@@ -157,11 +158,13 @@ function leakScan(){
 }
 
 var LANG_OPTIONS=[
-  {code:"system",label:"تلقائي (لغة الجهاز)",labelEn:"Automatic (device language)",sub:"System"},
-  {code:"ar",label:"العربية",labelEn:"العربية",sub:"Arabic"},
-  {code:"en",label:"English",labelEn:"English",sub:"الإنجليزية"}
+  {code:"system",label:"تلقائي (لغة الجهاز)",labelEn:"Automatic (device language)",labelTr:"Otomatik (cihaz dili)",sub:{ar:"النظام",en:"System",tr:"Sistem"}},
+  {code:"ar",label:"العربية",labelEn:"العربية",labelTr:"العربية",sub:{ar:"Arabic",en:"Arabic",tr:"Arapça"}},
+  {code:"en",label:"English",labelEn:"English",labelTr:"English",sub:{ar:"الإنجليزية",en:"English",tr:"İngilizce"}},
+  {code:"tr",label:"Türkçe",labelEn:"Türkçe",labelTr:"Türkçe",sub:{ar:"التركية",en:"Turkish",tr:"Türkçe"}}
 ];
-function optionLabel(o){return lang()==="ar"?o.label:o.labelEn}
+function optionLabel(o){return lang()==="ar"?o.label:lang()==="tr"?(o.labelTr||o.labelEn):o.labelEn}
+function optionSub(o){return (o.sub&&o.sub[lang()])||""}
 function langLabelText(){return t("settings.language")}
 function langSubText(){return t("settings.language_sub")}
 function ensureLangStyles(){
@@ -250,7 +253,7 @@ function buildLangPicker(full){
     options.forEach(function(opt,i){
       var o=LANG_OPTIONS[i],sel=o.code===mode();
       opt.querySelector("strong").textContent=optionLabel(o);
-      opt.querySelector("small").textContent=o.sub;
+      opt.querySelector("small").textContent=optionSub(o);
       if(opt.getAttribute("aria-selected")!==String(sel))opt.setAttribute("aria-selected",String(sel));
       if(opt.classList.contains("is-selected")!==sel)opt.classList.toggle("is-selected",sel);
     });
@@ -287,7 +290,7 @@ function injectSwitcher(){
 
 var scheduled=false;
 function schedule(){if(scheduled||applying)return;scheduled=true;requestAnimationFrame(function(){scheduled=false;apply()})}
-window.SaadI18n={lang:lang,mode:mode,set:setLang,apply:apply,dict:{en:DICT_EN},t:t,
+window.SaadI18n={lang:lang,mode:mode,set:setLang,apply:apply,dict:DICTS,t:t,
   translateString:translateString,locale:locale,formatNumber:formatNumber,formatDate:formatDate,
   formatCurrency:formatCurrency,leakScan:leakScan,completed:COMPLETED.slice()};
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply);else apply();

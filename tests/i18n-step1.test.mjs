@@ -14,7 +14,7 @@ test("system locale routing: ar/tr/es/fr/zh, else English", () => {
   assert.equal(routeSystemLocale("de-DE"), "en");
   assert.equal(routeSystemLocale(""), "en");
   assert.deepEqual([...SUPPORTED_LOCALES], ["ar", "en", "tr", "es", "fr", "zh-CN"]);
-  assert.deepEqual([...COMPLETED_LOCALES], ["ar", "en"], "step 1 only");
+  assert.deepEqual([...COMPLETED_LOCALES], ["ar", "en", "tr"], "step 2: ar+en+tr");
 });
 
 test("Android per-app language integration is real, in the generator", () => {
@@ -73,4 +73,26 @@ test("glass dock, glass red capsules, reading-missing pill fits", () => {
   assert.ok(css.includes("text-wrap:balance"), "balanced two-line wrap");
   const discovery = read("../www/js/discovery-engine.js");
   assert.equal((discovery.match(/reading-missing-pill/g) || []).length, 4);
+});
+
+test("Turkish step 2: complete, zero leak, picker + runtime", () => {
+  const ar = JSON.parse(read("../www/locales/ar.json"));
+  const tr = JSON.parse(read("../www/locales/tr.json"));
+  assert.equal(Object.keys(tr.phrases).length, Object.keys(ar.phrases).length);
+  assert.equal(Object.keys(tr.named).length, Object.keys(ar.named).length);
+  for (const v of [...Object.values(tr.phrases), ...Object.values(tr.named)])
+    assert.ok(v.trim() && (!/[\u0600-\u06FF]/.test(v) || v.trim() === "العربية"), v);
+  const map = {};
+  for (const [k, v] of Object.entries(ar.phrases)) map[v] = tr.phrases[k];
+  for (const phrase of ["كتّاب الدار", "قيّم هذا الكتاب", "مكتبتي المعزولة",
+    "الروايات", "الشعر والخواطر", "أدب الأطفال"])
+    assert.ok(map[phrase] && !/[\u0600-\u06FF]/.test(map[phrase]), phrase);
+  const i18n = read("../www/js/i18n.js");
+  assert.ok(i18n.includes('COMPLETED=["ar","en","tr"]'));
+  assert.ok(i18n.includes('code:"tr",label:"Türkçe"'));
+  assert.ok(i18n.includes("SAAD_LOCALE_TR"));
+  const runtime = read("../www/js/locales-en.js");
+  assert.ok(runtime.includes("window.SAAD_LOCALE_TR="));
+  const verify = read("../scripts/verify-i18n.js");
+  assert.ok(verify.includes('COMPLETED = ["en", "tr"]'));
 });

@@ -3,9 +3,9 @@
    - any key missing/empty in a completed locale vs locales/ar.json
    - any Arabic character inside a foreign dictionary value
      (allowlist: the language name «العربية» in the language picker)
-   - runtime www/js/locales-en.js out of sync with the JSON source
-   - any static UI fragment in www (.html/.js/.css) that the English
-     dictionary cannot fully translate (zero-leak sweep simulation).
+   - runtime www/js/locales-en.js out of sync with the JSON sources
+   - any static UI fragment in www (.html/.js/.css) that the completed dictionaries
+     cannot fully translate (zero-leak sweep simulation).
    Live cloud/user content and internal Arabic data (search keywords,
    voice-command triggers, assistant NLP) are not UI text; they only
    need dictionary coverage here, never runtime rewriting.
@@ -18,7 +18,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WWW = path.join(ROOT, "www");
 const ARABIC = /[\u0600-\u06FF]/;
 const ALLOW_ARABIC_VALUES = new Set(["العربية"]);
-const COMPLETED = ["en"]; // add tr/es/fr/zh-CN as their steps are approved
+const COMPLETED = ["en", "tr"]; // add es/fr/zh-CN as their steps are approved
 
 let failures = 0;
 const fail = (msg) => { failures++; console.error("FAIL:", msg); };
@@ -27,7 +27,7 @@ function readJson(p) { return JSON.parse(fs.readFileSync(p, "utf8")); }
 
 const ar = readJson(path.join(WWW, "locales/ar.json"));
 const arKeys = [...Object.keys(ar.named || {}), ...Object.keys(ar.phrases || {})];
-const phraseMap = {}; // arabic -> english, built from en.json
+const phraseMaps = {}; // locale -> {arabic -> translation}
 for (const locale of COMPLETED) {
   const data = readJson(path.join(WWW, `locales/${locale}.json`));
   const keys = [...Object.keys(data.named || {}), ...Object.keys(data.phrases || {})];
@@ -44,10 +44,9 @@ for (const locale of COMPLETED) {
       }
     }
   }
-  if (locale === "en") {
-    for (const [key, arabic] of Object.entries(ar.phrases)) {
-      if (data.phrases[key]) phraseMap[arabic] = data.phrases[key];
-    }
+  phraseMaps[locale] = {};
+  for (const [key, arabic] of Object.entries(ar.phrases)) {
+    if (data.phrases[key]) phraseMaps[locale][arabic] = data.phrases[key];
   }
   console.log(`${locale}: ${keys.length} keys checked`);
 }
@@ -55,41 +54,50 @@ for (const locale of COMPLETED) {
 /* runtime sync */
 const runtimePath = path.join(WWW, "js/locales-en.js");
 if (process.argv.includes("--write-runtime")) {
-  const en = readJson(path.join(WWW, "locales/en.json"));
+  const named = { ar: ar.named };
+  let body = "";
+  for (const locale of COMPLETED) {
+    const data = readJson(path.join(WWW, `locales/${locale}.json`));
+    named[locale] = data.named;
+    body += `window.SAAD_LOCALE_${locale.toUpperCase()}=${JSON.stringify(phraseMaps[locale])};\n`;
+  }
   const runtime =
-    "/* Generated from www/locales/ar.json + en.json by scripts/verify-i18n.js --write-runtime. Do not edit by hand. */\n" +
-    `window.SAAD_LOCALE_EN=${JSON.stringify(phraseMap)};\n` +
-    `window.SAAD_LOCALE_NAMED=${JSON.stringify({ ar: ar.named, en: en.named })};\n`;
+    "/* Generated from www/locales/*.json by scripts/verify-i18n.js --write-runtime. Do not edit by hand. */\n" +
+    body +
+    `window.SAAD_LOCALE_NAMED=${JSON.stringify(named)};\n`;
   fs.writeFileSync(runtimePath, runtime);
   console.log("runtime regenerated:", runtimePath);
 } else {
   const runtime = fs.readFileSync(runtimePath, "utf8");
-  const m = runtime.match(/window\.SAAD_LOCALE_EN=(\{.*\});\nwindow\.SAAD_LOCALE_NAMED=/s);
-  if (!m) fail("locales-en.js: SAAD_LOCALE_EN not found");
-  else {
+  for (const locale of COMPLETED) {
+    const m = runtime.match(new RegExp(`window\\.SAAD_LOCALE_${locale.toUpperCase()}=(\\{.*?\\});\\nwindow\\.SAAD_LOCALE_`, "s"));
+    if (!m) { fail(`locales-en.js: SAAD_LOCALE_${locale.toUpperCase()} not found`); continue; }
     const runtimeMap = JSON.parse(m[1]);
-    const a = Object.keys(phraseMap), b = Object.keys(runtimeMap);
-    if (a.length !== b.length || a.some((k) => runtimeMap[k] !== phraseMap[k])) {
-      fail(`locales-en.js out of sync with locales/*.json (${b.length} vs ${a.length} phrases)`);
-    } else console.log(`runtime sync: ${a.length} phrases`);
+    const pm = phraseMaps[locale];
+    const a = Object.keys(pm), b = Object.keys(runtimeMap);
+    if (a.length !== b.length || a.some((k) => runtimeMap[k] !== pm[k])) {
+      fail(`locales-en.js out of sync for ${locale} (${b.length} vs ${a.length} phrases)`);
+    } else console.log(`runtime sync ${locale}: ${a.length} phrases`);
   }
 }
 
-/* zero-leak sweep simulation (same algorithm as www/js/i18n.js) */
-const keys = Object.keys(phraseMap).filter((k) => k.length >= 2).sort((x, y) => y.length - x.length);
+/* zero-leak sweep simulation (same algorithm as www/js/i18n.js), per locale */
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const phraseRe = new RegExp(
-  "(^|[^\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])(" + keys.map(esc).join("|") +
-  ")(?![\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])", "g");
 const PUNCT = { "،": ",", "؛": ";", "؟": "?", "٪": "%" };
-function translateString(src) {
-  src = src.replace(/\s+/g, " ");
-  const trim = src.trim();
-  if (phraseMap[trim]) return phraseMap[trim];
-  return src
-    .replace(phraseRe, (m, pre, key) => pre + (phraseMap[key] || key))
-    .replace(/[،؛؟٪]/g, (c) => PUNCT[c] || c)
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+function makeTranslator(phraseMap) {
+  const keys = Object.keys(phraseMap).filter((k) => k.length >= 2).sort((x, y) => y.length - x.length);
+  const phraseRe = new RegExp(
+    "(^|[^\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])(" + keys.map(esc).join("|") +
+    ")(?![\\u0621-\\u064A\\u066E-\\u06D3\\u064B-\\u0652])", "g");
+  return function translateString(src) {
+    src = src.replace(/\s+/g, " ");
+    const trim = src.trim();
+    if (phraseMap[trim]) return phraseMap[trim];
+    return src
+      .replace(phraseRe, (m, pre, key) => pre + (phraseMap[key] || key))
+      .replace(/[،؛؟٪]/g, (c) => PUNCT[c] || c)
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  };
 }
 
 /* Real string tokenizer: nested template literals and long templates are
@@ -172,15 +180,18 @@ function collectFragments() {
 }
 
 const frags = collectFragments();
-const leaks = [];
-for (const f of frags) {
-  const out = translateString(f);
-  if (ARABIC.test(out)) leaks.push([f, out]);
+for (const locale of COMPLETED) {
+  const translateString = makeTranslator(phraseMaps[locale]);
+  const leaks = [];
+  for (const f of frags) {
+    const out = translateString(f);
+    if (ARABIC.test(out)) leaks.push([f, out]);
+  }
+  console.log(`sweep ${locale}: ${frags.size} Arabic UI fragments, ${leaks.length} leaking`);
+  if (process.env.VERIFY_I18N_DUMP) fs.writeFileSync(process.env.VERIFY_I18N_DUMP + "." + locale, JSON.stringify(leaks.map(([f])=>f)));
+  for (const [f, out] of leaks.slice(0, 30)) console.error(`LEAK ${locale}:`, JSON.stringify(f), "->", JSON.stringify(out));
+  if (leaks.length) fail(`${leaks.length} fragments leak Arabic in ${locale} mode`);
 }
-console.log(`sweep: ${frags.size} Arabic UI fragments, ${leaks.length} leaking`);
-if (process.env.VERIFY_I18N_DUMP) fs.writeFileSync(process.env.VERIFY_I18N_DUMP, JSON.stringify(leaks.map(([f])=>f)));
-for (const [f, out] of leaks.slice(0, 30)) console.error("LEAK:", JSON.stringify(f), "->", JSON.stringify(out));
-if (leaks.length) fail(`${leaks.length} fragments leak Arabic in English mode`);
 
 if (failures) { console.error(`verify-i18n: ${failures} failure(s)`); process.exit(1); }
 console.log("verify-i18n: OK — zero missing keys, zero Arabic leak");
