@@ -4360,7 +4360,7 @@ public class SaadNativePlugin extends Plugin {
         act.runOnUiThread(() -> {
             try {
                 Intent send = new Intent(Intent.ACTION_SEND);
-                String body = (text + (url.isEmpty() ? "" : "\n" + url)).trim();
+                String body = (text + (url.isEmpty() ? "" : "\\n" + url)).trim();
                 if (localFileName != null && !localFileName.isEmpty()) {
                     File dir = localBooksDir(act);
                     File f = new File(dir, new File(localFileName).getName());
