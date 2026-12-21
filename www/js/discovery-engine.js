@@ -45,6 +45,7 @@ import {
   isBookAuthorVerified,
   isStrictVerifiedInteraction,
   verifiedBadgeHtml,
+  bookStatusButtonHtml,
   isBookFinished,
   markBookFinished
 } from "./core-sync.js";
@@ -583,15 +584,6 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
   const full = canReadBookFull(book);
 
-  const badgeHtml = isPaperOnlyBook(book)
-    ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
-    : isReadingFileMissing(book)
-    ? `<span class="book-badge-top book-badge-paper">للاستعراض والمناقشة</span>`
-    : book.isFree
-    ? `<span class="book-badge-top book-badge-free">مجاني</span>`
-    : full
-    ? `<span class="book-badge-top book-badge-vip">متاح لك</span>`
-    : `<span class="book-badge-top book-badge-vip">للمشتركين</span>`;
 
   return `
     <article class="book-card ${mode === "list" ? "list-mode" : ""}" data-open-book="${ctx.escapeHtml(book.id)}">
@@ -602,29 +594,11 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
             : `<div class="book-cover-img quick-peek-fallback">${ctx.escapeHtml(book.title)}</div>`
         }
         <span class="book-cover-spine" aria-hidden="true"></span>
-        ${mode !== "list" ? badgeHtml : ""}
-        <button
-          type="button"
-          class="book-fav-floating ${isFav ? "is-fav" : ""}"
-          data-toggle-fav="${ctx.escapeHtml(book.id)}"
-          aria-label="المفضلة"
-        >
-          <i data-lucide="heart"></i>
-        </button>
-        ${
-          mode !== "list"
-            ? `
-          <button
-            type="button"
-            class="book-peek-floating"
-            data-quick-peek="${ctx.escapeHtml(book.id)}"
-            aria-label="معاينة سريعة"
-          >
-            <i data-lucide="eye"></i>
-          </button>
-        `
-            : ""
-        }
+        <div class="book-cover-actions">
+          ${mode !== "list" ? bookStatusButtonHtml(book) : ""}
+          ${mode !== "list" ? `<button type="button" class="book-peek-floating" data-quick-peek="${ctx.escapeHtml(book.id)}" aria-label="معاينة سريعة"><i data-lucide="eye"></i></button>` : ""}
+          <button type="button" class="book-fav-floating ${isFav ? "is-fav" : ""}" data-toggle-fav="${ctx.escapeHtml(book.id)}" aria-label="المفضلة"><i data-lucide="heart"></i></button>
+        </div>
       </div>
       <div class="book-card-body">
         <h3 class="book-card-title dir-auto">${ctx.escapeHtml(book.title)}</h3>
@@ -714,7 +688,8 @@ function bindCardDelegates(container, booksPool, ctx) {
       if (
         e.target.closest("[data-toggle-fav]") ||
         e.target.closest("[data-open-author]") ||
-        e.target.closest("[data-quick-peek]")
+        e.target.closest("[data-quick-peek]") ||
+        e.target.closest("[data-book-status]")
       ) {
         return;
       }

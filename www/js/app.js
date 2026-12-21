@@ -34,6 +34,7 @@ import {
   getVisibleBooks,
   isBookAuthorVerified,
   verifiedBadgeHtml,
+  bookStatusButtonHtml,
   LocalVault,
   recordRecentSearch,
   clearRecentSearches,
@@ -347,6 +348,13 @@ if (typeof document !== "undefined") {
       e.preventDefault();
       e.stopPropagation();
       openVerifiedInfoSheet();
+      return;
+    }
+    const statusBtn = e.target.closest("[data-book-status]");
+    if (statusBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      showToast(statusBtn.getAttribute("data-book-status"), "default", 2600);
     }
   }, true);
 }
@@ -451,15 +459,6 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
   const isFav = Store.favorites.includes(book.id);
   const prog = Store.readingProgress[book.id];
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
-  const badgeHtml = isPaperOnlyBook(book)
-    ? `<span class="book-badge-top book-badge-paper">نسخة ورقية</span>`
-    : isReadingFileMissing(book)
-    ? `<span class="book-badge-top book-badge-paper">للاستعراض والمناقشة</span>`
-    : book.isFree
-    ? `<span class="book-badge-top book-badge-free">مجاني</span>`
-    : canReadBookFull(book)
-    ? `<span class="book-badge-top book-badge-vip">متاح لك</span>`
-    : `<span class="book-badge-top book-badge-vip">للمشتركين</span>`;
 
   return `
     <article class="book-card ${mode === "list" ? "list-mode" : ""}" data-open-book="${escapeHtml(book.id)}">
@@ -470,15 +469,10 @@ export function renderBookCardHtml(book, { mode = "grid", showProgress = false }
             : `<div class="book-cover-img quick-peek-fallback">${escapeHtml(book.title)}</div>`
         }
         <span class="book-cover-spine" aria-hidden="true"></span>
-        ${mode !== "list" ? badgeHtml : ""}
-        <button
-          type="button"
-          class="book-fav-floating ${isFav ? "is-fav" : ""}"
-          data-toggle-fav="${escapeHtml(book.id)}"
-          aria-label="المفضلة"
-        >
-          <i data-lucide="heart"></i>
-        </button>
+        <div class="book-cover-actions">
+          ${mode !== "list" ? bookStatusButtonHtml(book) : ""}
+          <button type="button" class="book-fav-floating ${isFav ? "is-fav" : ""}" data-toggle-fav="${escapeHtml(book.id)}" aria-label="المفضلة"><i data-lucide="heart"></i></button>
+        </div>
       </div>
       <div class="book-card-body">
         <h3 class="book-card-title dir-auto">${escapeHtml(book.title)}</h3>

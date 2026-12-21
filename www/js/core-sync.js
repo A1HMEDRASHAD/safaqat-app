@@ -536,6 +536,24 @@ export function canReadBookFull(book) {
   return false;
 }
 
+/** حالة الكتاب لبطاقة الغلاف: أيقونة معبرة + نص يظهر عند الضغط (لا كبسولة فوق الغلاف). */
+export function bookStatusMeta(book) {
+  if (isPaperOnlyBook(book))
+    return { icon: "book-x", tone: "browse", label: "نسخة ورقية — للاستعراض والمناقشة فقط" };
+  if (isReadingFileMissing(book))
+    return { icon: "message-circle", tone: "browse", label: "للاستعراض والمناقشة فقط — غير متاح للقراءة حالياً" };
+  if (book?.isFree)
+    return { icon: "book-open-check", tone: "available", label: "مجاني — متاح لك للقراءة" };
+  if (canReadBookFull(book))
+    return { icon: "book-open-check", tone: "available", label: "متاح لك للقراءة" };
+  return { icon: "lock", tone: "locked", label: "للمشتركين — غير متاح لك للقراءة حالياً" };
+}
+
+export function bookStatusButtonHtml(book) {
+  const s = bookStatusMeta(book);
+  return `<button type="button" class="book-status-floating is-${s.tone}" data-book-status="${s.label}" aria-label="${s.label}" title="${s.label}"><i data-lucide="${s.icon}"></i></button>`;
+}
+
 /* ============================================================================
  * استحقاق النسخ الأوفلاين: ختم عند التنزيل + إعادة فحص حي عند الاتصال
  * + قفل بعد موعد إعادة الفحص دون اتصال. الإلغاء المؤكد يحذف النسخة،
