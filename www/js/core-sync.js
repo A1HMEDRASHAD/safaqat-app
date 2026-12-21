@@ -714,17 +714,20 @@ export function getBookBackCoverUrl(book) {
   return resolveMediaAssetUrl(book.backCoverUrl || book.backCover || "", book.backCoverKey || "");
 }
 
+export const DEFAULT_AUTHOR_AVATAR = "assets/author-default-avatar.svg";
+export const DEFAULT_AUTHOR_BANNER = "assets/author-default-banner.svg";
+
 export function getAuthorAvatarUrl(author) {
-  if (!author) return "";
+  if (!author) return DEFAULT_AUTHOR_AVATAR;
   return resolveMediaAssetUrl(
     author.avatarUrl || author.avatar || author.photoURL || "",
     author.avatarKey || ""
-  );
+  ) || DEFAULT_AUTHOR_AVATAR;
 }
 
 export function getAuthorBannerUrl(author) {
-  if (!author) return "";
-  return resolveMediaAssetUrl(author.bannerUrl || author.banner || "", author.bannerKey || "");
+  if (!author) return DEFAULT_AUTHOR_BANNER;
+  return resolveMediaAssetUrl(author.bannerUrl || author.banner || "", author.bannerKey || "") || DEFAULT_AUTHOR_BANNER;
 }
 
 export function getBrandLogoUrl() {
