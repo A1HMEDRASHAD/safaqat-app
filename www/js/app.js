@@ -1118,8 +1118,14 @@ function syncSaadSearchControlsUI(counts = null, showSubtools = false) {
       : `<span>${escapeHtml(label)}</span>`;
   });
 
-  const sortEl = document.getElementById("search-sort");
-  if (sortEl) sortEl.value = searchState.sort;
+  const sortLabels = { relevance: "الأكثر صلة", newest: "الأحدث", popularity: "الأكثر قراءة", title: "أبجدياً (أ-ي)", "title-desc": "أبجدياً (ي-أ)" };
+  const sortLabel = document.getElementById("search-sort-label");
+  if (sortLabel) sortLabel.textContent = sortLabels[searchState.sort] || sortLabels.relevance;
+  document.querySelectorAll("[data-search-sort]").forEach((opt) => {
+    const active = opt.getAttribute("data-search-sort") === searchState.sort;
+    opt.classList.toggle("is-active", active);
+    opt.setAttribute("aria-selected", String(active));
+  });
 
   const freeBtn = document.getElementById("btn-search-free");
   if (freeBtn) {
@@ -1845,7 +1851,9 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   const container = els.appView;
   document.body.classList.toggle("is-search-page", page === "search");
   document.body.classList.toggle("sa-assistant-route", page === "assistant");
-  els.appFooter?.classList.toggle("hidden", !(page === "discover" || page === "home")); // التذييلة للرئيسية فقط
+  const showFooter = page === "discover" || page === "home";
+  els.appFooter?.classList.toggle("hidden", !showFooter); // التذييلة للرئيسية فقط
+  document.body.classList.toggle("has-footer", showFooter);
 
   if (page === "search") {
     await renderSearchPage(params);
@@ -1886,6 +1894,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   } else if (page === "assistant") {
     currentRouteKey = "assistant";
     els.appFooter?.classList.add("hidden");
+    document.body.classList.remove("has-footer");
     setContextualDock([
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") },
       { id: "assistant-new", icon: "message-square-plus", label: "جديدة", showLabel: true,
@@ -2091,11 +2100,24 @@ function bindGlobalEvents() {
     syncSaadSearchUrl();
     renderSmartSearchResults();
   }));
-  document.getElementById("search-sort")?.addEventListener("change", (e) => {
-    searchState.sort = e.target.value || "relevance";
+  const sortSheet = document.getElementById("search-sort-sheet");
+  const setSortOpen = (open) => {
+    sortSheet?.classList.toggle("hidden", !open);
+    document.getElementById("btn-search-sort")?.setAttribute("aria-expanded", String(open));
+  };
+  document.getElementById("btn-search-sort")?.addEventListener("click", () =>
+    setSortOpen(sortSheet?.classList.contains("hidden")));
+  document.querySelectorAll("[data-search-sort]").forEach((opt) => opt.addEventListener("click", () => {
+    searchState.sort = opt.getAttribute("data-search-sort") || "relevance";
     searchState.limit = SAAD_SEARCH_STEP;
+    setSortOpen(false);
     syncSaadSearchUrl();
     renderSmartSearchResults();
+  }));
+  document.addEventListener("click", (e) => {
+    if (!sortSheet || sortSheet.classList.contains("hidden")) return;
+    if (sortSheet.contains(e.target) || e.target.closest?.("#btn-search-sort")) return;
+    setSortOpen(false);
   });
   document.getElementById("btn-search-free")?.addEventListener("click", () => {
     searchState.freeOnly = !searchState.freeOnly;
@@ -2159,6 +2181,28 @@ function bindGlobalEvents() {
     rec.continuous = false;
     btn.classList.add("is-listening");
     btn.setAttribute("aria-pressed", "true");
+    let voiceStream = null, voiceCtx = null, voiceRaf = 0;
+    navigator.mediaDevices?.getUserMedia?.({ audio: true }).then((stream) => {
+      voiceStream = stream;
+      voiceCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = voiceCtx.createAnalyser(); analyser.fftSize = 256;
+      voiceCtx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0; for (const v of data) sum += (v - 128) ** 2;
+        const level = Math.min(1, Math.sqrt(sum / data.length) / 42);
+        btn.style.setProperty("--voice-level", level.toFixed(3));
+        voiceRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }).catch(() => {});
+    rec.__stopVoiceMeter = () => {
+      cancelAnimationFrame(voiceRaf);
+      voiceStream?.getTracks().forEach((t) => t.stop());
+      voiceCtx?.close().catch(() => {});
+      btn.style.removeProperty("--voice-level");
+    };
     rec.onresult = (ev) => {
       const transcript = [...ev.results].map((r) => r[0]?.transcript || "").join(" ").trim();
       if (!transcript) return;
@@ -2169,6 +2213,7 @@ function bindGlobalEvents() {
       if (ev.results[ev.results.length - 1]?.isFinal) recordRecentSearch(transcript).catch(() => {});
     };
     const done = () => {
+      rec.__stopVoiceMeter?.();
       saadSpeechRecognition = null;
       btn.classList.remove("is-listening");
       btn.setAttribute("aria-pressed", "false");
