@@ -51,7 +51,7 @@ import {
   DeepLinksBridge,
   getNativeBridge
 } from "./native-bridge.js";
-import { DiscoveryEngine } from "./discovery-engine.js?v=20261221reader2";
+import { DiscoveryEngine } from "./discovery-engine.js?v=20261221dl1";
 import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
 import { PodcastEngine } from "./podcast-engine.js";
 import { LibraryEngine } from "./library-engine.js";

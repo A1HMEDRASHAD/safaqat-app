@@ -572,3 +572,26 @@
   gap: 8px;
   margin-top: 2px;
 }
+
+/* حالة التحميل: البطاقة خضراء «تم التحميل»، والحجم نص عادي تحتها بلا كبسولة،
+   والتقدم يملأ الزر نفسه فلا خط يعترض أزرار الإعجاب/الحفظ/المجلد/الإبلاغ */
+.detail-secondary-actions #btn-detail-offline.btn-downloaded {
+  background: #1e7d46;
+  border-color: #1e7d46;
+  color: #FFF8F4;
+}
+.detail-secondary-actions #btn-detail-offline.btn-downloaded svg { color: #FFF8F4; }
+.detail-secondary-actions #btn-detail-offline.is-downloading {
+  background: linear-gradient(to left, color-mix(in srgb, var(--crimson-primary, #c4324b) 22%, transparent) var(--dl-pct, 0%), transparent var(--dl-pct, 0%));
+}
+.detail-secondary-actions .offline-size-note {
+  grid-column: 1 / -1;
+  margin: -2px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  padding: 0;
+}
+.detail-secondary-actions .offline-size-note[hidden] { display: none; }

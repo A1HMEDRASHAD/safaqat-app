@@ -1570,13 +1570,13 @@ export async function renderBookDetail(container, ctx, bookId) {
 
           <div class="detail-secondary-actions">
             ${paperOnly || readingFileMissing ? "" : `
-            <button type="button" class="btn ${offlineCopy ? "btn-soft" : "btn-ghost"}" style="flex:1;" id="btn-detail-offline">
+            <button type="button" class="btn ${offlineCopy ? "btn-downloaded" : "btn-ghost"}" id="btn-detail-offline">
               <i data-lucide="${offlineCopy ? "check-circle-2" : "download"}"></i>
               <span id="offline-btn-label">
-                ${offlineCopy ? `محفوظ بدون إنترنت (${formatBytes(offlineCopy.sizeBytes)})` : partialPct > 0 ? `استكمال التحميل (${partialPct}%)` : "حفظ للقراءة بدون إنترنت"}
+                ${offlineCopy ? "تم التحميل" : partialPct > 0 ? `استكمال التحميل (${partialPct}%)` : "حفظ للقراءة بدون إنترنت"}
               </span>
             </button>
-            <div class="dl-progress" id="offline-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${partialPct}" style="flex:1 1 100%;${partialPct ? "" : "display:none;"}"><div class="dl-progress-fill" style="width:${partialPct}%"></div></div>`}
+            <p class="offline-size-note" id="offline-size-note" ${offlineCopy ? "" : "hidden"}>${offlineCopy ? `حجم النسخة المحفوظة على جهازك: ${formatBytes(offlineCopy.sizeBytes)}` : ""}</p>`}
             <button type="button" class="icon-btn ${isFav ? "active" : ""}" id="btn-detail-fav" aria-label="المفضلة" aria-pressed="${isFav}">
               <i data-lucide="heart"></i>
             </button>
@@ -1758,6 +1758,8 @@ export async function renderBookDetail(container, ctx, bookId) {
         currentOfflineRecord = null;
         offlineBtn.className = "btn btn-ghost";
         offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+        const sizeNoteDel = container.querySelector("#offline-size-note");
+        if (sizeNoteDel) { sizeNoteDel.hidden = true; sizeNoteDel.textContent = ""; }
         ctx.refreshIcons(offlineBtn);
         ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
       } catch (err) {
@@ -1787,9 +1789,6 @@ export async function renderBookDetail(container, ctx, bookId) {
     offlineBtn.disabled = true;
     offlineBtn.classList.add("is-downloading");
     offlineBtn.setAttribute("aria-busy", "true");
-    const progressBar = container.querySelector("#offline-progress");
-    const progressFill = progressBar?.querySelector(".dl-progress-fill");
-    if (progressBar) progressBar.style.display = "";
     try {
       // إعادة فحص الاستحقاق حياً قبل التنزيل، لا اعتماداً على حالة قديمة
       if (Store.user) await refreshEntitlementState().catch(() => {});
@@ -1808,10 +1807,10 @@ export async function renderBookDetail(container, ctx, bookId) {
         },
         onProgress: (pct, loaded, total) => {
           const labelNode = (document.querySelector("#btn-detail-offline") || offlineBtn).querySelector("span");
-          if (labelNode) labelNode.textContent = `جاري التحميل ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`;
+          if (labelNode) labelNode.textContent = `جاري التحميل ${pct}%`;
           offlineBtn.style.setProperty("--dl-pct", pct + "%");
-          if (progressFill) progressFill.style.width = pct + "%";
-          progressBar?.setAttribute("aria-valuenow", pct);
+          const sizeNoteDl = container.querySelector("#offline-size-note");
+          if (sizeNoteDl && total > 0) { sizeNoteDl.hidden = false; sizeNoteDl.textContent = `الحجم: ${formatBytes(loaded)} من ${formatBytes(total)}`; }
         }
       });
 
@@ -1834,11 +1833,11 @@ export async function renderBookDetail(container, ctx, bookId) {
       // وبقي offlineBtn منفصلاً عن DOM فلا يظهر التغيير للمستخدم.
       const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
       liveBtn.disabled = false;
-      liveBtn.className = "btn btn-soft";
-      liveBtn.innerHTML = `<i data-lucide="check-circle-2"></i><span>تم التحميل — محفوظ بدون إنترنت (${formatBytes(blob.size)})</span>`;
+      liveBtn.className = "btn btn-downloaded";
+      liveBtn.innerHTML = `<i data-lucide="check-circle-2"></i><span>تم التحميل</span>`;
       ctx.refreshIcons(liveBtn);
-      const liveProgress = document.querySelector("#offline-progress");
-      if (liveProgress) { liveProgress.style.display = ""; const f = liveProgress.querySelector(".dl-progress-fill"); if (f) f.style.width = "100%"; liveProgress.setAttribute("aria-valuenow", "100"); }
+      const sizeNoteDone = document.querySelector("#offline-size-note");
+      if (sizeNoteDone) { sizeNoteDone.hidden = false; sizeNoteDone.textContent = `حجم النسخة المحفوظة على جهازك: ${formatBytes(blob.size)}`; }
       haptic("success");
       ctx.showToast("تم حفظ الكتاب في جهازك للقراءة بدون إنترنت.", "success");
     } catch (err) {
