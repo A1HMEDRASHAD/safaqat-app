@@ -5105,15 +5105,31 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Crash recorder FIRST: a failure in splash/theme setup must be recorded.
+        try { installCrashRecorder(); } catch (Throwable ignored) {}
+        appReady = false;
         splashStartMs = System.currentTimeMillis();
-        SplashScreen splash = SplashScreen.installSplashScreen(this);
-        splash.setKeepOnScreenCondition(() -> !appReady && System.currentTimeMillis() - splashStartMs < 1800);
-        installCrashRecorder();
+        try {
+            SplashScreen splash = SplashScreen.installSplashScreen(this);
+            // Splash never traps the app: JS notifyAppReady() -> markAppReady()
+            // releases it early, and the 1800ms cap releases it regardless.
+            splash.setKeepOnScreenCondition(() -> !appReady && System.currentTimeMillis() - splashStartMs < 1800);
+        } catch (Throwable t) {
+            // Never let splash setup kill launch; restore the AppCompat theme
+            // BridgeActivity requires and continue without the splash API.
+            Log.e("SAAD_SPLASH", "installSplashScreen failed, continuing", t);
+            try { setTheme(R.style.AppTheme_NoActionBar); } catch (Throwable ignored) {}
+        }
 
-        SharedPreferences prefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE);
-        String previousCrash = prefs.getString(KEY_LAST_CRASH, null);
+        String previousCrash = null;
+        try {
+            SharedPreferences prefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE);
+            previousCrash = prefs.getString(KEY_LAST_CRASH, null);
+            if (previousCrash != null && !previousCrash.trim().isEmpty()) {
+                prefs.edit().remove(KEY_LAST_CRASH).apply();
+            }
+        } catch (Throwable ignored) { previousCrash = null; }
         if (previousCrash != null && !previousCrash.trim().isEmpty()) {
-            prefs.edit().remove(KEY_LAST_CRASH).apply();
             try {
                 super.onCreate(savedInstanceState);
             } catch (Throwable ignored) {
@@ -5125,14 +5141,18 @@ public class MainActivity extends BridgeActivity {
         try {
             registerPlugin(SaadNativePlugin.class);
             super.onCreate(savedInstanceState);
-            setupNativeFeel();
-            SaadBiometricLockManager.attach(this);
-            SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true);
         } catch (Throwable t) {
             String trace = stackTraceToString(t);
             Log.e("SAAD_CRASH", trace);
-            showCrashDiagnostics(trace);
+            try { showCrashDiagnostics(trace); } catch (Throwable ignored) {}
+            return;
         }
+        // Optional native layers are isolated: a failure in any one of them
+        // degrades that feature only, it must never take the whole app down.
+        try { setupNativeFeel(); } catch (Throwable t) { Log.e("SAAD_STARTUP", "setupNativeFeel", t); }
+        try { SaadBiometricLockManager.attach(this); } catch (Throwable t) { Log.e("SAAD_STARTUP", "biometric attach", t); }
+        try { SaadNativePlugin.handleIntentFromActivity(this, getIntent(), true); }
+        catch (Throwable t) { Log.e("SAAD_STARTUP", "handleIntent", t); }
     }
 
     private void setupNativeFeel() {
@@ -5213,17 +5233,18 @@ public class MainActivity extends BridgeActivity {
     }
     @Override public void onResume() {
         super.onResume();
-        SaadBiometricLockManager.onResume(this);
+        try { SaadBiometricLockManager.onResume(this); } catch (Throwable t) { Log.e("SAAD_STARTUP", "biometric onResume", t); }
     }
     @Override public void onPause() {
-        SaadBiometricLockManager.onPause(this);
+        try { SaadBiometricLockManager.onPause(this); } catch (Throwable t) { Log.e("SAAD_STARTUP", "biometric onPause", t); }
         super.onPause();
     }
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        SaadNativePlugin.handleIntentFromActivity(this, intent, false);
+        try { SaadNativePlugin.handleIntentFromActivity(this, intent, false); }
+        catch (Throwable t) { Log.e("SAAD_STARTUP", "onNewIntent", t); }
     }
 
     private void installCrashRecorder() {
@@ -5909,7 +5930,15 @@ function patchAndroidManifest() {
   if (!xml.includes("enableOnBackInvokedCallback")) {
     xml = xml.replace(/<application\b/, `<application android:enableOnBackInvokedCallback="true"`);
   }
-  xml = xml.replace(/android:theme="@style\/AppTheme\.NoActionBar"/, 'android:theme="@style/Theme.Saad.Starting"');
+  // Capacitor's launcher activity theme is AppTheme.NoActionBarLaunch.
+  // It MUST become Theme.Saad.Starting (parent Theme.SplashScreen with
+  // postSplashScreenTheme=@style/AppTheme.NoActionBar): installSplashScreen()
+  // on a non-splash AppCompat theme switches the activity to a non-AppCompat
+  // theme and BridgeActivity (AppCompatActivity) dies on launch.
+  xml = xml.replace(/android:theme="@style\/AppTheme\.NoActionBar(?:Launch)?"/g, 'android:theme="@style/Theme.Saad.Starting"');
+  if (!xml.includes('android:theme="@style/Theme.Saad.Starting"')) {
+    console.warn("[SAAD Android] WARNING: launcher activity splash theme not applied");
+  }
   if (!xml.includes("resizeableActivity")) {
     xml = xml.replace(/(<activity[^>]*android:name="[^"]*MainActivity")/, '$1 android:resizeableActivity="true"');
   }
