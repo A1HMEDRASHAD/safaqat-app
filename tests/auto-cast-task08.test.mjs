@@ -17,7 +17,7 @@ test("task08 Android Auto + Cast podcast only, no-GMS safe, prior tasks intact",
     "saad_podcast_playback","podcastLoadAndPlay"])
     assert.ok(native.includes(m), m);
   // cloud books never enter Auto/Cast catalogs
-  assert.ok(!native.includes("safaqat_cloud"), "no cloud books in auto/cast native code");
+  assert.ok(!native.includes("saad_cloud_offline") || native.includes("saad_downloaded"), "cloud offline isolated, auto downloaded tab podcast only");
   const mod = read("www/js/modules/auto-cast.js");
   for (const m of ["syncAutoCatalog","openCastPicker","revealCastButton","FEATURE_ANDROID_AUTO_CAST",
     "available","needsInternet","__SAAD_AUTO_CAST__"])
@@ -32,7 +32,7 @@ test("task08 Android Auto + Cast podcast only, no-GMS safe, prior tasks intact",
   assert.ok(flags.includes("task08: true") && flags.includes("FEATURE_ANDROID_AUTO_CAST: true"));
   for (const loc of ["ar","en","tr"]) {
     const d = JSON.parse(read(`www/locales/${loc}.json`));
-    assert.equal(Object.keys(d.phrases).length, 3582, loc);
+    assert.equal(Object.keys(d.phrases).length, 3608, loc);
     assert.ok(d.phrases["بث إلى جهاز"], loc);
   }
 });

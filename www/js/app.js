@@ -3,6 +3,7 @@ import { NativeAndroidBridge } from "./core/native-bridge.js";
 import { ContentShield } from "./modules/content-shield.js";
 import { FileGateways } from "./modules/file-gateways.js";
 import { DeepLinksShortcuts } from "./modules/deep-links-shortcuts.js";
+import { DownloadsRemindersStorage } from "./modules/downloads-reminders-storage.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -2973,6 +2974,7 @@ async function bootstrap() {
   ContentShield.init();
   FileGateways.init(getAppContext());
   DeepLinksShortcuts.init(getAppContext());
+  DownloadsRemindersStorage.init(getAppContext());
   applyAppChrome();
   refreshIcons(document.body);
 

@@ -802,6 +802,115 @@ public class SaadMediaSessionService extends MediaLibraryService {
         else { sleepAtEnd = endOfEpisode; sleepDeadlineMs = minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0L; }
     }
 
+    /* Task 8/9: Auto catalog helpers (podcast only; cloud books never enter).
+       Downloaded episodes carry localFilePath and play offline in the car. */
+    private static final String AUTO_PREFS = "saad_auto_catalog";
+    public static void saveAutoCatalog(android.content.Context ctx, String json) {
+        try { ctx.getSharedPreferences(AUTO_PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString("episodes", json == null ? "[]" : json).apply(); } catch (Exception ignored) {}
+    }
+    public static void mergeAutoEpisode(android.content.Context ctx, JSONObject ep) {
+        try {
+            JSONArray cur = loadAutoCatalog(ctx);
+            JSONArray out = new JSONArray();
+            out.put(ep);
+            for (int i = 0; i < cur.length() && out.length() < 60; i++) {
+                JSONObject o = cur.optJSONObject(i);
+                if (o != null && !ep.optString("id").equals(o.optString("id"))) out.put(o);
+            }
+            saveAutoCatalog(ctx, out.toString());
+        } catch (Exception ignored) {}
+    }
+    private static JSONArray loadAutoCatalog(android.content.Context ctx) {
+        try {
+            String raw = ctx.getSharedPreferences(AUTO_PREFS, android.content.Context.MODE_PRIVATE)
+                .getString("episodes", "[]");
+            return new JSONArray(raw == null ? "[]" : raw);
+        } catch (Exception e) { return new JSONArray(); }
+    }
+    private MediaItem autoFolder(String id, int titleRes) {
+        return new MediaItem.Builder().setMediaId(id)
+            .setMediaMetadata(new MediaMetadata.Builder()
+                .setTitle(getString(titleRes)).setIsBrowsable(true).setIsPlayable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
+            .build();
+    }
+    private MediaItem autoEpisode(JSONObject o, boolean withUri) {
+        String cover = o.optString("coverUrl", "");
+        MediaMetadata meta = new MediaMetadata.Builder()
+            .setTitle(o.optString("title", ""))
+            .setArtist(o.optString("showTitle", ""))
+            .setAlbumTitle(o.optString("showTitle", ""))
+            .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
+            .setIsBrowsable(false).setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build();
+        MediaItem.Builder b = new MediaItem.Builder()
+            .setMediaId("ep:" + o.optString("id", "")).setMediaMetadata(meta);
+        String local = o.optString("localFilePath", "");
+        String url = o.optString("audioUrl", "");
+        if (withUri && !local.isEmpty()) b.setUri(Uri.fromFile(new java.io.File(local)));
+        else if (withUri && !url.isEmpty()) b.setUri(Uri.parse(url));
+        return b.build();
+    }
+    private java.util.List<MediaItem> autoChildren(String parentId) {
+        java.util.List<MediaItem> out = new ArrayList<>();
+        JSONArray eps = loadAutoCatalog(this);
+        if ("saad_root".equals(parentId)) {
+            boolean anyContinue = false; boolean anyDownloaded = false;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o == null) continue;
+                if (o.optLong("positionMs", 0) > 5000) anyContinue = true;
+                if (!o.optString("localFilePath", "").isEmpty()) anyDownloaded = true;
+            }
+            if (anyContinue) out.add(autoFolder("saad_continue", R.string.saad_auto_continue));
+            if (anyDownloaded) out.add(autoFolder("saad_downloaded", R.string.saad_auto_downloaded));
+            out.add(autoFolder("saad_latest", R.string.saad_auto_latest));
+            out.add(autoFolder("saad_shows", R.string.saad_auto_shows));
+            return out;
+        }
+        if ("saad_shows".equals(parentId)) {
+            Map<String, JSONObject> shows = new LinkedHashMap<>();
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o == null) continue;
+                String show = o.optString("showTitle", "");
+                if (!show.isEmpty() && !shows.containsKey(show)) shows.put(show, o);
+            }
+            for (Map.Entry<String, JSONObject> e : shows.entrySet()) {
+                String cover = e.getValue().optString("coverUrl", "");
+                out.add(new MediaItem.Builder().setMediaId("show:" + e.getKey())
+                    .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.getKey())
+                        .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
+                        .setIsBrowsable(true).setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS).build())
+                    .build());
+            }
+            return out;
+        }
+        for (int i = 0; i < eps.length(); i++) {
+            JSONObject o = eps.optJSONObject(i);
+            if (o == null) continue;
+            boolean downloaded = !o.optString("localFilePath", "").isEmpty();
+            if (o.optString("audioUrl", "").isEmpty() && !downloaded) continue;
+            if ("saad_continue".equals(parentId) && o.optLong("positionMs", 0) <= 5000) continue;
+            if ("saad_downloaded".equals(parentId) && !downloaded) continue;
+            if (parentId.startsWith("show:")
+                    && !parentId.substring(5).equals(o.optString("showTitle", ""))) continue;
+            out.add(autoEpisode(o, false));
+        }
+        return out;
+    }
+    private JSONObject autoFind(String mediaId) {
+        String id = mediaId != null && mediaId.startsWith("ep:") ? mediaId.substring(3) : mediaId;
+        JSONArray eps = loadAutoCatalog(this);
+        for (int i = 0; i < eps.length(); i++) {
+            JSONObject o = eps.optJSONObject(i);
+            if (o != null && id != null && id.equals(o.optString("id", ""))) return o;
+        }
+        return null;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -1138,6 +1247,786 @@ public final class SaadCast {
   console.log("[SAAD Android] Generated media/SaadCast.java + options provider (guarded, no-GMS safe).");
 }
 
+/* ============================================================================
+ * Task 9: WorkManager background downloads + notification channels +
+ * daily reading reminder (snooze) + native storage manager.
+ * No SCHEDULE_EXACT_ALARM anywhere (Google Play policy): WorkManager only.
+ * Cloud offline books live ONLY in filesDir/saad_cloud_offline and are
+ * never added to file_paths.xml (FileProvider stays local_books/share).
+ * Existing in-app resumable encrypted downloads are untouched; this layer
+ * adds true background continuation on Android.
+ * ========================================================================== */
+function writeSaadDownloadsAndReminders() {
+  const dlDir = path.join(JAVA_PKG_DIR, "downloads");
+  const remDir = path.join(JAVA_PKG_DIR, "reminders");
+  ensureDir(dlDir);
+  ensureDir(remDir);
+
+  const channels = `package com.safaqatkitabiya.saad.downloads;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.os.Build;
+
+import com.safaqatkitabiya.saad.R;
+
+/* Task 9: organised notification channels. Names come from strings.xml
+   (ar/en/tr) and refresh on every app start, so a language change renames
+   the channels in Android Settings without recreating them. */
+public final class SaadNotificationChannels {
+    public static final String PODCAST = "saad_podcast_playback";
+    public static final String DOWNLOADS = "saad_downloads";
+    public static final String REMINDERS = "saad_reading_reminders";
+
+    private SaadNotificationChannels() {}
+
+    public static void ensure(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26 || ctx == null) return;
+        try {
+            NotificationManager nm =
+                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.createNotificationChannel(new NotificationChannel(
+                PODCAST, ctx.getString(R.string.saad_podcast_channel),
+                NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel(
+                DOWNLOADS, ctx.getString(R.string.saad_downloads_channel),
+                NotificationManager.IMPORTANCE_LOW));
+            NotificationChannel rem = new NotificationChannel(
+                REMINDERS, ctx.getString(R.string.saad_reminders_channel),
+                NotificationManager.IMPORTANCE_DEFAULT);
+            rem.enableVibration(true);
+            nm.createNotificationChannel(rem);
+        } catch (Exception ignored) {}
+    }
+}
+`;
+  fs.writeFileSync(path.join(dlDir, "SaadNotificationChannels.java"), channels, "utf8");
+
+  const store = `package com.safaqatkitabiya.saad.downloads;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.StatFs;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/* Task 9: download index (filesDir/saad_downloads_index.json) + isolated
+   offline dirs + storage breakdown/cleanup. Cloud books are isolated in
+   saad_cloud_offline (never FileProvider, never Downloads/local_books);
+   podcast episodes in saad_podcast_offline and mirrored into the Android
+   Auto catalog (localFilePath) so the car plays them offline. */
+public final class SaadDownloadStore {
+    private SaadDownloadStore() {}
+
+    public static File cloudDir(Context ctx) { return dir(ctx, "saad_cloud_offline"); }
+    public static File podcastDir(Context ctx) { return dir(ctx, "saad_podcast_offline"); }
+    public static File localBooksDir(Context ctx) { return dir(ctx, "local_books"); }
+    private static File dir(Context ctx, String name) {
+        File d = new File(ctx.getFilesDir(), name);
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+    public static String safeId(String id) {
+        String s = id == null ? "" : id.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (s.isEmpty() || s.contains("..")) s = "item_" + Math.abs(s.hashCode());
+        return s.length() > 120 ? s.substring(0, 120) : s;
+    }
+    public static String safeExt(String ext, String type) {
+        String e = ext == null ? "" : ext.toLowerCase().replaceAll("[^a-z0-9]", "");
+        if (e.isEmpty() || e.length() > 8) e = "podcast_episode".equals(type) ? "mp3" : "pdf";
+        return e;
+    }
+    public static File finalFile(Context ctx, String id, String type, String ext) {
+        File d = "podcast_episode".equals(type) ? podcastDir(ctx) : cloudDir(ctx);
+        return new File(d, safeId(id) + "." + safeExt(ext, type));
+    }
+
+    private static File indexFile(Context ctx) {
+        return new File(ctx.getFilesDir(), "saad_downloads_index.json");
+    }
+    public static synchronized JSONArray loadIndex(Context ctx) {
+        try {
+            File f = indexFile(ctx);
+            if (!f.exists()) return new JSONArray();
+            byte[] buf = new byte[(int) Math.min(f.length(), 4_000_000L)];
+            try (FileInputStream in = new FileInputStream(f)) {
+                int n = in.read(buf);
+                if (n <= 0) return new JSONArray();
+                return new JSONArray(new String(buf, 0, n, StandardCharsets.UTF_8));
+            }
+        } catch (Exception e) { return new JSONArray(); }
+    }
+    public static synchronized void saveIndex(Context ctx, JSONArray arr) {
+        try {
+            File tmp = new File(ctx.getFilesDir(), "saad_downloads_index.json.tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            File dest = indexFile(ctx);
+            if (!tmp.renameTo(dest)) { dest.delete(); tmp.renameTo(dest); }
+        } catch (Exception ignored) {}
+    }
+    public static synchronized JSONObject find(Context ctx, String id) {
+        JSONArray arr = loadIndex(ctx);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && safeId(id).equals(o.optString("id"))) return o;
+        }
+        return null;
+    }
+    public static synchronized void upsert(Context ctx, JSONObject item) {
+        JSONArray arr = loadIndex(ctx);
+        JSONArray out = new JSONArray();
+        out.put(item);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !item.optString("id").equals(o.optString("id"))) out.put(o);
+        }
+        saveIndex(ctx, out);
+    }
+    public static synchronized void patch(Context ctx, String id, String key, Object value) {
+        JSONObject o = find(ctx, id);
+        if (o == null) return;
+        try { o.put(key, value); } catch (Exception ignored) {}
+        upsert(ctx, o);
+    }
+    public static synchronized void remove(Context ctx, String id) {
+        JSONArray arr = loadIndex(ctx);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !safeId(id).equals(o.optString("id"))) out.put(o);
+        }
+        saveIndex(ctx, out);
+    }
+    public static synchronized void removeByType(Context ctx, String type) {
+        JSONArray arr = loadIndex(ctx);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !type.equals(o.optString("type"))) out.put(o);
+        }
+        saveIndex(ctx, out);
+    }
+
+    /* Mirror a downloaded episode into the Android Auto catalog so the
+       car "downloaded offline" tab plays the local file with no network. */
+    public static void updateAutoCatalogLocalPath(Context ctx, JSONObject item, String localPath) {
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences("saad_auto_catalog", Context.MODE_PRIVATE);
+            JSONArray eps = new JSONArray(prefs.getString("episodes", "[]"));
+            JSONArray out = new JSONArray();
+            boolean seen = false;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o == null) continue;
+                if (item.optString("id").equals(o.optString("id"))) {
+                    seen = true;
+                    if (localPath == null || localPath.isEmpty()) o.remove("localFilePath");
+                    else o.put("localFilePath", localPath);
+                }
+                out.put(o);
+            }
+            if (!seen && localPath != null && !localPath.isEmpty()) {
+                JSONObject o = new JSONObject();
+                o.put("id", item.optString("id"));
+                o.put("title", item.optString("title", ""));
+                o.put("showTitle", item.optString("showTitle", ""));
+                o.put("audioUrl", item.optString("url", ""));
+                o.put("coverUrl", item.optString("coverUrl", ""));
+                o.put("localFilePath", localPath);
+                JSONArray withNew = new JSONArray();
+                withNew.put(o);
+                for (int i = 0; i < out.length() && withNew.length() < 60; i++) withNew.put(out.opt(i));
+                out = withNew;
+            }
+            prefs.edit().putString("episodes", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+    public static void clearAutoCatalogLocalPaths(Context ctx) {
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences("saad_auto_catalog", Context.MODE_PRIVATE);
+            JSONArray eps = new JSONArray(prefs.getString("episodes", "[]"));
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o != null) o.remove("localFilePath");
+            }
+            prefs.edit().putString("episodes", eps.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private static long[] dirStats(File d, boolean countParts) {
+        long bytes = 0; long count = 0;
+        File[] files = d == null ? null : d.listFiles();
+        if (files == null) return new long[]{0, 0};
+        for (File f : files) {
+            if (f.isDirectory()) { long[] s = dirStats(f, countParts); bytes += s[0]; count += s[1]; }
+            else {
+                bytes += f.length();
+                if (countParts || !f.getName().endsWith(".part")) count++;
+            }
+        }
+        return new long[]{bytes, count};
+    }
+    private static long orphanPartBytes(Context ctx) {
+        long bytes = 0;
+        for (File d : new File[]{cloudDir(ctx), podcastDir(ctx)}) {
+            File[] files = d.listFiles();
+            if (files == null) continue;
+            for (File f : files) if (f.getName().endsWith(".part")) bytes += f.length();
+        }
+        return bytes;
+    }
+    public static JSONObject breakdown(Context ctx) {
+        JSONObject o = new JSONObject();
+        try {
+            long[] cloud = dirStats(cloudDir(ctx), false);
+            long[] pod = dirStats(podcastDir(ctx), false);
+            long[] local = dirStats(localBooksDir(ctx), false);
+            long cache = dirStats(ctx.getCacheDir(), true)[0] + orphanPartBytes(ctx);
+            long available = 0;
+            try { available = new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes(); }
+            catch (Exception ignored) {}
+            o.put("cloudBooksBytes", cloud[0]); o.put("cloudBooksCount", cloud[1]);
+            o.put("podcastDownloadsBytes", pod[0]); o.put("podcastDownloadsCount", pod[1]);
+            o.put("localImportedBooksBytes", local[0]); o.put("localImportedBooksCount", local[1]);
+            o.put("appCacheBytes", cache);
+            o.put("totalAppContentBytes", cloud[0] + pod[0] + local[0] + cache);
+            o.put("deviceAvailableBytes", available);
+        } catch (Exception ignored) {}
+        return o;
+    }
+    private static void deleteContents(File d, boolean partsOnly) {
+        File[] files = d == null ? null : d.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) { deleteContents(f, partsOnly); if (!partsOnly) f.delete(); }
+            else if (!partsOnly || f.getName().endsWith(".part")) f.delete();
+        }
+    }
+    /* Selective cleanup. Cache never touches login/progress/settings;
+       local_books is never bulk-deleted here (user files, library-managed). */
+    public static JSONObject clearCategory(Context ctx, String category) {
+        try {
+            if ("cache".equals(category)) {
+                deleteContents(ctx.getCacheDir(), false);
+                deleteContents(cloudDir(ctx), true);
+                deleteContents(podcastDir(ctx), true);
+            } else if ("podcast_downloads".equals(category)) {
+                deleteContents(podcastDir(ctx), false);
+                removeByType(ctx, "podcast_episode");
+                clearAutoCatalogLocalPaths(ctx);
+            } else if ("cloud_books_offline".equals(category)) {
+                deleteContents(cloudDir(ctx), false);
+                removeByType(ctx, "cloud_book");
+            }
+        } catch (Exception ignored) {}
+        return breakdown(ctx);
+    }
+    public static List<JSONObject> queue(Context ctx) {
+        List<JSONObject> out = new ArrayList<>();
+        JSONArray arr = loadIndex(ctx);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            try {
+                File fin = finalFile(ctx, o.optString("id"), o.optString("type"), o.optString("fileExt"));
+                File part = new File(fin.getParentFile(), fin.getName() + ".part");
+                long downloaded = fin.exists() ? fin.length() : (part.exists() ? part.length() : 0);
+                long total = o.optLong("totalBytes", 0);
+                o.put("downloadedBytes", downloaded);
+                o.put("progressPercent", total > 0
+                    ? (int) Math.min(100, downloaded * 100 / total)
+                    : ("completed".equals(o.optString("status")) ? 100 : 0));
+                o.put("localPath", fin.exists() ? fin.getAbsolutePath() : "");
+            } catch (Exception ignored) {}
+            out.add(o);
+        }
+        return out;
+    }
+}
+`;
+  fs.writeFileSync(path.join(dlDir, "SaadDownloadStore.java"), store, "utf8");
+
+  const worker = `package com.safaqatkitabiya.saad.downloads;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+
+import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.work.ForegroundInfo;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import com.safaqatkitabiya.saad.MainActivity;
+import com.safaqatkitabiya.saad.R;
+import com.safaqatkitabiya.saad.SaadNativePlugin;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Iterator;
+
+/* Task 9: true background resumable download (WorkManager). Streams to
+   <file>.part with a 64KB buffer (never whole file in RAM); on resume it
+   sends Range: bytes=<downloaded>- and continues on 206, restarts clean
+   on 200. Foreground notification (dataSync) with pause/cancel actions,
+   throttled progress. Survives the app being swiped away. */
+public class SaadDownloadWorker extends Worker {
+    public SaadDownloadWorker(@NonNull Context ctx, @NonNull WorkerParameters params) {
+        super(ctx, params);
+    }
+
+    private Notification buildNotification(String id, String title, int percent, boolean done) {
+        Context ctx = getApplicationContext();
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent content = PendingIntent.getActivity(ctx, id.hashCode(), open,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, SaadNotificationChannels.DOWNLOADS)
+            .setSmallIcon(R.drawable.ic_stat_saad_download)
+            .setContentTitle(title == null || title.isEmpty()
+                ? ctx.getString(R.string.saad_downloads_channel) : title)
+            .setContentText(done ? ctx.getString(R.string.saad_download_done)
+                : percent + "%")
+            .setContentIntent(content)
+            .setOnlyAlertOnce(true)
+            .setOngoing(!done)
+            .setAutoCancel(done);
+        if (!done) {
+            b.setProgress(100, Math.max(0, percent), percent <= 0);
+            b.addAction(0, ctx.getString(R.string.saad_download_pause),
+                actionIntent(id, SaadDownloadActionReceiver.ACTION_PAUSE, 1));
+            b.addAction(0, ctx.getString(R.string.saad_download_cancel),
+                actionIntent(id, SaadDownloadActionReceiver.ACTION_CANCEL, 2));
+        }
+        return b.build();
+    }
+    private PendingIntent actionIntent(String id, String action, int salt) {
+        Context ctx = getApplicationContext();
+        Intent i = new Intent(ctx, SaadDownloadActionReceiver.class);
+        i.setAction(action);
+        i.putExtra("id", id);
+        return PendingIntent.getBroadcast(ctx, id.hashCode() * 31 + salt, i,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+    private void foreground(String id, String title, int percent) {
+        try {
+            Notification n = buildNotification(id, title, percent, false);
+            ForegroundInfo info = Build.VERSION.SDK_INT >= 29
+                ? new ForegroundInfo(9200 + Math.abs(id.hashCode() % 500), n,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                : new ForegroundInfo(9200 + Math.abs(id.hashCode() % 500), n);
+            setForegroundAsync(info);
+        } catch (Exception ignored) {}
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        Context ctx = getApplicationContext();
+        SaadNotificationChannels.ensure(ctx);
+        String id = SaadDownloadStore.safeId(getInputData().getString("id"));
+        String type = getInputData().getString("type");
+        if (type == null) type = "cloud_book";
+        String title = getInputData().getString("title");
+        String url = getInputData().getString("url");
+        String ext = getInputData().getString("fileExt");
+        if (url == null || !url.startsWith("https://")) {
+            SaadDownloadStore.patch(ctx, id, "status", "failed");
+            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "failed", 0);
+            return Result.failure();
+        }
+        File fin = SaadDownloadStore.finalFile(ctx, id, type, ext);
+        File part = new File(fin.getParentFile(), fin.getName() + ".part");
+        if (fin.exists() && fin.length() > 0) {
+            SaadDownloadStore.patch(ctx, id, "status", "completed");
+            return Result.success();
+        }
+        SaadDownloadStore.patch(ctx, id, "status", "downloading");
+        SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "downloading", 0);
+        foreground(id, title, 0);
+        HttpURLConnection conn = null;
+        try {
+            long existing = part.exists() ? part.length() : 0;
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(true);
+            String headers = getInputData().getString("headers");
+            if (headers != null && !headers.isEmpty()) {
+                try {
+                    JSONObject h = new JSONObject(headers);
+                    Iterator<String> keys = h.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        conn.setRequestProperty(k, h.optString(k));
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
+            int code = conn.getResponseCode();
+            boolean append = existing > 0 && code == 206;
+            if (code != 200 && code != 206) {
+                if (code >= 500 || code == 429) return Result.retry();
+                SaadDownloadStore.patch(ctx, id, "status", "failed");
+                SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "failed", 0);
+                return Result.failure();
+            }
+            long total = conn.getContentLengthLong();
+            if (total > 0) SaadDownloadStore.patch(ctx, id, "totalBytes",
+                append ? existing + total : total);
+            long downloaded = append ? existing : 0;
+            long totalBytes = append ? existing + Math.max(0, total) : Math.max(0, total);
+            long lastNotify = 0;
+            int lastPercent = -1;
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(part, append)) {
+                byte[] buf = new byte[65536];
+                int read;
+                while ((read = in.read(buf)) != -1) {
+                    if (isStopped()) {
+                        out.flush();
+                        JSONObject cur = SaadDownloadStore.find(ctx, id);
+                        String st = cur == null ? "paused" : cur.optString("status", "paused");
+                        if (!"cancelled".equals(st)) {
+                            SaadDownloadStore.patch(ctx, id, "status", "paused");
+                            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "paused",
+                                totalBytes > 0 ? (int) (downloaded * 100 / totalBytes) : 0);
+                        }
+                        return Result.success();
+                    }
+                    out.write(buf, 0, read);
+                    downloaded += read;
+                    int percent = totalBytes > 0 ? (int) Math.min(100, downloaded * 100 / totalBytes) : 0;
+                    long now = System.currentTimeMillis();
+                    if (now - lastNotify >= 600 || percent - lastPercent >= 2) {
+                        lastNotify = now; lastPercent = percent;
+                        foreground(id, title, percent);
+                        SaadNativePlugin.emitDownloadEvent("downloadProgress", id, "downloading", percent);
+                    }
+                }
+                out.flush();
+            }
+            if (totalBytes > 0 && downloaded < totalBytes) return Result.retry();
+            if (fin.exists()) fin.delete();
+            if (!part.renameTo(fin)) return Result.retry();
+            JSONObject item = SaadDownloadStore.find(ctx, id);
+            if (item != null) {
+                try {
+                    item.put("status", "completed");
+                    item.put("totalBytes", fin.length());
+                    item.put("localPath", fin.getAbsolutePath());
+                } catch (Exception ignored) {}
+                SaadDownloadStore.upsert(ctx, item);
+                if ("podcast_episode".equals(type))
+                    SaadDownloadStore.updateAutoCatalogLocalPath(ctx, item, fin.getAbsolutePath());
+            }
+            try {
+                android.app.NotificationManager nm = (android.app.NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(9200 + Math.abs(id.hashCode() % 500),
+                    buildNotification(id, title, 100, true));
+            } catch (Exception ignored) {}
+            SaadNativePlugin.emitDownloadEvent("downloadStatusChanged", id, "completed", 100);
+            return Result.success();
+        } catch (Exception e) {
+            return Result.retry();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+}
+`;
+  fs.writeFileSync(path.join(dlDir, "SaadDownloadWorker.java"), worker, "utf8");
+
+  const receiver = `package com.safaqatkitabiya.saad.downloads;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+import androidx.work.WorkManager;
+
+import org.json.JSONObject;
+
+import java.io.File;
+
+/* Task 9: pause/cancel straight from the download notification.
+   Pause keeps the .part file for Range resume; cancel deletes it. */
+public class SaadDownloadActionReceiver extends BroadcastReceiver {
+    public static final String ACTION_PAUSE = "com.safaqatkitabiya.saad.DOWNLOAD_PAUSE";
+    public static final String ACTION_CANCEL = "com.safaqatkitabiya.saad.DOWNLOAD_CANCEL";
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (intent == null) return;
+        String id = SaadDownloadStore.safeId(intent.getStringExtra("id"));
+        try { WorkManager.getInstance(ctx).cancelUniqueWork("saad_dl_" + id); }
+        catch (Exception ignored) {}
+        if (ACTION_CANCEL.equals(intent.getAction())) {
+            JSONObject item = SaadDownloadStore.find(ctx, id);
+            if (item != null) {
+                File fin = SaadDownloadStore.finalFile(ctx, id,
+                    item.optString("type"), item.optString("fileExt"));
+                new File(fin.getParentFile(), fin.getName() + ".part").delete();
+            }
+            SaadDownloadStore.patch(ctx, id, "status", "cancelled");
+        } else {
+            SaadDownloadStore.patch(ctx, id, "status", "paused");
+        }
+    }
+}
+`;
+  fs.writeFileSync(path.join(dlDir, "SaadDownloadActionReceiver.java"), receiver, "utf8");
+
+  const scheduler = `package com.safaqatkitabiya.saad.reminders;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import androidx.work.BackoffPolicy;
+import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
+
+import org.json.JSONObject;
+
+import java.util.Calendar;
+import java.util.concurrent.TimeUnit;
+
+/* Task 9: daily reading reminder via WorkManager only — never
+   SCHEDULE_EXACT_ALARM (Google Play policy). OneTimeWorkRequest chained
+   day by day (far tighter than PeriodicWorkRequest), survives reboot.
+   daysOfWeek uses JS getDay() values: 0=Sunday .. 6=Saturday. */
+public final class SaadReminderScheduler {
+    public static final String PREFS = "saad_reminder_prefs";
+    public static final String UNIQUE_DAILY = "saad_daily_reading_reminder";
+    public static final String UNIQUE_SNOOZE = "saad_reading_reminder_snooze";
+    private SaadReminderScheduler() {}
+
+    public static SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+    public static JSONObject config(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        JSONObject o = new JSONObject();
+        try {
+            o.put("enabled", p.getBoolean("enabled", false));
+            o.put("hour", p.getInt("hour", 21));
+            o.put("minute", p.getInt("minute", 30));
+            o.put("daysOfWeek", p.getString("daysOfWeek", "0,1,2,3,4,5,6"));
+            o.put("skipIfReadToday", p.getBoolean("skipIfReadToday", true));
+            o.put("lastBookTitle", p.getString("lastBookTitle", ""));
+            o.put("lastReadDay", p.getInt("lastReadDay", 0));
+        } catch (Exception ignored) {}
+        return o;
+    }
+    public static int todayKey() {
+        Calendar c = Calendar.getInstance();
+        return c.get(Calendar.YEAR) * 10000
+            + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
+    }
+    public static void markReadToday(Context ctx, String bookTitle) {
+        SharedPreferences.Editor e = prefs(ctx).edit().putInt("lastReadDay", todayKey());
+        if (bookTitle != null && !bookTitle.trim().isEmpty())
+            e.putString("lastBookTitle", bookTitle.trim());
+        e.apply();
+    }
+    private static boolean dayAllowed(String days, int jsDay) {
+        if (days == null || days.trim().isEmpty()) return true;
+        for (String d : days.split(",")) {
+            try { if (Integer.parseInt(d.trim()) == jsDay) return true; }
+            catch (Exception ignored) {}
+        }
+        return false;
+    }
+    public static void scheduleNext(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        WorkManager wm = WorkManager.getInstance(ctx);
+        if (!p.getBoolean("enabled", false)) {
+            wm.cancelUniqueWork(UNIQUE_DAILY);
+            wm.cancelUniqueWork(UNIQUE_SNOOZE);
+            return;
+        }
+        int hour = Math.max(0, Math.min(23, p.getInt("hour", 21)));
+        int minute = Math.max(0, Math.min(59, p.getInt("minute", 30)));
+        String days = p.getString("daysOfWeek", "0,1,2,3,4,5,6");
+        Calendar next = Calendar.getInstance();
+        next.set(Calendar.HOUR_OF_DAY, hour);
+        next.set(Calendar.MINUTE, minute);
+        next.set(Calendar.SECOND, 0);
+        next.set(Calendar.MILLISECOND, 0);
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 8; i++) {
+            int jsDay = next.get(Calendar.DAY_OF_WEEK) - 1;
+            if (next.getTimeInMillis() > now + 60_000L && dayAllowed(days, jsDay)) break;
+            next.add(Calendar.DAY_OF_YEAR, 1);
+        }
+        long delay = Math.max(60_000L, next.getTimeInMillis() - now);
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadReminderWorker.class)
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(new Data.Builder().putBoolean("snooze", false).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .addTag(UNIQUE_DAILY)
+            .build();
+        wm.enqueueUniqueWork(UNIQUE_DAILY, ExistingWorkPolicy.REPLACE, req);
+    }
+    public static void snooze30(Context ctx) {
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadReminderWorker.class)
+            .setInitialDelay(30, TimeUnit.MINUTES)
+            .setInputData(new Data.Builder().putBoolean("snooze", true).build())
+            .addTag(UNIQUE_SNOOZE)
+            .build();
+        WorkManager.getInstance(ctx)
+            .enqueueUniqueWork(UNIQUE_SNOOZE, ExistingWorkPolicy.REPLACE, req);
+    }
+}
+`;
+  fs.writeFileSync(path.join(remDir, "SaadReminderScheduler.java"), scheduler, "utf8");
+
+  const reminderWorker = `package com.safaqatkitabiya.saad.reminders;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+
+import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import com.safaqatkitabiya.saad.MainActivity;
+import com.safaqatkitabiya.saad.R;
+import com.safaqatkitabiya.saad.downloads.SaadNotificationChannels;
+
+import java.util.Calendar;
+
+/* Task 9: reading-wird reminder. Skips the day when the user already read
+   (skipIfReadToday), opens saad://continue-reading on tap / action, and
+   offers "snooze 30 minutes" without opening the app. */
+public class SaadReminderWorker extends Worker {
+    public SaadReminderWorker(@NonNull Context ctx, @NonNull WorkerParameters params) {
+        super(ctx, params);
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        Context ctx = getApplicationContext();
+        SaadNotificationChannels.ensure(ctx);
+        boolean snooze = getInputData().getBoolean("snooze", false);
+        SharedPreferences p = SaadReminderScheduler.prefs(ctx);
+        try {
+            if (!p.getBoolean("enabled", false)) return Result.success();
+            if (!snooze) {
+                String days = p.getString("daysOfWeek", "0,1,2,3,4,5,6");
+                int jsDay = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1;
+                boolean allowed = days == null || days.trim().isEmpty();
+                if (!allowed) {
+                    for (String d : days.split(",")) {
+                        try { if (Integer.parseInt(d.trim()) == jsDay) { allowed = true; break; } }
+                        catch (Exception ignored) {}
+                    }
+                }
+                boolean readToday = p.getInt("lastReadDay", 0) == SaadReminderScheduler.todayKey();
+                if (!allowed || (readToday && p.getBoolean("skipIfReadToday", true))) {
+                    SaadReminderScheduler.scheduleNext(ctx);
+                    return Result.success();
+                }
+            }
+            String book = p.getString("lastBookTitle", "");
+            String text = book == null || book.trim().isEmpty()
+                ? ctx.getString(R.string.saad_reminder_text)
+                : ctx.getString(R.string.saad_reminder_text_book, book.trim());
+            Intent open = new Intent(ctx, MainActivity.class);
+            open.setAction(Intent.ACTION_VIEW);
+            open.setData(Uri.parse("saad://continue-reading"));
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent content = PendingIntent.getActivity(ctx, 9301, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent snoozeIntent = new Intent(ctx, SaadReminderActionReceiver.class);
+            snoozeIntent.setAction(SaadReminderActionReceiver.ACTION_SNOOZE);
+            PendingIntent snoozePi = PendingIntent.getBroadcast(ctx, 9302, snoozeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new NotificationCompat.Builder(ctx, SaadNotificationChannels.REMINDERS)
+                .setSmallIcon(R.drawable.ic_stat_saad_reminder)
+                .setContentTitle(ctx.getString(R.string.saad_reminder_title))
+                .setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(content)
+                .setAutoCancel(true)
+                .addAction(0, ctx.getString(R.string.saad_reminder_continue), content)
+                .addAction(0, ctx.getString(R.string.saad_reminder_snooze), snoozePi)
+                .build();
+            NotificationManager nm =
+                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(9300, n);
+        } catch (Exception ignored) {
+        } finally {
+            if (!snooze) {
+                try { SaadReminderScheduler.scheduleNext(ctx); } catch (Exception ignored) {}
+            }
+        }
+        return Result.success();
+    }
+}
+`;
+  fs.writeFileSync(path.join(remDir, "SaadReminderWorker.java"), reminderWorker, "utf8");
+
+  const reminderReceiver = `package com.safaqatkitabiya.saad.reminders;
+
+import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/* Task 9: "snooze 30 minutes" from the reminder notification, silently,
+   without opening the app. */
+public class SaadReminderActionReceiver extends BroadcastReceiver {
+    public static final String ACTION_SNOOZE = "com.safaqatkitabiya.saad.REMINDER_SNOOZE";
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (intent == null || !ACTION_SNOOZE.equals(intent.getAction())) return;
+        try {
+            NotificationManager nm =
+                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(9300);
+        } catch (Exception ignored) {}
+        SaadReminderScheduler.snooze30(ctx);
+    }
+}
+`;
+  fs.writeFileSync(path.join(remDir, "SaadReminderActionReceiver.java"), reminderReceiver, "utf8");
+  console.log("[SAAD Android] Generated downloads/ + reminders/ (Task 9 WorkManager).");
+}
+
+
 function writeSaadNativePlugin() {
   ensureDir(JAVA_PKG_DIR);
 
@@ -1205,6 +2094,18 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.safaqatkitabiya.saad.media.SaadCast;
 import com.safaqatkitabiya.saad.media.SaadMediaSessionService;
+import com.safaqatkitabiya.saad.downloads.SaadDownloadActionReceiver;
+import com.safaqatkitabiya.saad.downloads.SaadDownloadStore;
+import com.safaqatkitabiya.saad.downloads.SaadDownloadWorker;
+import com.safaqatkitabiya.saad.downloads.SaadNotificationChannels;
+import com.safaqatkitabiya.saad.reminders.SaadReminderScheduler;
+import androidx.work.BackoffPolicy;
+import androidx.work.Constraints;
+import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -1259,6 +2160,7 @@ public class SaadNativePlugin extends Plugin {
     public void load() {
         super.load();
         activeInstance = this;
+        SaadNotificationChannels.ensure(getContext());
         JSObject data = new JSObject();
         data.put("type", "appStateChanged");
         data.put("state", "loaded");
@@ -2518,6 +3420,188 @@ public class SaadNativePlugin extends Plugin {
             call.resolve(r);
         } catch (Exception e) { call.reject("offline write failed: " + e.getMessage()); }
     }
+
+    /* Task 9: WorkManager downloads + reminder + storage (no exact alarm). */
+    public static void emitDownloadEvent(String type, String id, String status, int percent) {
+        SaadNativePlugin inst = activeInstance;
+        if (inst == null) return;
+        JSObject d = new JSObject();
+        d.put("type", type); d.put("id", id); d.put("status", status);
+        d.put("progressPercent", percent);
+        try { inst.notifyListeners("nativeEvent", d); } catch (Exception ignored) {}
+    }
+    private void enqueueDownload(org.json.JSONObject item, boolean replace) {
+        Data data = new Data.Builder()
+            .putString("id", item.optString("id"))
+            .putString("type", item.optString("type", "cloud_book"))
+            .putString("title", item.optString("title", ""))
+            .putString("url", item.optString("url", ""))
+            .putString("fileExt", item.optString("fileExt", ""))
+            .putString("headers", item.optString("headers", ""))
+            .build();
+        Constraints constraints = new Constraints.Builder()
+            .setRequiredNetworkType(item.optBoolean("wifiOnly", false)
+                ? NetworkType.UNMETERED : NetworkType.CONNECTED)
+            .build();
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadDownloadWorker.class)
+            .setInputData(data)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.SECONDS)
+            .addTag("saad_dl_" + item.optString("id"))
+            .build();
+        WorkManager.getInstance(getContext()).enqueueUniqueWork(
+            "saad_dl_" + item.optString("id"),
+            replace ? ExistingWorkPolicy.REPLACE : ExistingWorkPolicy.KEEP, req);
+    }
+    @PluginMethod public void downloadStart(PluginCall call) {
+        try {
+            SaadNotificationChannels.ensure(getContext());
+            String id = SaadDownloadStore.safeId(call.getString("id", ""));
+            String type = call.getString("type", "cloud_book");
+            if (!"cloud_book".equals(type) && !"podcast_episode".equals(type)) type = "cloud_book";
+            String url = call.getString("url", "");
+            if (url == null || !url.startsWith("https://")) { call.reject("https url required"); return; }
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("id", id); item.put("type", type);
+            item.put("origin", call.getString("origin", ""));
+            item.put("title", call.getString("title", ""));
+            item.put("showTitle", call.getString("showTitle", ""));
+            item.put("url", url);
+            item.put("fileExt", SaadDownloadStore.safeExt(call.getString("fileExt", ""), type));
+            item.put("coverUrl", call.getString("coverUrl", ""));
+            item.put("headers", call.getString("headers", ""));
+            item.put("wifiOnly", Boolean.TRUE.equals(call.getBoolean("wifiOnly", false)));
+            item.put("status", "queued");
+            item.put("totalBytes", 0);
+            SaadDownloadStore.upsert(getContext(), item);
+            enqueueDownload(item, false);
+            JSObject r = new JSObject(); r.put("id", id); r.put("status", "queued");
+            call.resolve(r);
+        } catch (Exception e) { call.reject("download start failed: " + e.getMessage()); }
+    }
+    @PluginMethod public void downloadPause(PluginCall call) {
+        String id = SaadDownloadStore.safeId(call.getString("id", ""));
+        try { WorkManager.getInstance(getContext()).cancelUniqueWork("saad_dl_" + id); }
+        catch (Exception ignored) {}
+        SaadDownloadStore.patch(getContext(), id, "status", "paused");
+        JSObject r = new JSObject(); r.put("id", id); r.put("status", "paused"); call.resolve(r);
+    }
+    @PluginMethod public void downloadResume(PluginCall call) {
+        String id = SaadDownloadStore.safeId(call.getString("id", ""));
+        org.json.JSONObject item = SaadDownloadStore.find(getContext(), id);
+        if (item == null) { call.reject("download not found"); return; }
+        SaadDownloadStore.patch(getContext(), id, "status", "queued");
+        enqueueDownload(item, true);
+        JSObject r = new JSObject(); r.put("id", id); r.put("status", "queued"); call.resolve(r);
+    }
+    @PluginMethod public void downloadCancel(PluginCall call) {
+        String id = SaadDownloadStore.safeId(call.getString("id", ""));
+        try { WorkManager.getInstance(getContext()).cancelUniqueWork("saad_dl_" + id); }
+        catch (Exception ignored) {}
+        org.json.JSONObject item = SaadDownloadStore.find(getContext(), id);
+        if (item != null) {
+            File fin = SaadDownloadStore.finalFile(getContext(), id,
+                item.optString("type"), item.optString("fileExt"));
+            new File(fin.getParentFile(), fin.getName() + ".part").delete();
+        }
+        SaadDownloadStore.patch(getContext(), id, "status", "cancelled");
+        JSObject r = new JSObject(); r.put("id", id); r.put("status", "cancelled"); call.resolve(r);
+    }
+    @PluginMethod public void downloadDeleteOffline(PluginCall call) {
+        String id = SaadDownloadStore.safeId(call.getString("id", ""));
+        try { WorkManager.getInstance(getContext()).cancelUniqueWork("saad_dl_" + id); }
+        catch (Exception ignored) {}
+        org.json.JSONObject item = SaadDownloadStore.find(getContext(), id);
+        String type = call.getString("type", item == null ? "cloud_book" : item.optString("type"));
+        File fin = SaadDownloadStore.finalFile(getContext(), id, type,
+            item == null ? "" : item.optString("fileExt"));
+        fin.delete();
+        new File(fin.getParentFile(), fin.getName() + ".part").delete();
+        if (item != null && "podcast_episode".equals(type))
+            SaadDownloadStore.updateAutoCatalogLocalPath(getContext(), item, "");
+        SaadDownloadStore.remove(getContext(), id);
+        JSObject r = new JSObject(); r.put("id", id); r.put("deleted", true); call.resolve(r);
+    }
+    @PluginMethod public void downloadGetQueue(PluginCall call) {
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (org.json.JSONObject o : SaadDownloadStore.queue(getContext())) arr.put(o);
+            JSObject r = new JSObject();
+            r.put("items", new JSArray(arr.toString()));
+            call.resolve(r);
+        } catch (Exception e) { call.reject("queue failed: " + e.getMessage()); }
+    }
+    @PluginMethod public void reminderSetConfig(PluginCall call) {
+        try {
+            SaadNotificationChannels.ensure(getContext());
+            android.content.SharedPreferences.Editor e =
+                SaadReminderScheduler.prefs(getContext()).edit();
+            e.putBoolean("enabled", Boolean.TRUE.equals(call.getBoolean("enabled", false)));
+            e.putInt("hour", Math.max(0, Math.min(23, call.getInt("hour", 21))));
+            e.putInt("minute", Math.max(0, Math.min(59, call.getInt("minute", 30))));
+            Object days = call.getData().opt("daysOfWeek");
+            e.putString("daysOfWeek", days == null ? "0,1,2,3,4,5,6"
+                : days.toString().replaceAll("[\\[\\]\\s]", ""));
+            e.putBoolean("skipIfReadToday",
+                !Boolean.FALSE.equals(call.getBoolean("skipIfReadToday", true)));
+            String book = call.getString("lastBookTitle", "");
+            if (book != null && !book.trim().isEmpty()) e.putString("lastBookTitle", book.trim());
+            e.apply();
+            SaadReminderScheduler.scheduleNext(getContext());
+            call.resolve(new JSObject(SaadReminderScheduler.config(getContext()).toString()));
+        } catch (Exception ex) { call.reject("reminder failed: " + ex.getMessage()); }
+    }
+    @PluginMethod public void reminderGetConfig(PluginCall call) {
+        try { call.resolve(new JSObject(SaadReminderScheduler.config(getContext()).toString())); }
+        catch (Exception e) { call.reject("reminder failed: " + e.getMessage()); }
+    }
+    @PluginMethod public void reminderMarkReadToday(PluginCall call) {
+        SaadReminderScheduler.markReadToday(getContext(), call.getString("lastBookTitle", ""));
+        JSObject r = new JSObject(); r.put("marked", true); call.resolve(r);
+    }
+    @PluginMethod public void notificationsGetPermissionState(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean granted = Build.VERSION.SDK_INT < 33
+            || getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        r.put("granted", granted);
+        r.put("state", granted ? "granted" : "prompt");
+        call.resolve(r);
+    }
+    @PluginMethod public void notificationsRequestPermission(PluginCall call) {
+        SaadNotificationChannels.ensure(getContext());
+        if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
+                && getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(getActivity(),
+                new String[]{Manifest.permission.POST_NOTIFICATIONS}, 9307);
+        }
+        notificationsGetPermissionState(call);
+    }
+    @PluginMethod public void openSystemNotificationSettings(PluginCall call) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject r = new JSObject(); r.put("opened", true); call.resolve(r);
+        } catch (Exception e) { call.reject("settings failed: " + e.getMessage()); }
+    }
+    @PluginMethod public void storageGetBreakdown(PluginCall call) {
+        new Thread(() -> {
+            try { call.resolve(new JSObject(
+                SaadDownloadStore.breakdown(getContext()).toString())); }
+            catch (Exception e) { call.reject("storage failed: " + e.getMessage()); }
+        }).start();
+    }
+    @PluginMethod public void storageClearCategory(PluginCall call) {
+        String category = call.getString("category", "cache");
+        new Thread(() -> {
+            try { call.resolve(new JSObject(
+                SaadDownloadStore.clearCategory(getContext(), category).toString())); }
+            catch (Exception e) { call.reject("storage failed: " + e.getMessage()); }
+        }).start();
+    }
     private void emitDeepLink(JSObject payload) {
         Activity act = getActivity();
         if (act == null) { pendingDeepLink = payload; return; }
@@ -3110,6 +4194,16 @@ function writeAndroidResources() {
     <path android:fillColor="#FFFFFF" android:pathData="M12.01,5V1L17,6L12.01,11V7C8.69,7 6,9.69 6,13C6,16.31 8.69,19 12.01,19C15.32,19 18,16.31 18,13H20C20,17.42 16.42,21 12.01,21C7.59,21 4,17.42 4,13C4,8.58 7.59,5 12.01,5Z"/>
 </vector>
 `,
+    "ic_stat_saad_download.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M11,3h2v10.2l3.6,-3.6L18,11l-6,6 -6,-6 1.4,-1.4L11,13.2zM5,19h14v2H5z"/>
+</vector>
+`,
+    "ic_stat_saad_reminder.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.1 -1.6,-5.6 -4.5,-6.3V4c0,-0.8 -0.7,-1.5 -1.5,-1.5S10.5,3.2 10.5,4v0.7C7.6,5.4 6,7.9 6,11v5l-2,2v1h16v-1z"/>
+</vector>
+`,
     "ic_media_close_saad.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -3202,19 +4296,19 @@ function writeAndroidResources() {
     "values": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -3241,7 +4335,18 @@ function writeAndroidResources() {
       saad_auto_root: strings.auto_root, saad_auto_continue: strings.auto_continue,
       saad_auto_latest: strings.auto_latest, saad_auto_shows: strings.auto_shows,
       saad_cast_connecting: strings.cast_connecting, saad_cast_connected: strings.cast_connected,
-      saad_cast_needs_internet: strings.cast_needs_internet
+      saad_cast_needs_internet: strings.cast_needs_internet,
+      saad_downloads_channel: strings.downloads_channel,
+      saad_reminders_channel: strings.reminders_channel,
+      saad_download_done: strings.download_done,
+      saad_download_pause: strings.download_pause,
+      saad_download_cancel: strings.download_cancel,
+      saad_reminder_title: strings.reminder_title,
+      saad_reminder_text: strings.reminder_text,
+      saad_reminder_text_book: strings.reminder_text_book,
+      saad_reminder_continue: strings.reminder_continue,
+      saad_reminder_snooze: strings.reminder_snooze,
+      saad_auto_downloaded: strings.auto_downloaded
     };
     for (const [key, value] of Object.entries(entries)) {
       const re = new RegExp(`(<string name="${key}">)[^<]*(</string>)`);
@@ -3305,6 +4410,7 @@ function patchAndroidManifest() {
     "android.permission.WAKE_LOCK",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.USE_BIOMETRIC",
     "android.permission.VIBRATE",
@@ -3530,6 +4636,32 @@ function patchAndroidManifest() {
   }
   // Strip text/plain only from the SEND filter (keep VIEW .txt intact)
   xml = xml.replace(/(<action android:name="android\.intent\.action\.SEND" \/>[\s\S]*?)\s*<data android:mimeType="text\/plain" \/>/, "$1");
+
+  // Task 9: WorkManager foreground dataSync service + action receivers.
+  // SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM are stripped if ever present
+  // (Google Play policy); reminders/downloads run on WorkManager only.
+  xml = xml.replace(/\s*<uses-permission android:name="android\.permission\.(?:SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM)"[^>]*\/>/g, "");
+  if (!xml.includes("xmlns:tools")) {
+    xml = xml.replace(/<manifest\b/, '<manifest xmlns:tools="http://schemas.android.com/tools"');
+  }
+  if (!xml.includes("SystemForegroundService")) {
+    xml = xml.replace("</application>", `        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+    </application>`);
+  }
+  if (!xml.includes("SaadDownloadActionReceiver")) {
+    xml = xml.replace("</application>", `        <receiver
+            android:name="com.safaqatkitabiya.saad.downloads.SaadDownloadActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+        <receiver
+            android:name="com.safaqatkitabiya.saad.reminders.SaadReminderActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+    </application>`);
+  }
   fs.writeFileSync(manifestPath, xml, "utf8");
   console.log("[SAAD Android] Patched AndroidManifest.xml with SaadMediaService, permissions & App Links.");
 }
@@ -3595,6 +4727,7 @@ function patchGradleFiles() {
     `implementation "androidx.media3:media3-session:1.8.0"`,
     `implementation "androidx.media3:media3-common:1.8.0"`,
     `implementation "androidx.mediarouter:mediarouter:1.7.0"`,
+    `implementation "androidx.work:work-runtime:2.10.0"`,
     `implementation "com.google.android.gms:play-services-cast-framework:22.0.0"`,
     `implementation "com.google.android.gms:play-services-base:18.5.0"`,
 
@@ -3664,6 +4797,10 @@ function patchGradleFiles() {
     "-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }",
     "-keepclassmembers class * { @com.getcapacitor.annotation.PluginMethod <methods>; }",
     "-keep class androidx.core.content.FileProvider { *; }",
+    "-keep class com.safaqatkitabiya.saad.downloads.** { *; }",
+    "-keep class com.safaqatkitabiya.saad.reminders.** { *; }",
+    "-keep class androidx.work.** { *; }",
+    "-dontwarn androidx.work.**",
     "-keep class androidx.core.content.pm.ShortcutManagerCompat { *; }",
     "-keep class androidx.core.content.pm.ShortcutInfoCompat { *; }",
     "-keep class androidx.core.graphics.drawable.IconCompat { *; }",
@@ -3719,6 +4856,7 @@ function main() {
   writeSaadMediaService();
   writeSaadMediaSessionService();
   writeSaadCast();
+  writeSaadDownloadsAndReminders();
   writeSaadNativePlugin();
   writeMainActivity();
   inspectGoogleServicesAndGuardConfig();

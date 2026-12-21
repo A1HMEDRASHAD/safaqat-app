@@ -16,7 +16,8 @@ export const FEATURE_FLAGS = Object.freeze({
   FEATURE_NATIVE_PODCAST: true,
   task08: true,
   FEATURE_ANDROID_AUTO_CAST: true,
-  task09: false,
+  task09: true,
+  FEATURE_WORKMANAGER_STORAGE: true,
   task10: false,
   task11: false,
   task12: false

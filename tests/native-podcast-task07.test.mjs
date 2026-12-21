@@ -27,6 +27,6 @@ test("task07 native podcast Media3, no double audio, prior tasks intact", () => 
   assert.ok(flags.includes("task07: true") && flags.includes("FEATURE_NATIVE_PODCAST: true"));
   for (const loc of ["ar","en","tr"]) {
     const d = JSON.parse(read(`www/locales/${loc}.json`));
-    assert.equal(Object.keys(d.phrases).length, 3582, loc);
+    assert.equal(Object.keys(d.phrases).length, 3608, loc);
   }
 });
