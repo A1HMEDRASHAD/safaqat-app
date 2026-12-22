@@ -45,3 +45,15 @@ test("passkey uses Credential Manager natively with the app RP", () => {
   const totp = read("www/js/totp-ui.js");
   assert.doesNotMatch(totp, /native\?"":sec\("مفتاح مرور/);
 });
+
+test("email/password account must confirm email before app opens", () => {
+  const app = read("www/js/app.js");
+  assert.match(app, /emailVerificationPending/);
+  assert.match(app, /btn-auth-verify-resend/);
+  assert.match(app, /أكّد بريدك الإلكتروني/);
+  const core = read("www/js/core-sync.js");
+  assert.match(core, /emailVerified: firebaseUser\.emailVerified/);
+  const fb = read("www/js/firebase-config.js");
+  assert.match(fb, /auth\/email-check/);
+  assert.match(fb, /sendEmailVerification/);
+});

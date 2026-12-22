@@ -1318,6 +1318,7 @@ export async function syncUserSession(firebaseUser) {
     email,
     displayName: firebaseUser.displayName || "",
     photoURL: firebaseUser.photoURL || "",
+    emailVerified: firebaseUser.emailVerified === true,
     providerData: (firebaseUser.providerData||[]).map(p=>({providerId:p?.providerId||""}))
   };
 

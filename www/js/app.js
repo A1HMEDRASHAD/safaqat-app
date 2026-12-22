@@ -659,8 +659,19 @@ function termsAccepted() {
 function acceptTerms() {
   try { localStorage.setItem(TERMS_ACCEPTED_KEY, TERMS_VERSION); } catch (_) {}
 }
+/* Ahmed 2026-12-22: an email/password account must prove the email is
+   real (confirmation link) before the app and its content open. The
+   link was already sent at registration but nothing enforced it, so a
+   fresh account walked straight in. Google accounts arrive verified
+   by Google; passkey sign-in only exists for already-verified owners. */
+function emailVerificationPending() {
+  const u = Store.user;
+  if (!u?.uid || u.emailVerified === true) return false;
+  const providers = (u.providerData || []).map((p) => p?.providerId);
+  return providers.includes("password") && !providers.includes("google.com");
+}
 function entryGateNeeded() {
-  return !Store.user?.uid || !termsAccepted();
+  return !Store.user?.uid || !termsAccepted() || emailVerificationPending();
 }
 
 export function promptLogin(reason = "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.") {
@@ -679,16 +690,30 @@ function finishLogin() {
 export function renderLoginPage(container) {
   const g = gateLabels();
   const signedIn = Boolean(Store.user?.uid);
-  const reason = signedIn ? g.updated
+  const verifyPending = emailVerificationPending();
+  const reason = verifyPending
+    ? `أرسلنا رابط تأكيد إلى ${Store.user?.email || "بريدك"}. افتحه لتأكيد أن البريد حقيقي، ثم عد واضغط «أكّدت، تحقق الآن». لن يفتح التطبيق قبل التأكيد.`
+    : signedIn ? g.updated
     : pendingLoginReason || g.sub;
   container.innerHTML = `
-    <section class="auth-page" data-auth-page="1">
+    <section class="auth-page${verifyPending ? " is-verify-pending" : ""}" data-auth-page="1">
       <header class="auth-page-head">
         <img class="auth-page-logo" src="https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png" alt="دار صفقات كتابية" decoding="async" />
-        <h1 class="auth-page-title">${escapeHtml(signedIn ? "الدخول إلى حسابك" : g.welcome)}</h1>
+        <h1 class="auth-page-title">${escapeHtml(verifyPending ? "أكّد بريدك الإلكتروني" : signedIn ? "الدخول إلى حسابك" : g.welcome)}</h1>
         <p class="auth-page-reason">${escapeHtml(reason)}</p>
       </header>
 
+      ${verifyPending ? `
+      <div class="auth-verify-panel">
+        <button type="button" id="btn-auth-verify-check" class="btn btn-primary btn-lg btn-block">
+          <i data-lucide="mail-check"></i><span>أكّدت، تحقق الآن</span>
+        </button>
+        <button type="button" id="btn-auth-verify-resend" class="btn btn-lg btn-block auth-passkey-btn">
+          <i data-lucide="send"></i><span>إعادة إرسال رابط التأكيد</span>
+        </button>
+        <p class="auth-passkey-hint" id="auth-verify-hint">إن لم يصلك الرابط راجع مجلد الرسائل غير المرغوبة. إعادة الإرسال متاحة كل دقيقة.</p>
+        <button type="button" id="btn-auth-verify-logout" class="footer-link-btn auth-reset-btn">تسجيل الخروج واستخدام بريد آخر</button>
+      </div>` : ""}
       <label class="auth-terms-row" for="auth-terms-check">
         <input type="checkbox" id="auth-terms-check" />
         <span>${escapeHtml(g.agree)}
@@ -758,6 +783,55 @@ export function renderLoginPage(container) {
     </section>
   `;
   refreshIcons(container);
+
+  if (verifyPending) {
+    const hint = container.querySelector("#auth-verify-hint");
+    container.querySelector("#btn-auth-verify-check")?.addEventListener("click", (e) => {
+      runButtonAction(e.currentTarget, async () => {
+        try {
+          await auth.currentUser?.reload();
+          if (auth.currentUser?.emailVerified) {
+            showToast("تم تأكيد بريدك، أهلاً بك في SAAD.", "success");
+            location.reload();
+            return true;
+          }
+          if (hint) hint.textContent = "لم يصلنا التأكيد بعد. افتح رابط التأكيد في بريدك ثم حاول مجدداً.";
+          return false;
+        } catch (_) {
+          if (hint) hint.textContent = "تعذر التحقق الآن؛ تأكد من الإنترنت وحاول مجدداً.";
+          return false;
+        }
+      }, { loadingText: "جارٍ التحقق..." });
+    });
+    container.querySelector("#btn-auth-verify-resend")?.addEventListener("click", (e) => {
+      const last = Number(localStorage.getItem("saad_verify_resend_at") || 0);
+      const waitSec = Math.ceil((last + 60000 - Date.now()) / 1000);
+      if (waitSec > 0) {
+        if (hint) hint.textContent = `انتظر ${waitSec} ثانية قبل إعادة الإرسال.`;
+        return;
+      }
+      runButtonAction(e.currentTarget, async () => {
+        try {
+          const { resendVerificationEmail } = await import("./firebase-config.js");
+          await resendVerificationEmail();
+          localStorage.setItem("saad_verify_resend_at", String(Date.now()));
+          if (hint) hint.textContent = "أُرسل رابط تأكيد جديد إلى بريدك.";
+          return true;
+        } catch (err) {
+          if (hint) hint.textContent = err?.code === "auth/too-many-requests"
+            ? "طلبات كثيرة؛ انتظر قليلاً ثم حاول مجدداً."
+            : "تعذر إعادة الإرسال الآن؛ حاول مجدداً.";
+          return false;
+        }
+      }, { loadingText: "جارٍ الإرسال..." });
+    });
+    container.querySelector("#btn-auth-verify-logout")?.addEventListener("click", async () => {
+      const { logoutUser } = await import("./firebase-config.js");
+      await logoutUser().catch(() => {});
+      location.hash = "#login";
+      location.reload();
+    });
+  }
 
   let mode = "login";
   const nameWrap = container.querySelector("#auth-name-wrap");
@@ -870,7 +944,10 @@ export function renderLoginPage(container) {
       try {
         if (mode === "register") {
           await registerWithEmail(name, email, pass);
-          showToast("تم إنشاء حسابك بنجاح، أهلاً بك في SAAD.", "success");
+          acceptTerms();
+          showToast("أُنشئ حسابك. أكّد بريدك من رابط التأكيد ليفتح التطبيق.", "success");
+          renderLoginPage(container);
+          return true;
         } else {
           await loginWithEmail(email, pass);
           showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");

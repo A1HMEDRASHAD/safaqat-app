@@ -3111,3 +3111,16 @@ html[data-sfq-surface="saad"]:not([data-sfq-theme="light"]) .biometric-lock-icon
 .auth-page-logo{display:block;width:min(220px,64vw);height:auto;margin:0 auto 14px;object-fit:contain}
 .auth-passkey-btn{min-height:56px;border-radius:18px;border:1.5px solid var(--crimson-border,rgba(122,28,46,.35));background:transparent;color:var(--crimson-primary,#7A1C2E);font-weight:800}
 .auth-passkey-hint{margin:8px 4px 0;text-align:center;font-size:.85rem;line-height:1.7;color:var(--text-secondary)}
+
+/* Email verification gate: only the verify panel shows. */
+.auth-page.is-verify-pending .auth-terms-row,
+.auth-page.is-verify-pending .auth-terms-error,
+.auth-page.is-verify-pending .auth-entry-options,
+.auth-page.is-verify-pending #btn-auth-google,
+.auth-page.is-verify-pending #btn-auth-passkey,
+.auth-page.is-verify-pending .auth-passkey-hint,
+.auth-page.is-verify-pending .auth-divider,
+.auth-page.is-verify-pending .auth-mode-switch,
+.auth-page.is-verify-pending .auth-form{display:none!important}
+.auth-verify-panel{display:grid;gap:12px;margin-top:6px}
+.auth-verify-panel .auth-passkey-hint{display:block!important}
