@@ -252,3 +252,8 @@ body.saad-body::before {
 .space-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 .btn-lib-import{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;font-size:.82rem;line-height:1;min-height:38px}
 .btn-lib-import svg{width:17px;height:17px;flex:0 0 auto}
+
+/* أيقونات فقط في الشريط السفلي + صورة الحساب مكان أيقونة «أنا» */
+.morphing-dock .dock-item.icon-only.active{padding:0}
+.morphing-dock .dock-avatar-img{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:0 0 auto}
+.morphing-dock .dock-avatar-img + .dock-avatar-fallback{display:none}

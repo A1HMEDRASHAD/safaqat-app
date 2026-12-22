@@ -538,7 +538,7 @@ export function renderMorphingDock(items = [], { activeId = "", hidden = false }
     .map((item) => {
       const isActive = item.id === activeId;
       const toneClass = item.tone === "primary" ? "dock-primary" : item.tone === "dark" ? "dock-dark" : "";
-      const showLabel = isActive || item.showLabel;
+      const showLabel = Boolean(item.showLabel); // أيقونات فقط: الاسم لا يظهر عند الضغط (أحمد 2026-12-22)
       return `
         <button
           type="button"
@@ -546,7 +546,8 @@ export function renderMorphingDock(items = [], { activeId = "", hidden = false }
           data-dock-id="${escapeHtml(item.id)}"
           aria-label="${escapeHtml(item.label || item.id)}"
         >
-          <i data-lucide="${escapeHtml(item.icon)}"></i>
+          ${item.avatarUrl ? `<img class="dock-avatar-img" src="${escapeHtml(item.avatarUrl)}" alt="" decoding="async" onerror="this.remove()" />` : ""}
+          <i data-lucide="${escapeHtml(item.icon)}" ${item.avatarUrl ? 'class="dock-avatar-fallback"' : ""}></i>
           ${showLabel && item.label ? `<span class="dock-item-label">${escapeHtml(item.label)}</span>` : ""}
           ${item.badge ? `<span class="dock-badge">${escapeHtml(item.badge)}</span>` : ""}
         </button>
@@ -606,6 +607,7 @@ export function restoreMainDock(activeTab = currentRouteKey) {
     id: "me",
     icon: "user-round",
     label: "أنا",
+    avatarUrl: getUserAvatarUrl() || "",
     onClick: () => navigate("me")
   });
 

@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert";
+const app = readFileSync(new URL("../www/js/app.js", import.meta.url), "utf8");
+const idx = readFileSync(new URL("../www/index.html", import.meta.url), "utf8");
+const shield = readFileSync(new URL("../www/js/modules/cloudflare-read-shield.js", import.meta.url), "utf8");
+assert.ok(app.includes("const showLabel = Boolean(item.showLabel)"), "dock icons only");
+assert.ok(app.includes("avatarUrl: getUserAvatarUrl()"), "avatar in dock me tab");
+assert.ok(!idx.includes("btn-account-hub"), "no header account button");
+assert.ok(shield.includes("cachedBody") && shield.includes("data:cached"), "304 returns cached catalog body");
+assert.ok(shield.includes('const tag=cached?etags()[path]:""'), "no If-None-Match without cached body");
+console.log("bottom-avatar-books 1/1");
