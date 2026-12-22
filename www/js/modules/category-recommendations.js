@@ -145,8 +145,56 @@ function recSectionHtml(title, icon, anchorLabel, cardsHtml, ctx) {
     </section>`;
 }
 
+/* مصطلحات بحث عالمي من فئة المرساة ومرادفاتها عربي/إنجليزي:
+   كتاب «الروايات» يبحث روايات/رواية/fiction، وبرنامج History يبحث
+   history/تاريخ — اقتراحات جديدة من العالمي لا من اشتراكات المستخدم. */
+export function categorySearchTerms(anchorText = "", anchorLabel = "") {
+  const norm = normalizeArabic(`${anchorLabel} ${anchorText}`.toLowerCase());
+  const terms = [];
+  const push = (t) => {
+    const clean = String(t || "").trim();
+    if (clean.length >= 3 && !terms.some((x) => normalizeArabic(x.toLowerCase()) === normalizeArabic(clean.toLowerCase()))) terms.push(clean);
+  };
+  push(anchorLabel);
+  for (const group of CROSS_CATEGORY_GROUPS) {
+    if (!group.some((g) => norm.includes(normalizeArabic(g.toLowerCase())))) continue;
+    group.filter((g) => /[\u0600-\u06FF]/.test(g)).slice(0, 2).forEach(push);
+    group.filter((g) => !/[\u0600-\u06FF]/.test(g)).slice(0, 1).forEach(push);
+  }
+  if (!terms.length) push(String(anchorText).split(/\s+/).find((w) => w.length >= 3));
+  return terms.slice(0, 3);
+}
+
+/* كتب الدار تسويقياً داخل صفحتي البرنامج والحلقة: مطابقة الفئة أولاً،
+   وإن قلّت أكملنا من الأقرب ذوقاً/الأبرز (قابل للقراءة، تقييم، مشاهدات)
+   حتى يمتلئ القسم ولا يختفي أبداً. */
+export function pickHouseBooks({ anchorText = "", excludeIds = [], limit = 6, pool = null } = {}) {
+  if (!limit) return [];
+  const tokens = categoryTokens(anchorText);
+  const excluded = new Set(excludeIds.map(String));
+  const seen = new Set();
+  return (pool || getVisibleBooks())
+    .filter((b) => {
+      const id = String(b?.id ?? "");
+      if (!id || excluded.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .map((b) => ({
+      b,
+      score: categoryScore(tokens, bookMatchText(b)) * 100
+        + (b.isFree || canReadBookFull(b) ? 20 : 0)
+        + Number(b.ratingAvg || 0) * 8
+        + Math.min(20, Number(b.viewsCount || 0) / 50)
+        + Math.min(10, Number(b.readsCount || 0) / 20)
+    }))
+    .sort((x, y) => y.score - x.score)
+    .slice(0, limit)
+    .map(({ b }) => b);
+}
+
 /* قسما توصيات جاهزان لأي صفحة تفاصيل: كتب الدار + بودكاست/حلقات مختلطة.
-   أي قسم بلا نتائج يختفي تماماً — لا قسم فارغ. */
+   كتب الدار تمتلئ دائماً، والبودكاست يُستكمل من العالمي عند الربط. */
 export function renderCategoryRecsHtml({
   anchorText = "",
   anchorLabel = "",
@@ -163,30 +211,108 @@ export function renderCategoryRecsHtml({
   ctx
 } = {}) {
   if (isKidsModeActive() || !ctx) return "";
-  const books = pickCategoryMatches(bookPool || getVisibleBooks(), {
-    anchorText, textOf: bookMatchText, excludeIds: excludeBookIds, limit: bookLimit
-  });
-  const shows = pickCategoryMatches(Store.podcastSubscriptions || [], {
-    anchorText, textOf: showMatchText, excludeIds: excludeShowIds, limit: podLimit
-  });
-  const episodes = !includeEpisodes ? [] : pickCategoryMatches(Store.podcastInbox || [], {
-    anchorText, textOf: episodeMatchText, excludeIds: excludeEpisodeIds, limit: podLimit
-  });
-  const podCards = [];
-  for (let i = 0; i < Math.max(shows.length, episodes.length) && podCards.length < podLimit; i++) {
-    if (shows[i]) podCards.push(recPodCardHtml(shows[i], "show", ctx));
-    if (episodes[i] && podCards.length < podLimit) podCards.push(recPodCardHtml(episodes[i], "episode", ctx));
-  }
+  const books = pickHouseBooks({ anchorText, excludeIds: excludeBookIds, limit: bookLimit, pool: bookPool });
   const booksSection = recSectionHtml(booksTitle, "library-big", anchorLabel, books.map((b) => recBookCardHtml(b, ctx)), ctx);
-  const podsSection = recSectionHtml(podsTitle, "podcast", anchorLabel, podCards, ctx);
+  /* البودكاست اقتراحات جديدة من العالمي بفئة المرساة، لا من اشتراكات
+     المستخدم؛ القسم يظهر بهيكل تحميل ثم يمتلئ عند bindCategoryRecs. */
+  const podsSection = !podLimit ? "" : `
+    <section class="category-rec-section" data-rec-global="${ctx.escapeHtml(JSON.stringify({
+      anchorText, anchorLabel, podLimit, includeEpisodes,
+      excludeShowIds: excludeShowIds.map(String), excludeEpisodeIds: excludeEpisodeIds.map(String)
+    }))}">
+      <div class="section-head">
+        <div class="section-title-group">
+          <i data-lucide="podcast" class="section-title-icon"></i>
+          <h2 class="section-title">${podsTitle}</h2>
+          ${anchorLabel ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(anchorLabel)}</span>` : ""}
+        </div>
+      </div>
+      <div class="discover-mixed-grid" data-rec-global-grid>
+        ${Array.from({ length: Math.min(podLimit, 6) }, () => `<div class="skeleton" style="aspect-ratio:0.72;border-radius:18px;"></div>`).join("")}
+      </div>
+    </section>`;
   return podsFirst ? podsSection + booksSection : booksSection + podsSection;
 }
 
-export function bindCategoryRecs(container, ctx) {
+const globalRecCache = new Map();
+async function fetchGlobalRecPods({ anchorText, anchorLabel, podLimit, includeEpisodes, excludeShowIds, excludeEpisodeIds }, ctx) {
+  const cacheKey = `${anchorLabel}|${anchorText}|${includeEpisodes}`;
+  if (!globalRecCache.has(cacheKey)) {
+    globalRecCache.set(cacheKey, (async () => {
+      const search = ctx?.Engines?.podcast?.searchGlobal;
+      if (typeof search !== "function") return { shows: [], episodes: [] };
+      const terms = categorySearchTerms(anchorText, anchorLabel);
+      const results = await Promise.all(terms.map((t) => search(t, { limit: 15 }).catch(() => null)));
+      const tokens = categoryTokens(anchorText);
+      const rank = (list, textOf) => list
+        .map((x) => ({ x, score: categoryScore(tokens, textOf(x)) * 10 + Math.min(20, Number(x.trackCount || 0) / 20) }))
+        .sort((a, b) => b.score - a.score).map(({ x }) => x);
+      const dedupe = (list, key) => [...new Map(list.map((x) => [key(x), x])).values()];
+      return {
+        shows: rank(dedupe(results.flatMap((r) => r?.shows || []), (x) => String(x.feedUrl || x.id).toLowerCase()), showMatchText),
+        episodes: rank(dedupe(results.flatMap((r) => r?.episodes || []), (x) => String(x.id)), episodeMatchText)
+      };
+    })().catch(() => ({ shows: [], episodes: [] })));
+  }
+  const { shows, episodes } = await globalRecCache.get(cacheKey);
+  /* جديد أولاً: استبعد اشتراكاته الحالية والحالي نفسه؛ وإن قلّ الجديد
+     عن حد الرف أكملنا بمطابقات محلية حتى لا يبقى القسم شبه فارغ. */
+  const subIds = new Set((Store.podcastSubscriptions || []).map((s) => String(s.id)));
+  const subFeeds = new Set((Store.podcastSubscriptions || []).map((s) => String(s.feedUrl || "").toLowerCase()).filter(Boolean));
+  const exShows = new Set(excludeShowIds.map(String));
+  const exEps = new Set(excludeEpisodeIds.map(String));
+  const freshShows = shows.filter((s) => !exShows.has(String(s.id)) && !subIds.has(String(s.id)) && !subFeeds.has(String(s.feedUrl || "").toLowerCase()));
+  const freshEps = !includeEpisodes ? [] : episodes.filter((e) => !exEps.has(String(e.id)) && !exShows.has(String(e.podcastId)));
+  const cards = [];
+  const seen = new Set();
+  const pushCard = (item, kind) => {
+    const k = `${kind}:${item.feedUrl || item.id}`;
+    if (seen.has(k) || cards.length >= podLimit) return;
+    seen.add(k);
+    cards.push(recPodCardHtml(item, kind, ctx));
+  };
+  for (let i = 0; i < Math.max(freshShows.length, freshEps.length) && cards.length < podLimit; i++) {
+    if (freshShows[i]) pushCard(freshShows[i], "show");
+    if (freshEps[i]) pushCard(freshEps[i], "episode");
+  }
+  if (cards.length < Math.min(4, podLimit)) {
+    pickCategoryMatches(Store.podcastSubscriptions || [], {
+      anchorText, textOf: showMatchText, excludeIds: excludeShowIds, limit: podLimit
+    }).forEach((s) => pushCard(s, "show"));
+    if (includeEpisodes) pickCategoryMatches(Store.podcastInbox || [], {
+      anchorText, textOf: episodeMatchText, excludeIds: excludeEpisodeIds, limit: podLimit
+    }).forEach((e) => pushCard(e, "episode"));
+  }
+  return cards;
+}
+
+function bindRecCards(container, ctx) {
   container.querySelectorAll("[data-rec-book]").forEach((card) =>
     card.addEventListener("click", () => ctx.navigate(`book/${encodeURIComponent(card.getAttribute("data-rec-book"))}`)));
   container.querySelectorAll("[data-rec-show]").forEach((card) =>
     card.addEventListener("click", () => ctx.navigate(`podcast/${encodeURIComponent(card.getAttribute("data-rec-show"))}`)));
   container.querySelectorAll("[data-rec-ep]").forEach((card) =>
     card.addEventListener("click", () => ctx.navigate(`episode/${encodeURIComponent(card.getAttribute("data-rec-ep"))}`)));
+}
+
+export function bindCategoryRecs(container, ctx) {
+  bindRecCards(container, ctx);
+  container.querySelectorAll("[data-rec-global]").forEach((section) => {
+    if (section.dataset.recGlobalBound) return;
+    section.dataset.recGlobalBound = "1";
+    let opts;
+    try { opts = JSON.parse(section.getAttribute("data-rec-global")); } catch (_) { return; }
+    fetchGlobalRecPods(opts, ctx).then((cards) => {
+      if (!section.isConnected) return;
+      if (!cards.length) { section.remove(); return; }
+      const grid = section.querySelector("[data-rec-global-grid]");
+      if (!grid) return;
+      const scroller = document.scrollingElement;
+      const before = scroller?.scrollTop || 0;
+      grid.innerHTML = cards.join("");
+      ctx.refreshIcons?.(section);
+      bindRecCards(section, ctx);
+      if (scroller && Math.abs(scroller.scrollTop - before) > 2) scroller.scrollTop = before;
+    }).catch(() => { if (section.isConnected) section.remove(); });
+  });
 }
