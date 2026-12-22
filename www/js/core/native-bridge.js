@@ -203,6 +203,11 @@ export const NativeAndroidBridge = {
   async processTextGetEnabled() { const n=plugin(); return n?.processTextGetEnabled ? n.processTextGetEnabled() : {enabled:true}; },
   async processTextSetEnabled(enabled) { const n=plugin(); return n?.processTextSetEnabled ? n.processTextSetEnabled({enabled:Boolean(enabled)}) : null; },
   async consumePendingProcessText() { const n=plugin(); return n?.consumePendingProcessText ? n.consumePendingProcessText() : {hasText:false}; },
+  async pickBooksFromDriveOrDevice(allowMultiple=true) { const n=plugin(); return n?.pickBooksFromDriveOrDevice ? n.pickBooksFromDriveOrDevice({allowMultiple:Boolean(allowMultiple)}) : null; },
+  async driveGetAvailability() { const n=plugin(); return n?.driveGetAvailability ? n.driveGetAvailability() : {gmsAvailable:false,connected:false,accountHint:"",lastBackupAt:null,lastBackupSizeBytes:null}; },
+  async driveRequestAuthorization(interactive=true) { const n=plugin(); return n?.driveRequestAuthorization ? n.driveRequestAuthorization({interactive:Boolean(interactive)}) : {authorized:false,code:"no_gms"}; },
+  async driveDisconnect() { const n=plugin(); return n?.driveDisconnect ? n.driveDisconnect() : null; },
+  async shareTextFile(fileName, content, mimeType="application/json") { const n=plugin(); return n?.shareTextFile ? n.shareTextFile({fileName, content, mimeType}) : null; },
   health() {
     return {
       bridgeAlive: state.bridgeAlive,
@@ -228,6 +233,11 @@ export const NativeAndroidBridge = {
       systemTouches: (typeof window !== "undefined" && window.__SAAD_SYSTEM_TOUCHES__) || null,
       readShield: (typeof window !== "undefined" && window.__SAAD_READ_SHIELD__) || null,
       globalPodcasts: (typeof window !== "undefined" && window.__SAAD_GLOBAL_PODCASTS__) || { podcastIndexBridgeReady: null, opmlEngineReady: true },
+      drive: (typeof window !== "undefined" && window.__SAAD_DRIVE__) || { driveGmsAvailable: null, driveConnected: false, driveScopeUsed: "drive.file", lastBackupAt: null },
+      driveGmsAvailable: (typeof window !== "undefined" && window.__SAAD_DRIVE__?.driveGmsAvailable) ?? null,
+      driveConnected: Boolean(typeof window !== "undefined" && window.__SAAD_DRIVE__?.driveConnected),
+      driveScopeUsed: "drive.file",
+      lastBackupAt: (typeof window !== "undefined" && window.__SAAD_DRIVE__?.lastBackupAt) || null,
       completedNativeTasks: "12/12",
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),

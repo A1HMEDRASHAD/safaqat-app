@@ -9,6 +9,7 @@ import { BiometricPrivacy } from "./modules/biometric-privacy.js";
 import { BIOMETRIC_SYNC_EVENT, syncBiometricCredentialMarker } from "./fateful-gate.js";
 import { SystemTouches } from "./modules/system-touches.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
+import { GoogleDriveSync } from "./modules/google-drive-sync.js";
 import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
@@ -3075,6 +3076,7 @@ async function bootstrap() {
     }
   });
   SystemTouches.init(getAppContext());
+  GoogleDriveSync.init(getAppContext());
   PreferencesEngine.init(Store, isKidsModeActive);
   applyAppChrome();
   refreshIcons(document.body);

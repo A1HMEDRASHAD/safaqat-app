@@ -5447,6 +5447,15 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
+import com.google.android.gms.auth.api.identity.AuthorizationClient;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.Scope;
 import com.google.firebase.messaging.FirebaseMessaging;
 import android.content.ComponentName;
 import android.os.Handler;
@@ -5518,6 +5527,9 @@ public class SaadNativePlugin extends Plugin {
     /* Task 6: pending deep link (cold start) + dynamic shortcut state */
     private static volatile JSObject pendingDeepLink = null;
     private static volatile JSObject pendingProcessText = null; // Task 12
+    /* Ext-03: Drive auth resolution + SAF picker state */
+    public static final int DRIVE_AUTH_REQUEST_CODE = 7311;
+    private static volatile PluginCall pendingDriveAuthCall = null;
     private static volatile JSObject pendingNotificationTarget = null;
     private static final String ACTION_OPEN_NOTIFICATION = "com.safaqatkitabiya.saad.OPEN_NOTIFICATION";
     private static final String EXTRA_NOTIF_ROUTE = "saad_notif_route";
@@ -6700,6 +6712,225 @@ public class SaadNativePlugin extends Plugin {
     }
 
 
+
+    /* Ext-03: Google Drive (drive.file only) + SAF import.
+       SAF lets the user browse their own Drive with zero restricted
+       scopes; backup auth asks only for drive.file, incrementally,
+       when the user taps connect. Every GMS call is guarded so Huawei
+       (no GMS) keeps local import + local JSON backup fully working. */
+    private boolean gmsAvailable() {
+        try {
+            return GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(getContext()) == ConnectionResult.SUCCESS;
+        } catch (Throwable t) { return false; }
+    }
+    @PluginMethod
+    public void driveGetAvailability(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean gms = gmsAvailable();
+        android.content.SharedPreferences p =
+            getContext().getSharedPreferences("saad_drive_backup", Context.MODE_PRIVATE);
+        r.put("gmsAvailable", gms);
+        r.put("connected", gms && p.getBoolean("connected", false));
+        r.put("accountHint", p.getString("accountHint", ""));
+        String last = p.getString("lastBackupAt", "");
+        if (last == null || last.isEmpty()) r.put("lastBackupAt", org.json.JSONObject.NULL);
+        else r.put("lastBackupAt", last);
+        long size = p.getLong("lastBackupSizeBytes", 0);
+        if (size > 0) r.put("lastBackupSizeBytes", size);
+        else r.put("lastBackupSizeBytes", org.json.JSONObject.NULL);
+        r.put("driveScopeUsed", "drive.file");
+        call.resolve(r);
+    }
+    @PluginMethod
+    public void driveRequestAuthorization(PluginCall call) {
+        Activity act = getActivity();
+        boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", true));
+        if (act == null || !gmsAvailable()) {
+            JSObject r = new JSObject();
+            r.put("authorized", false); r.put("code", "no_gms");
+            call.resolve(r); return;
+        }
+        try {
+            AuthorizationRequest request = AuthorizationRequest.builder()
+                .setRequestedScopes(java.util.Collections.singletonList(
+                    new Scope("https://www.googleapis.com/auth/drive.file")))
+                .build();
+            AuthorizationClient client = Identity.getAuthorizationClient(act);
+            client.authorize(request)
+                .addOnSuccessListener(result -> {
+                    try {
+                        if (result.hasResolution()) {
+                            if (!interactive) {
+                                JSObject r = new JSObject();
+                                r.put("authorized", false);
+                                r.put("needsInteractiveConsent", true);
+                                call.resolve(r); return;
+                            }
+                            PendingIntent pending = result.getPendingIntent();
+                            if (pending == null) { call.reject("drive auth resolution missing"); return; }
+                            pendingDriveAuthCall = call;
+                            SaadBiometricLockManager.suppressNextRelock();
+                            act.startIntentSenderForResult(pending.getIntentSender(),
+                                DRIVE_AUTH_REQUEST_CODE, null, 0, 0, 0);
+                        } else {
+                            resolveDriveAuth(call, act, result);
+                        }
+                    } catch (Throwable t) { call.reject("drive auth failed"); }
+                })
+                .addOnFailureListener(e -> {
+                    JSObject r = new JSObject();
+                    r.put("authorized", false); r.put("code", "auth_failed");
+                    call.resolve(r);
+                });
+        } catch (Throwable t) {
+            JSObject r = new JSObject();
+            r.put("authorized", false); r.put("code", "no_gms");
+            call.resolve(r);
+        }
+    }
+    private void resolveDriveAuth(PluginCall call, Activity act, AuthorizationResult result) {
+        String token = result == null ? null : result.getAccessToken();
+        JSObject r = new JSObject();
+        if (token == null || token.isEmpty()) {
+            r.put("authorized", false); r.put("needsInteractiveConsent", true);
+            call.resolve(r); return;
+        }
+        String hint = "";
+        try {
+            if (result.toGoogleSignInAccount() != null)
+                hint = String.valueOf(result.toGoogleSignInAccount().getEmail());
+        } catch (Throwable ignored) {}
+        act.getSharedPreferences("saad_drive_backup", Context.MODE_PRIVATE).edit()
+            .putBoolean("connected", true).putString("accountHint", hint).apply();
+        r.put("authorized", true);
+        r.put("accessToken", token); // memory-only on the JS side, never stored
+        r.put("accountHint", hint);
+        call.resolve(r);
+    }
+    public static void handleDriveAuthResult(Activity activity, int resultCode, Intent data) {
+        PluginCall call = pendingDriveAuthCall;
+        pendingDriveAuthCall = null;
+        if (call == null) return;
+        SaadNativePlugin inst = activeInstance;
+        try {
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                JSObject r = new JSObject();
+                r.put("authorized", false); r.put("needsInteractiveConsent", true);
+                call.resolve(r); return;
+            }
+            AuthorizationResult result =
+                Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data);
+            if (inst != null) inst.resolveDriveAuth(call, activity, result);
+            else call.reject("drive auth failed");
+        } catch (Throwable t) {
+            JSObject r = new JSObject();
+            r.put("authorized", false); r.put("code", "auth_failed");
+            call.resolve(r);
+        }
+    }
+    @PluginMethod
+    public void driveDisconnect(PluginCall call) {
+        try {
+            getContext().getSharedPreferences("saad_drive_backup", Context.MODE_PRIVATE)
+                .edit().putBoolean("connected", false).putString("accountHint", "").apply();
+        } catch (Throwable ignored) {}
+        JSObject r = new JSObject(); r.put("disconnected", true); call.resolve(r);
+    }
+    @PluginMethod
+    public void pickBooksFromDriveOrDevice(PluginCall call) {
+        Activity act = getActivity();
+        if (act == null) { call.reject("no activity"); return; }
+        boolean multiple = !Boolean.FALSE.equals(call.getBoolean("allowMultiple", true));
+        act.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                    new String[]{"application/pdf", "application/epub+zip"});
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+                SaadBiometricLockManager.suppressNextRelock();
+                startActivityForResult(call, intent, "pickBooksResult");
+            } catch (Throwable t) { call.reject("picker unavailable"); }
+        });
+    }
+    @ActivityCallback
+    private void pickBooksResult(PluginCall call, ActivityResult result) {
+        JSArray imported = new JSArray();
+        JSArray duplicates = new JSArray();
+        JSArray rejected = new JSArray();
+        Intent data = result == null ? null : result.getData();
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || data == null) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            r.put("imported", imported); r.put("duplicates", duplicates); r.put("rejected", rejected);
+            call.resolve(r); return;
+        }
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount() && uris.size() < 10; i++) {
+                Uri u = data.getClipData().getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        Activity act = getActivity();
+        new Thread(() -> {
+            for (Uri uri : uris) {
+                JSObject payload = readIncomingUri(act, uri, null);
+                if (payload == null || payload.has("errorCode")) {
+                    rejected.put(payload == null ? errorPayload("corrupt") : payload);
+                } else if (payload.optBoolean("alreadyImported", false)) {
+                    duplicates.put(payload);
+                } else {
+                    imported.put(payload);
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("cancelled", false);
+            r.put("imported", imported); r.put("duplicates", duplicates); r.put("rejected", rejected);
+            call.resolve(r);
+        }).start();
+    }
+    @PluginMethod
+    public void shareTextFile(PluginCall call) {
+        Activity act = getActivity();
+        if (act == null) { call.reject("no activity"); return; }
+        String content = call.getString("content", "");
+        if (content == null || content.length() > 6 * 1024 * 1024) {
+            call.reject("file too large"); return;
+        }
+        String rawName = call.getString("fileName", "saad-backup.json");
+        String fileName = new File(rawName == null ? "saad-backup.json" : rawName).getName()
+            .replaceAll("[^A-Za-z0-9._-]", "_");
+        if (fileName.isEmpty()) fileName = "saad-backup.json";
+        String mime = call.getString("mimeType", "application/json");
+        act.runOnUiThread(() -> {
+            try {
+                File dir = new File(act.getCacheDir(), "share");
+                if (!dir.exists()) dir.mkdirs();
+                File f = new File(dir, fileName);
+                try (FileOutputStream out = new FileOutputStream(f)) {
+                    out.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                Uri uri = FileProvider.getUriForFile(act, act.getPackageName() + ".fileprovider", f);
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType(mime == null || mime.isEmpty() ? "application/json" : mime);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.putExtra(Intent.EXTRA_SUBJECT, fileName);
+                send.setClipData(ClipData.newRawUri(fileName, uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(send, fileName);
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                SaadBiometricLockManager.suppressNextRelock();
+                act.startActivity(chooser);
+                JSObject r = new JSObject(); r.put("shared", true); call.resolve(r);
+            } catch (Throwable t) { call.reject("share failed"); }
+        });
+    }
+
     /* Task 6: App Links pending queue + dynamic icon shortcuts.
        File intents (Task 5) are handled first and never reach here. */
     @PluginMethod
@@ -7808,6 +8039,9 @@ public class SaadNativePlugin extends Plugin {
             payload.put("sha256", sha);
             payload.put("alreadyImported", already);
             payload.put("origin", "local_device");
+            String authority = uri.getAuthority() == null ? "" : uri.getAuthority();
+            payload.put("importSource",
+                authority.contains("com.google.android.apps.docs") ? "google_drive" : "device");
             payload.put("localFileName", localFileName);
             payload.put("localPath", dest.getAbsolutePath());
             return payload;
@@ -8015,6 +8249,14 @@ public class MainActivity extends BridgeActivity {
     @Override public void onPause() {
         try { SaadBiometricLockManager.onPause(this); } catch (Throwable t) { Log.e("SAAD_STARTUP", "biometric onPause", t); }
         super.onPause();
+    }
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SaadNativePlugin.DRIVE_AUTH_REQUEST_CODE) {
+            try { SaadNativePlugin.handleDriveAuthResult(this, resultCode, data); }
+            catch (Throwable t) { Log.e("SAAD_STARTUP", "drive auth result", t); }
+        }
     }
     @Override
     protected void onNewIntent(Intent intent) {
@@ -8955,6 +9197,7 @@ function patchGradleFiles() {
     `implementation "com.google.android.gms:play-services-cast-framework:22.0.0"`,
     `implementation "com.google.android.gms:play-services-cast:22.0.0"`,
     `implementation "com.google.android.gms:play-services-base:18.5.0"`,
+    `implementation "com.google.android.gms:play-services-auth:21.3.0"`,
 
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`
@@ -9037,6 +9280,7 @@ function patchGradleFiles() {
     "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }",
     "-keep class com.google.firebase.** { *; }",
     "-keep class com.google.android.gms.** { *; }",
+    "-keep class com.google.android.gms.auth.api.identity.** { *; }",
     "-keep class com.google.android.play.** { *; }",
     "-dontwarn com.google.firebase.**",
     "-dontwarn com.google.android.gms.**",

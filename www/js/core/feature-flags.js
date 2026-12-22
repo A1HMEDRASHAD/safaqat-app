@@ -26,7 +26,8 @@ export const FEATURE_FLAGS = Object.freeze({
   FEATURE_SYSTEM_TOUCHES: true,
   FEATURE_OPTIONAL_PREFS: true,
   FEATURE_CLOUDFLARE_SHIELD_RSS: true,
-  FEATURE_PODCAST_INDEX_OPML: true
+  FEATURE_PODCAST_INDEX_OPML: true,
+  FEATURE_GOOGLE_DRIVE_SYNC: true
 });
 
 const OVERRIDE_KEY = "saad_feature_flag_overrides_v1";

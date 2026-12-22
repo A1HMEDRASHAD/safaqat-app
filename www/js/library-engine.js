@@ -24,6 +24,7 @@ import { haptic, ShareBridge } from "./native-bridge.js";
 import { shareContent, sha256Hex, validateBookMagic, MSG as GATEWAY_MSG } from "./modules/file-gateways.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
 import { openBookReminderSheet, getBookReminder } from "./modules/downloads-reminders-storage.js";
+import { pickAndImportBooks } from "./modules/google-drive-sync.js";
 
 const PDFJS_VERSION = "4.4.168";
 const PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
@@ -694,7 +695,7 @@ async function renderLibraryMode(container, ctx, params) {
               ? "تنزيلاتك وملفات جهازك واقتباساتك وتقدمك — أكمل من حيث توقفت"
               : "الكتب المتاحة لك باشتراكك، جاهزة للقراءة"}</p>
           </div>
-          ${isSpace ? `<button type="button" class="btn btn-primary btn-lib-import" id="btn-lib-import-top" aria-label="استيراد كتاب من جهازك" title="استيراد كتاب من جهازك">
+          ${isSpace ? `<button type="button" class="btn btn-primary btn-lib-import" id="btn-lib-import-top" aria-label="استيراد من Google Drive أو الجهاز" title="استيراد من Google Drive أو الجهاز">
             <i data-lucide="file-plus-2"></i>
             <span>استيراد</span>
           </button>` : ""}
@@ -739,7 +740,11 @@ async function renderLibraryMode(container, ctx, params) {
   ctx.refreshIcons(container);
 
   const fileInput = container.querySelector("#input-lib-local-files");
-  container.querySelector("#btn-lib-import-top")?.addEventListener("click", () => fileInput?.click());
+  container.querySelector("#btn-lib-import-top")?.addEventListener("click", async () => {
+    const picked = await pickAndImportBooks().catch(() => null);
+    if (picked) { renderLibraryMode(container, ctx); return; }
+    fileInput?.click();
+  });
   fileInput?.addEventListener("change", async (e) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -880,7 +885,7 @@ function renderLocalBooksTab(slot, localBooks, ctx, fileInput, refreshView) {
         <div class="library-import-info">
           <span class="library-import-icon"><i data-lucide="upload-cloud"></i></span>
           <div class="library-import-text">
-            <strong>استورد كتبك الخاصة من جهازك</strong>
+            <strong>استيراد من Google Drive أو الجهاز</strong>
             <small>يدعم PDF وEPUB وTXT — يولّد الغلاف تلقائياً ويحفظها بخصوصية تامة على جهازك فقط</small>
           </div>
         </div>
@@ -910,7 +915,11 @@ function renderLocalBooksTab(slot, localBooks, ctx, fileInput, refreshView) {
   ctx.refreshIcons(slot);
 
   const dropZone = slot.querySelector("#local-drop-zone");
-  slot.querySelector("#btn-local-pick-files")?.addEventListener("click", () => fileInput?.click());
+  slot.querySelector("#btn-local-pick-files")?.addEventListener("click", async () => {
+    const picked = await pickAndImportBooks().catch(() => null);
+    if (picked) { refreshView(); return; }
+    fileInput?.click();
+  });
 
   if (dropZone) {
     dropZone.addEventListener("dragover", (e) => {

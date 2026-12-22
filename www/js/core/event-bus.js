@@ -10,6 +10,7 @@ export const APP_EVENTS = Object.freeze({
   PODCAST_PROGRESS_UPDATED: "podcast:progress",
   QUOTE_SAVED: "quote:saved",
   STATS_UPDATED: "stats:updated",
+  CATALOG_UPDATED: "catalog:updated",
   CONNECTIVITY_CHANGED: "connectivity:changed",
   NATIVE_BRIDGE_READY: "native:bridge-ready",
   NATIVE_EVENT_RECEIVED: "native:event",
