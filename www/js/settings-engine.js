@@ -971,6 +971,9 @@ export async function renderSettings(container, ctx, params, opts = {}) {
   const pctPod = Math.max(0, 100 - pctLocal - pctCloud);
 
   const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
+  const subExpMs = subscriptionExpiresAtMs();
+  const subDaysLeft = subExpMs ? Math.max(0, Math.ceil((subExpMs - Date.now()) / 86400000)) : null;
+  const subExpiringSoon = subDaysLeft !== null && subDaysLeft <= 7;
 
   const refreshSettings = () => renderSettings(container, ctx, params, opts);
 
@@ -1038,7 +1041,7 @@ export async function renderSettings(container, ctx, params, opts = {}) {
             <div class="acct-pills">
               ${
                 Store.isVip
-                  ? `<button type="button" class="stat-pill" id="btn-acct-subscription"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط${subExpiryTxt ? ` • حتى ${subExpiryTxt}` : ""}</span></button>`
+                  ? `<button type="button" class="stat-pill" id="btn-acct-subscription"><i data-lucide="crown" style="width:14px;height:14px;"></i><span>اشتراك مميز نشط${subDaysLeft !== null ? ` • باقي لك ${subDaysLeft} يوم` : ""}${subExpiryTxt ? ` • حتى ${subExpiryTxt}` : ""}${subExpiringSoon ? " • اشتراكك يقترب من الانتهاء" : ""}</span></button>`
                   : `<span class="stat-pill neutral">عضوية مجانية</span>`
               }
               ${
@@ -1495,6 +1498,7 @@ export async function renderSettings(container, ctx, params, opts = {}) {
         <div style="display:flex;flex-direction:column;gap:10px;font-size:0.9rem;line-height:1.8;">
           <p style="margin:0;"><strong>الباقة:</strong> ${ctx.escapeHtml(sub.packageName || "الاشتراك المميز")}</p>
           ${subExpiryTxt ? `<p style="margin:0;"><strong>ينتهي في:</strong> ${ctx.escapeHtml(subExpiryTxt)}${daysLeft !== null ? ` — باقي لك <strong>${daysLeft}</strong> يوم` : ""}</p>` : ""}
+          ${daysLeft !== null && daysLeft <= 7 ? `<p style="margin:0;color:var(--danger,#B3261E);font-weight:700;">اشتراكك يقترب من الانتهاء — جدّده حتى لا ينقطع وصولك.</p>` : ""}
           <p style="margin:0;"><strong>مزايا اشتراكك:</strong></p>
           <ul style="margin:0;padding-inline-start:20px;">
             <li>قراءة كاملة لكل الكتب الإلكترونية المشمولة في الاشتراك.</li>

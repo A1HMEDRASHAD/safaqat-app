@@ -3944,6 +3944,8 @@
     "stopped_at": "Stopped at",
     "audiobook_term": "Audiobook",
     "audio_novel_term": "Audio novel",
-    "audio_books_term": "Audiobooks"
+    "audio_books_term": "Audiobooks",
+    "sub_expiring_soon_renew": "Your subscription is expiring soon — renew it so your access is not interrupted.",
+    "sub_expiring_soon": "Your subscription is expiring soon"
   }
 }

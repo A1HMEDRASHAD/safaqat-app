@@ -3944,6 +3944,8 @@
     "stopped_at": "Durduğun yer",
     "audiobook_term": "Sesli kitap",
     "audio_novel_term": "Sesli roman",
-    "audio_books_term": "Sesli kitaplar"
+    "audio_books_term": "Sesli kitaplar",
+    "sub_expiring_soon_renew": "Aboneliğiniz yakında sona eriyor — erişiminiz kesilmesin diye yenileyin.",
+    "sub_expiring_soon": "Aboneliğiniz yakında sona eriyor"
   }
 }

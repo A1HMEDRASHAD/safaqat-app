@@ -3944,6 +3944,8 @@
     "stopped_at": "توقفت عند",
     "audiobook_term": "كتاب صوتي",
     "audio_novel_term": "رواية صوتية",
-    "audio_books_term": "كتب مسموعة"
+    "audio_books_term": "كتب مسموعة",
+    "sub_expiring_soon_renew": "اشتراكك يقترب من الانتهاء — جدّده حتى لا ينقطع وصولك.",
+    "sub_expiring_soon": "اشتراكك يقترب من الانتهاء"
   }
 }
