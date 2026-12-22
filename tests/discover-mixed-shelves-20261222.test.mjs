@@ -12,7 +12,7 @@ const recs = fs.readFileSync(new URL("../www/js/modules/category-recommendations
 
 test("alternating mixed shelf pattern in Ahmed's order", () => {
   assert.match(disc, /renderMixedShelvesHtml\(books, smartRows, ctx\)/);
-  assert.ok(disc.includes('["book", "book", "pod", "pod", "mixed", "book", "pod", "book", "mixed", "pod", "book", "pod"]'));
+  assert.ok(disc.includes('["book", "book", "pod", "audio", "mixed", "book", "pod", "book", "audio", "mixed", "pod", "book", "pod"]'));
   assert.match(disc, /data-shelf-kind="books"/);
   assert.match(disc, /data-shelf-kind="podcast"/);
 });

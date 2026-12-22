@@ -18,7 +18,8 @@ import {
   toggleBookInShelf,
   deleteBookmarkOrHighlight,
   isBookFinished,
-  markBookFinished
+  markBookFinished,
+  getRecentPodcastHistory
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { shareContent, sha256Hex, validateBookMagic, MSG as GATEWAY_MSG } from "./modules/file-gateways.js";
@@ -647,6 +648,15 @@ async function renderLibraryMode(container, ctx, params) {
     const pct = Number(prog?.percent || 0);
     if (pct <= 0) return;
     const cb = cloudById.get(bookId);
+    if (!cb && prog.title) {
+      /* تقدم كتاب سحابي غير ظاهر في الكتالوج الحالي يبقى في مساحتي */
+      inProgressList.push({
+        id: bookId, isLocal: false, title: prog.title,
+        authorName: prog.authorName || "", cover: prog.cover || "",
+        percent: Math.min(100, Math.round(pct)), page: Number(prog.page || 1),
+        updatedAtMs: Number(prog.updatedAtMs || 0), raw: null
+      });
+    }
     if (cb) {
       inProgressList.push({
         id: cb.id,
@@ -680,6 +690,8 @@ async function renderLibraryMode(container, ctx, params) {
   });
   inProgressList.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
 
+  const podcastHistory = isKidsModeActive() ? [] : getRecentPodcastHistory({ limitCount: 40, includeCompleted: true });
+  const podcastSubs = isKidsModeActive() ? [] : (Store.podcastSubscriptions || []);
   const totalOfflineCount = offlineCloudBooks.length + (isKidsModeActive() ? 0 : offlineEpisodes.length);
   const marksCount = Store.bookmarksAndHighlights.filter(
     (m) => !(isKidsModeActive() && m.kind === "audio_moment")
@@ -711,7 +723,7 @@ async function renderLibraryMode(container, ctx, params) {
       <div class="chips-scroll" role="tablist">
         <button type="button" class="filter-chip ${libState.activeTab === "reading" ? "active" : ""}" data-lib-tab="reading">
           <i data-lucide="book-open-check"></i>
-          <span>أكمل وتقدمي (${inProgressList.length})</span>
+          <span>أكمل وتقدمي (${inProgressList.length + podcastHistory.filter((x) => !x.completed).length})</span>
         </button>
         <button type="button" class="filter-chip ${libState.activeTab === "local" ? "active" : ""}" data-lib-tab="local">
           <i data-lucide="hard-drive"></i>
@@ -792,7 +804,7 @@ async function renderLibraryMode(container, ctx, params) {
   if (!isSpace) {
     bindSubscriptionGrid(container, subscriptionBooks, ctx, refreshView);
   } else if (libState.activeTab === "reading") {
-    renderReadingTab(slot, inProgressList, ctx, refreshView);
+    renderReadingTab(slot, inProgressList, ctx, refreshView, podcastHistory, podcastSubs);
   } else if (libState.activeTab === "local") {
     renderLocalBooksTab(slot, localBooks, ctx, fileInput, refreshView);
   } else if (libState.activeTab === "saved") {
@@ -806,8 +818,12 @@ async function renderLibraryMode(container, ctx, params) {
   }
 }
 
-function renderReadingTab(slot, items, ctx, refreshView) {
-  if (items.length === 0) {
+function fmtListenTime(sec) {
+  const m = Math.floor(Number(sec || 0) / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} س ${m % 60} د` : `${m} د`;
+}
+function renderReadingTab(slot, items, ctx, refreshView, podcastHistory = [], podcastSubs = []) {
+  if (items.length === 0 && podcastHistory.length === 0 && podcastSubs.length === 0) {
     slot.innerHTML = `
       <div class="empty-state-card glass-surface">
         <div class="empty-state-icon"><i data-lucide="book-open"></i></div>
@@ -824,8 +840,47 @@ function renderReadingTab(slot, items, ctx, refreshView) {
     return;
   }
 
+  const podHtml = podcastHistory.length ? `
+      <div class="section-head" style="margin:6px 0 0;"><div class="section-title-group">
+        <i data-lucide="podcast" class="section-title-icon"></i>
+        <h2 class="section-title">أكمل الاستماع</h2>
+      </div></div>
+      ${podcastHistory.map((item, idx) => {
+        const dur = Number(item.duration || 0), cur = Number(item.currentTime || 0);
+        const pct = item.completed ? 100 : dur > 0 ? Math.min(99, Math.max(2, Math.round((cur / dur) * 100))) : 0;
+        return `
+        <article class="offline-item-card" data-pod-hist-idx="${idx}">
+          <div class="offline-item-thumb">
+            ${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}
+          </div>
+          <div class="offline-item-body">
+            <strong class="dir-auto">${ctx.escapeHtml(item.episodeTitle || "حلقة بودكاست")}</strong>
+            <small class="dir-auto">${ctx.escapeHtml(item.podcastTitle || "بودكاست")} • ${item.completed ? "أنهيتها" : `توقفت عند ${fmtListenTime(cur)}${dur ? ` من ${fmtListenTime(dur)}` : ""}`} (${pct}%)</small>
+            <div style="margin-top:4px;"><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-pod-hist-resume="${idx}">
+            <i data-lucide="play"></i><span>${item.completed ? "إعادة" : "أكمل"}</span>
+          </button>
+        </article>`;
+      }).join("")}` : "";
+  const subsHtml = podcastSubs.length ? `
+      <div class="section-head" style="margin:6px 0 0;"><div class="section-title-group">
+        <i data-lucide="heart" class="section-title-icon"></i>
+        <h2 class="section-title">اشتراكات البودكاست (${podcastSubs.length})</h2>
+      </div></div>
+      <div class="chips-scroll" style="padding:0;">
+        ${podcastSubs.map((sub) => `
+          <button type="button" class="filter-chip" data-space-sub="${ctx.escapeHtml(sub.id)}">
+            <i data-lucide="podcast"></i><span class="dir-auto">${ctx.escapeHtml(sub.title || "بودكاست")}</span>
+          </button>`).join("")}
+      </div>` : "";
+
   slot.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:10px;">
+      ${items.length ? `<div class="section-head" style="margin:0;"><div class="section-title-group">
+        <i data-lucide="book-open-check" class="section-title-icon"></i>
+        <h2 class="section-title">أكمل القراءة</h2>
+      </div></div>` : ""}
       ${items
         .map(
           (item, idx) => `
@@ -848,9 +903,37 @@ function renderReadingTab(slot, items, ctx, refreshView) {
       `
         )
         .join("")}
+      ${podHtml}
+      ${subsHtml}
     </div>
   `;
   ctx.refreshIcons(slot);
+
+  slot.querySelectorAll("[data-pod-hist-idx]").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest("[data-pod-hist-resume]")) return;
+      const item = podcastHistory[Number(row.getAttribute("data-pod-hist-idx"))];
+      if (item) ctx.navigate(`episode/${encodeURIComponent(item.episodeId)}`);
+    });
+  });
+  slot.querySelectorAll("[data-pod-hist-resume]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const item = podcastHistory[Number(btn.getAttribute("data-pod-hist-resume"))];
+      if (!item) return;
+      const ep = {
+        id: item.episodeId, podcastId: item.podcastId || "",
+        podcastTitle: item.podcastTitle || "بودكاست",
+        title: item.episodeTitle || "حلقة بودكاست",
+        artwork: item.artwork || "", audioUrl: item.audioUrl || "",
+        feedUrl: item.feedUrl || "", durationSec: Number(item.duration || 0), timestamps: []
+      };
+      ctx.navigate(`episode/${encodeURIComponent(ep.id)}`);
+      await ctx.Engines?.podcast?.player?.playEpisode?.(ep, { ctx });
+    });
+  });
+  slot.querySelectorAll("[data-space-sub]").forEach((btn) =>
+    btn.addEventListener("click", () => ctx.navigate(`podcast/${encodeURIComponent(btn.getAttribute("data-space-sub"))}`)));
 
   slot.querySelectorAll("[data-prog-idx]").forEach((row) => {
     row.addEventListener("click", (e) => {
@@ -868,6 +951,8 @@ function renderReadingTab(slot, items, ctx, refreshView) {
       if (!item) return;
       if (item.isLocal) {
         ctx.openReader({ source: "local", localBook: item.raw, startPage: item.page });
+      } else if (!item.raw) {
+        ctx.navigate(`book/${encodeURIComponent(item.id)}`);
       } else {
         ctx.openReader({
           source: "cloud",

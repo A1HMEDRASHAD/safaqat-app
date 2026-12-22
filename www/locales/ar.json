@@ -3937,6 +3937,13 @@
     "حلقة": "حلقة",
     "كتب": "كتب",
     "تصفية": "تصفية",
-    "الكل": "الكل"
+    "الكل": "الكل",
+    "audiobooks_featured": "كتب صوتية بارزة",
+    "podcast_subscriptions": "اشتراكات البودكاست",
+    "finished_it": "أنهيتها",
+    "stopped_at": "توقفت عند",
+    "audiobook_term": "كتاب صوتي",
+    "audio_novel_term": "رواية صوتية",
+    "audio_books_term": "كتب مسموعة"
   }
 }

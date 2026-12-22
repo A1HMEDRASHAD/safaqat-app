@@ -3937,6 +3937,13 @@
     "حلقة": "Episode",
     "كتب": "Books",
     "تصفية": "Filter",
-    "الكل": "All"
+    "الكل": "All",
+    "audiobooks_featured": "Featured audiobooks",
+    "podcast_subscriptions": "Podcast subscriptions",
+    "finished_it": "Finished",
+    "stopped_at": "Stopped at",
+    "audiobook_term": "Audiobook",
+    "audio_novel_term": "Audio novel",
+    "audio_books_term": "Audiobooks"
   }
 }

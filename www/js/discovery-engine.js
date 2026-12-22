@@ -817,7 +817,7 @@ function discoverPodCardHtml(item, kind, ctx) {
    بحسب اهتماماته، ثم تُستكمل من البودكاست العالمي/الرائج الموجود أصلاً
    (بحث iTunes العالمي عبر الجسر/الاحتياطي، وPodcast Index إن توفر) بفئات
    تناسب فئات كتبه واشتراكاته، حتى يمتلئ كل رف شبكي بلا عنصر وحيد. */
-const discoverGlobalPod = { status: "idle", shows: [], episodes: [] };
+const discoverGlobalPod = { status: "idle", shows: [], episodes: [], audiobooks: [] };
 const podKey = (x) => String(x.feedUrl || x.id || x.title || "").replace(/\/+$/, "").toLowerCase();
 function combinedPodPools() {
   const dedupe = (own, global) => {
@@ -835,8 +835,9 @@ function combinedPodPools() {
   const subs = [...(Store.podcastSubscriptions || [])].sort((a, b) =>
     (listened.has(String(b.id)) || listened.has(b.title) ? 1 : 0) -
     (listened.has(String(a.id)) || listened.has(a.title) ? 1 : 0));
+  const audioKeys = new Set(discoverGlobalPod.audiobooks.map(podKey));
   return {
-    shows: dedupe(subs, discoverGlobalPod.shows),
+    shows: dedupe(subs, discoverGlobalPod.shows).filter((x) => !audioKeys.has(podKey(x))),
     episodes: dedupe(Store.podcastInbox || [], discoverGlobalPod.episodes)
   };
 }
@@ -851,10 +852,17 @@ async function ensureDiscoverGlobalPod(books, ctx, onReady) {
   const bookCats = [...new Set(books.map((b) => b.category).filter(Boolean))];
   const terms = [...new Set([...subGenres, ...readCats, ...bookCats, "بودكاست عربي", "تاريخ", "ثقافة"])]
     .map((t) => String(t).trim()).filter((t) => t.length >= 2).slice(0, 4);
+  /* كتب صوتية كبودكاست (أحمد 2026-12-22): تُقترح بكثرة برفوف بارزة
+     مزروعة بين رفوف اكتشف، من البحث العالمي بمصطلحاتها الخاصة. */
+  const audioTerms = ["كتاب صوتي", "رواية صوتية", "كتب مسموعة", "audiobook"];
   try {
-    const results = await Promise.all(terms.map((t) => search(t, { limit: 15 }).catch(() => null)));
-    const shows = []; const episodes = [];
+    const [results, audioResults] = await Promise.all([
+      Promise.all(terms.map((t) => search(t, { limit: 15 }).catch(() => null))),
+      Promise.all(audioTerms.map((t) => search(t, { limit: 15 }).catch(() => null)))
+    ]);
+    const shows = []; const episodes = []; const audioShows = [];
     results.forEach((r) => { if (r) { shows.push(...(r.shows || [])); episodes.push(...(r.episodes || [])); } });
+    audioResults.forEach((r) => { if (r) audioShows.push(...(r.shows || [])); });
     if (!shows.length && !episodes.length) throw new Error("empty");
     /* ترتيب العالمي بملاءمته لاهتماماته ثم شعبيته */
     const tokens = crossTokens([...subGenres, ...readCats, ...bookCats.slice(0, 4)].join(" "));
@@ -863,6 +871,13 @@ async function ensureDiscoverGlobalPod(books, ctx, onReady) {
       .sort((a, b) => b.score - a.score).map(({ x }) => x);
     discoverGlobalPod.shows = rank(shows, showMatchText);
     discoverGlobalPod.episodes = rank(episodes, episodeMatchText);
+    /* الأبرز/الأشهر أولاً مع ملاءمة ذوق المستخدم */
+    const kw = /كتاب صوتي|رواية صوتية|كتب مسموعة|مسموع|audiobook|audio book/i;
+    const seenAudio = new Set();
+    discoverGlobalPod.audiobooks = audioShows
+      .filter((x) => { const k = podKey(x); if (!k || seenAudio.has(k)) return false; seenAudio.add(k); return true; })
+      .map((x) => ({ x, score: (kw.test(showMatchText(x)) ? 50 : 0) + crossScore(tokens, showMatchText(x)) * 10 + Math.min(40, Number(x.trackCount || 0) / 10) }))
+      .sort((a, b) => b.score - a.score).map(({ x }) => x);
     discoverGlobalPod.status = "ready";
   } catch (_) {
     discoverGlobalPod.status = "failed";
@@ -1016,7 +1031,7 @@ function renderMixedShelvesHtml(books, smartRows, ctx) {
     return `
       <section class="discover-mixed-shelf" data-shelf-kind="podcast">
         <div class="section-head"><div class="section-title-group">
-          <i data-lucide="podcast" class="section-title-icon"></i>
+          <i data-lucide="${title.includes("كتب صوتية") ? "headphones" : "podcast"}" class="section-title-icon"></i>
           <h2 class="section-title">${ctx.escapeHtml(title)}</h2>
           ${subtitle ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(subtitle)}</span>` : ""}
         </div>
@@ -1077,10 +1092,16 @@ function renderMixedShelvesHtml(books, smartRows, ctx) {
     ...rotatedCats.slice(0, 3).map((cat) => () => renderCrossRecommendHtml(books, ctx, used, cat))
   ];
 
-  const queues = { book: bookQueue, pod: podQueue, mixed: mixedQueue };
+  /* رفوف كتب صوتية بارزة مزروعة بين الرفوف (أحمد 2026-12-22) */
+  const audioQueue = kids ? [] : [
+    () => podShelf("كتب صوتية بارزة", discoverGlobalPod.audiobooks.map((item) => ({ item, kind: "show" }))),
+    () => podShelf("كتب صوتية", discoverGlobalPod.audiobooks.map((item) => ({ item, kind: "show" })))
+  ];
+
+  const queues = { book: bookQueue, pod: podQueue, mixed: mixedQueue, audio: audioQueue };
   const pattern = kids
     ? ["book", "book", "book", "book", "book", "book"]
-    : ["book", "book", "pod", "pod", "mixed", "book", "pod", "book", "mixed", "pod", "book", "pod"];
+    : ["book", "book", "pod", "audio", "mixed", "book", "pod", "book", "audio", "mixed", "pod", "book", "pod"];
   const shelves = [];
   for (const kind of pattern) {
     let html = "";

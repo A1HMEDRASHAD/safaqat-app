@@ -52,6 +52,7 @@ const BRIDGE_ORIGIN = String(
 const PODCAST_CATEGORIES = [
   { id: "featured", label: "رائج عربي", icon: "flame", term: "بودكاست", country: "SA" },
   { id: "literature", label: "أدب وكتب", icon: "book-open", term: "كتب وروايات وأدب", country: "SA" },
+  { id: "audiobooks", label: "كتب صوتية", icon: "headphones", term: "كتاب صوتي", country: "SA" },
   { id: "history", label: "تاريخ وقصص", icon: "scroll-text", term: "تاريخ وقصص بودكاست", country: "SA" },
   { id: "culture", label: "ثقافة وحوار", icon: "message-square", term: "ثقافة وحوار عربي", country: "SA" },
   { id: "tech", label: "تقنية وأعمال", icon: "cpu", term: "تقنية وريادة أعمال", country: "SA" },
@@ -323,6 +324,32 @@ async function searchPodcastsLive(term, { country = "SA", limit = 20 } = {}) {
     clean,
     { limit }
   ).map(({ item }) => item);
+}
+
+
+/* كتب صوتية كبودكاست (أحمد 2026-12-22): أبرز من ينشرون كتباً صوتية
+   وروايات مسموعة كبودكاست، تُقترح بكثرة في اكتشف وتبويب البودكاست.
+   بحث عالمي موجود أصلاً بمصطلحات الكتب الصوتية، ترتيب بالأبرز/الأشهر
+   وملاءمة كلمات الكتاب الصوتي، وتُشغَّل كأي بودكاست. */
+const AUDIOBOOK_TERMS = ["كتاب صوتي", "رواية صوتية", "كتب مسموعة", "audiobook"];
+let audiobookShowsPromise = null;
+async function fetchAudiobookShows() {
+  if (!audiobookShowsPromise) {
+    audiobookShowsPromise = (async () => {
+      const lists = await Promise.all(AUDIOBOOK_TERMS.map((t) =>
+        searchPodcastsLive(t, { country: /[\u0600-\u06FF]/.test(t) ? "SA" : "US", limit: 15 }).catch(() => [])));
+      const byFeed = new Map();
+      for (const show of lists.flat()) {
+        const key = String(show.feedUrl || show.id).replace(/\/+$/, "").toLowerCase();
+        if (!byFeed.has(key)) byFeed.set(key, show);
+      }
+      const kw = /كتاب صوتي|رواية صوتية|كتب مسموعة|مسموع|audiobook|audio book/i;
+      return [...byFeed.values()]
+        .map((show) => ({ show, score: (kw.test(`${show.title} ${show.genre} ${show.author}`) ? 50 : 0) + Math.min(40, Number(show.trackCount || 0) / 10) }))
+        .sort((a, b) => b.score - a.score).map(({ show }) => show);
+    })().catch(() => { audiobookShowsPromise = null; return []; });
+  }
+  return audiobookShowsPromise;
 }
 
 /* بحث عالمي عميق لصفحة بحث SAAD: برامج وحلقات من دليل Apple Podcasts كاملاً،
@@ -1954,8 +1981,15 @@ export async function renderPodcastHome(container, ctx, params) {
       <!-- الشريط الأفقي «أكمل الاستماع / آخر ما استمعت إليه» -->
       ${renderRecentListeningRailHtml(ctx)}
 
-      <!-- تبويبات عالم البودكاست -->
-      <div class="chips-scroll" role="tablist">
+      <!-- كبسولات البودكاست مثل الرئيسية ومكتبتي (أحمد 2026-12-22):
+           صف واحد أفقي ثابت مكانه بلا sticky، التبويبات ثم الفئات بنفس
+           الصف، وزر تصفية صغير بجانبه للفلاتر الثانوية في ورقة سفلية. -->
+      <div class="discover-chips-bar">
+        <button type="button" class="icon-btn discover-filter-btn ${podState.durationFilter !== "all" || podState.showHideCompleted || podState.showSortOrder !== "newest" ? "active" : ""}" id="btn-pod-filters" aria-label="تصفية" title="تصفية">
+          <i data-lucide="sliders-horizontal"></i>
+          ${podState.durationFilter !== "all" || podState.showHideCompleted || podState.showSortOrder !== "newest" ? `<span class="discover-filter-dot" aria-hidden="true"></span>` : ""}
+        </button>
+        <div class="chips-scroll discover-chips-row" role="tablist">
         <button type="button" class="filter-chip ${podState.activeTab === "explore" ? "active" : ""}" data-pod-tab="explore">
           <i data-lucide="compass"></i>
           <span>استكشف</span>
@@ -1976,6 +2010,12 @@ export async function renderPodcastHome(container, ctx, params) {
           <i data-lucide="download-cloud"></i>
           <span>المحفوظات (${offlineEps.length}${Number.isFinite(maxOffline) ? `/${maxOffline}` : ""})</span>
         </button>
+        ${PODCAST_CATEGORIES.map((cat) => `
+        <button type="button" class="filter-chip ${podState.activeTab === "explore" && podState.activeCat === cat.id ? "active" : ""}" data-pod-cat="${cat.id}">
+          <i data-lucide="${cat.icon}"></i>
+          <span>${cat.label}</span>
+        </button>`).join("")}
+        </div>
       </div>
 
       <div id="podcast-tab-body"></div>
@@ -2023,6 +2063,50 @@ export async function renderPodcastHome(container, ctx, params) {
       haptic("light");
       podState.activeTab = btn.getAttribute("data-pod-tab");
       renderPodcastHome(container, ctx);
+    });
+  });
+
+  container.querySelectorAll("[data-pod-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      haptic("light");
+      podState.activeCat = btn.getAttribute("data-pod-cat");
+      podState.activeTab = "explore";
+      podState.searchQuery = "";
+      renderPodcastHome(container, ctx);
+    });
+  });
+
+  container.querySelector("#btn-pod-filters")?.addEventListener("click", () => {
+    haptic("light");
+    const dur = [["all", "الكل"], ["short", "أقل من 15 د"], ["medium", "15 – 45 د"], ["long", "مطوّلة (+45 د)"]];
+    const slot = ctx.openSheet({
+      title: "تصفية",
+      icon: "sliders-horizontal",
+      bodyHtml: `
+        <div class="discover-filter-sheet-chips">
+          ${dur.map(([id, label]) => `
+            <button type="button" class="filter-chip ${podState.durationFilter === id ? "active" : ""}" data-sheet-dur="${id}">
+              <span>${label}</span>
+            </button>`).join("")}
+          <button type="button" class="filter-chip ${podState.showHideCompleted ? "active" : ""}" data-sheet-hide-done>
+            <i data-lucide="eye-off"></i><span>إخفاء المكتمل</span>
+          </button>
+          <button type="button" class="filter-chip ${podState.showSortOrder === "oldest" ? "active" : ""}" data-sheet-sort>
+            <i data-lucide="arrow-down-wide-narrow"></i><span>${podState.showSortOrder === "newest" ? "الأحدث أولاً" : "الأقدم أولاً"}</span>
+          </button>
+        </div>`
+    });
+    if (!slot) return;
+    ctx.refreshIcons(slot);
+    const rerender = () => { ctx.closeSheet(); renderPodcastHome(container, ctx); };
+    slot.querySelectorAll("[data-sheet-dur]").forEach((btn) => btn.addEventListener("click", () => {
+      haptic("light"); podState.durationFilter = btn.getAttribute("data-sheet-dur"); rerender();
+    }));
+    slot.querySelector("[data-sheet-hide-done]")?.addEventListener("click", () => {
+      haptic("light"); podState.showHideCompleted = !podState.showHideCompleted; rerender();
+    });
+    slot.querySelector("[data-sheet-sort]")?.addEventListener("click", () => {
+      haptic("light"); podState.showSortOrder = podState.showSortOrder === "newest" ? "oldest" : "newest"; rerender();
     });
   });
 
@@ -2577,28 +2661,23 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
   bodySlot.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px;">
       <div id="pod-trending"></div>
-      <div class="chips-scroll" style="padding:0;">
-        ${PODCAST_CATEGORIES.map(
-          (cat) => `
-          <button type="button" class="filter-chip chip-compact ${podState.activeCat === cat.id ? "active" : ""}" data-pod-cat="${cat.id}">
-            <i data-lucide="${cat.icon}"></i>
-            <span>${cat.label}</span>
-          </button>
-        `
-        ).join("")}
-      </div>
+      <div id="pod-audiobooks"></div>
       <div id="pod-cat-results">${ctx.renderSkeletonGrid(4)}</div>
     </div>
   `;
   ctx.refreshIcons(bodySlot);
 
-  bodySlot.querySelectorAll("[data-pod-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      haptic("light");
-      podState.activeCat = btn.getAttribute("data-pod-cat");
-      renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, partialMetas, partialMap);
-    });
-  });
+  /* رف كتب صوتية بارزة (أحمد 2026-12-22) في تبويب البودكاست */
+  if (podState.activeCat !== "audiobooks") {
+    fetchAudiobookShows().then((shows) => {
+      const slot = bodySlot.querySelector("#pod-audiobooks");
+      const items = shows.slice(0, 6);
+      if (!slot?.isConnected || items.length < 4) return;
+      slot.innerHTML = `<div class="section-head" style="margin-bottom:8px;"><div class="section-title-group"><i data-lucide="headphones" class="section-title-icon"></i><h2 class="section-title">كتب صوتية بارزة</h2></div></div><div class="podcasts-grid">${items.map((g) => renderPodcastCardHtml(g, ctx)).join("")}</div>`;
+      ctx.refreshIcons(slot);
+      bindShowCardDelegates(slot, items, ctx, () => renderPodcastHome(appView, ctx));
+    }).catch(() => {});
+  }
 
   // Ext-02 trending via bridge (hidden quietly until keys configured)
   trendingViaBridge(BRIDGE_ORIGIN, { lang: (window.SaadI18n?.lang?.() || "ar"), max: 12 }).then((shows) => {
@@ -2615,7 +2694,9 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
   try {
     let shows = categoryCache.get(catObj.id);
     if (!shows) {
-      shows = await searchPodcastsLive(catObj.term, { country: catObj.country, limit: 20 });
+      shows = catObj.id === "audiobooks"
+        ? (await fetchAudiobookShows()).slice(0, 24)
+        : await searchPodcastsLive(catObj.term, { country: catObj.country, limit: 20 });
       categoryCache.set(catObj.id, shows);
     }
 

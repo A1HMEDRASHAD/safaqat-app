@@ -3937,6 +3937,13 @@
     "حلقة": "Bölüm",
     "كتب": "Kitaplar",
     "تصفية": "Filtrele",
-    "الكل": "Tümü"
+    "الكل": "Tümü",
+    "audiobooks_featured": "Öne çıkan sesli kitaplar",
+    "podcast_subscriptions": "Podcast abonelikleri",
+    "finished_it": "Bitirdin",
+    "stopped_at": "Durduğun yer",
+    "audiobook_term": "Sesli kitap",
+    "audio_novel_term": "Sesli roman",
+    "audio_books_term": "Sesli kitaplar"
   }
 }
