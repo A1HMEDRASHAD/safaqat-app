@@ -3105,3 +3105,9 @@ html[data-sfq-surface="saad"]:not([data-sfq-theme="light"]) .biometric-lock-icon
   .biometric-lock-icon::after{animation:none;opacity:.5}
   .auth-entry-option{transition:none}
 }
+
+/* Ahmed 2026-12-22: official house logo (transparent) on entry page,
+   never the generic book icon; passkey sign-in button. */
+.auth-page-logo{display:block;width:min(220px,64vw);height:auto;margin:0 auto 14px;object-fit:contain}
+.auth-passkey-btn{min-height:56px;border-radius:18px;border:1.5px solid var(--crimson-border,rgba(122,28,46,.35));background:transparent;color:var(--crimson-primary,#7A1C2E);font-weight:800}
+.auth-passkey-hint{margin:8px 4px 0;text-align:center;font-size:.85rem;line-height:1.7;color:var(--text-secondary)}

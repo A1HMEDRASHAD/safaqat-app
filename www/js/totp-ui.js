@@ -64,18 +64,18 @@ async function checkPendingApprovals(){
 const b64uToBuf=s=>{s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";const bin=atob(s);const b=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b.buffer;};
 const bufToB64u=b=>{const u=new Uint8Array(b);let bin="";u.forEach(x=>bin+=String.fromCharCode(x));return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");};
 async function passkeyRegister(){
-  if(!window.PublicKeyCredential)throw new Error("السمات الحيوية غير مدعومة على هذا الجهاز/المتصفح.");
   const o=await call("/totp/passkey/register/options",{});
-  const cred=await navigator.credentials.create({publicKey:{challenge:b64uToBuf(o.challenge),rp:{name:"Safaqat Kitabiya",id:location.hostname},user:{id:b64uToBuf(o.userId),name:o.userName,displayName:o.userName},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{residentKey:"preferred",userVerification:"preferred"},attestation:"none",timeout:120000,excludeCredentials:(o.exclude||[]).map(id=>({type:"public-key",id:b64uToBuf(id)}))}});
-  return call("/totp/passkey/register/verify",{clientDataJSON:bufToB64u(cred.response.clientDataJSON),attestationObject:bufToB64u(cred.response.attestationObject)});
+  const { passkeyCreateCredential } = await import("./passkey-login.js");
+  const created=await passkeyCreateCredential(o);
+  return call("/totp/passkey/register/verify",created);
 }
 async function passkeyAuth(remember){
-  if(!window.PublicKeyCredential)throw new Error("السمات الحيوية غير مدعومة هنا.");
   const o=await call("/totp/passkey/auth/options",{});
-  const mine=o.allow.filter(c=>c.rpId===location.hostname);
-  if(!mine.length)throw new Error("السمات الحيوية مسجلة على نطاق آخر؛ استخدم رمز المصادقة.");
-  const cred=await navigator.credentials.get({publicKey:{challenge:b64uToBuf(o.challenge),rpId:location.hostname,allowCredentials:mine.map(c=>({type:"public-key",id:b64uToBuf(c.id)})),userVerification:"preferred",timeout:120000}});
-  return call("/totp/passkey/auth/verify",{id:bufToB64u(cred.rawId),clientDataJSON:bufToB64u(cred.response.clientDataJSON),authenticatorData:bufToB64u(cred.response.authenticatorData),signature:bufToB64u(cred.response.signature),remember});
+  const { passkeyGetCredential, PASSKEY_RP_ID } = await import("./passkey-login.js");
+  const mine=(o.allow||[]).filter(c=>c.rpId===PASSKEY_RP_ID||c.rpId===location.hostname);
+  if(!mine.length)throw new Error("لا مفتاح مرور مسجل لهذا التطبيق بعد؛ سجّله من إعدادات الأمان.");
+  const assertion=await passkeyGetCredential({challenge:o.challenge,allowIds:mine.map(c=>c.id)});
+  return call("/totp/passkey/auth/verify",{...assertion,remember});
 }
 function downloadCodes(codes){
   const text="أكواد استعادة دار صفقات كتابية\nاحفظها في مكان آمن، كل كود يستخدم مرة واحدة:\n\n"+codes.join("\n")+"\n";
@@ -95,9 +95,9 @@ function codesView(o,codes,title){codes=Array.isArray(codes)?codes:[];
 }
 async function gate(){
   if(!auth.currentUser)return true;
-  let s;try{s=await call("/totp/status");setKnown2fa(!!s.enabled)}catch{if(!known2fa())return true;const o=overlay(`${hero("التحقق بخطوتين","تعذر التحقق من حالة الحماية، فلا يمكن فتح الحساب الآن.")}${glassWrap(`<button id="tr" style="${btn};margin-top:0">حاول مجدداً</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tr").onclick=()=>gate();o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});o.remove();};return false}
+  let s;try{s=await call("/totp/status");setKnown2fa(!!s.enabled)}catch{if(!known2fa())return true;const o=overlay(`${hero("التحقق بخطوتين","تعذر التحقق من حالة الحماية، فلا يمكن فتح الحساب الآن.")}${glassWrap(`<button id="tr" style="${btn};margin-top:0">حاول مجدداً</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tr").onclick=()=>gate();o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});location.hash="#login";location.reload();};return false}
   if(!s.enabled||s.verified)return true;
-  const o=overlay(`${hero("التحقق بخطوتين","أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.")}${glassWrap(`<input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:12px;align-items:center;background:rgba(196,50,75,.07);border:1px solid rgba(196,50,75,.20);border-radius:18px;padding:14px;cursor:pointer"><input type="checkbox" id="trem" checked style="width:24px;height:24px;flex:0 0 auto;accent-color:#A3243A"> <span><b>تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</b><br><small style="opacity:.75">لن نطلب الرمز مجدداً على هذا الجهاز طوال هذه المدة. ألغِ التحديد إن كان جهازاً مشتركاً.</small></span></label><p id="te" style="color:#B42318;text-align:center;min-height:1.2em"></p><button id="tv" style="${btn}">تحقق ومتابعة</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tpa" style="${ghost}">اطلب موافقة جهازي الموثوق</button><button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});o.remove();};
+  const o=overlay(`${hero("التحقق بخطوتين","أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.")}${glassWrap(`<input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:12px;align-items:center;background:rgba(196,50,75,.07);border:1px solid rgba(196,50,75,.20);border-radius:18px;padding:14px;cursor:pointer"><input type="checkbox" id="trem" checked style="width:24px;height:24px;flex:0 0 auto;accent-color:#A3243A"> <span><b>تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</b><br><small style="opacity:.75">لن نطلب الرمز مجدداً على هذا الجهاز طوال هذه المدة. ألغِ التحديد إن كان جهازاً مشتركاً.</small></span></label><p id="te" style="color:#B42318;text-align:center;min-height:1.2em"></p><button id="tv" style="${btn}">تحقق ومتابعة</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tpa" style="${ghost}">اطلب موافقة جهازي الموثوق</button><button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});location.hash="#login";location.reload();};
   const rem=()=>o.querySelector("#trem").checked;
   o.querySelector("#tv").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/verify",{code:o.querySelector("#tc").value,remember:rem()});saveSession(d,rem());registerTrustedDevice();o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(b,false)}};
   o.querySelector("#tem").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/email/send",{});o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent=d.message;}catch(err){o.querySelector("#te").textContent=err.message}finally{busyBtn(b,false)}};
@@ -139,7 +139,7 @@ async function panel(container){
    ${sec("تطبيق المصادقة",s.totpEnabled?"مفعّل":"غير مفعّل",`<button id="se-totp" style="${ghost}">${s.totpEnabled?"إدارة تطبيق المصادقة":"ربط تطبيق المصادقة"}</button>`)}
    ${s.enabled?(()=>{const t=trustedInfo();const trusted=t&&t.trusted&&t.until>Date.now();return sec("هذا الجهاز",trusted?`جهاز موثوق حتى ${new Date(t.until).toLocaleDateString("ar-EG")} — لن يُطلب رمز التحقق بخطوتين على هذا الجهاز قبل ذلك.`:"هذا الجهاز غير موثوق بعد؛ عند طلب الرمز القادم اترك «تذكّر هذا الجهاز» مفعّلاً ولن يُطلب مجدداً 30 يوماً.",trusted?`<button id="se-untrust" style="${ghost}">إلغاء ثقة هذا الجهاز</button>`:"");})():""}
    ${sec("السمات الحيوية وقفل التطبيق",`${bioOn?"مفعّل: بصمة الإصبع أو الوجه عند فتح التطبيق":bioSup?"غير مفعّل: فعّله ليطلب بصمتك أو وجهك عند فتح التطبيق":"غير مدعومة على هذا الجهاز"}${s.passkeys?`<div>${s.passkeys} مفتاح مرور مسجل للتحقق بخطوتين</div>`:""}`,`<button id="se-bio" ${bioSup?"":"disabled"} style="${bioOn?ghost:btn};${bioSup?"":"opacity:.45;cursor:not-allowed"}">${bioOn?"تعطيل السمات الحيوية":"تفعيل السمات الحيوية"}</button>`)}
-   ${native?"":sec("مفتاح مرور للتحقق بخطوتين","يُسجَّل على هذا المتصفح",`<button id="se-pk" style="${ghost}">إضافة مفتاح مرور</button>`)}
+   ${sec("مفتاح مرور للدخول والتحقق","بصمتك أو وجهك عبر Google أو محفظة Galaxy/Samsung Pass أو Apple بحسب جهازك؛ بعد تسجيله تدخل به من صفحة الدخول مباشرة",`<button id="se-pk" style="${ghost}">إضافة مفتاح مرور</button>`)}
    ${sec("رمز البريد الاحتياطي","لا يلزم بريد احتياطي؛ يُرسل الرمز إلى بريد حسابك نفسه عند فقدان تطبيق المصادقة",`<button id="se-em" style="${ghost}">إرسال رمز إلى بريدي</button>`)}
    ${sec("أكواد الاستعادة",`متبقي ${s.backupRemaining||0}`,`<button id="se-rec" ${s.enabled?"":"disabled"} style="${ghost};${s.enabled?"":"opacity:.45;cursor:not-allowed"}">${s.enabled?"تجديد وتنزيل أكواد الاستعادة":"يُفعَّل بعد المصادقة"}</button>`)}
    <p id="te" style="color:#B42318"></p>`);
@@ -210,7 +210,7 @@ async function panel(container){
       }catch(ex){o.querySelector("#te").textContent=ex.code==="auth/requires-recent-login"?"يلزم تسجيل الدخول من جديد ثم إعادة المحاولة.":"تعذر تغيير البريد: "+ex.message;}finally{busyBtn(b,false)}
     };
   };
-  const pk=o.querySelector("#se-pk");if(pk)pk.onclick=async()=>{try{const d=await passkeyRegister();saveSession(d,false);err("سُجّل مفتاح المرور.",true);setTimeout(panel,700);}catch(e){err(e.message);}};
+  const pk=o.querySelector("#se-pk");if(pk)pk.onclick=async()=>{try{const d=await passkeyRegister();saveSession(d,false);err("سُجّل مفتاح المرور. يمكنك الدخول به من صفحة الدخول.",true);setTimeout(panel,700);}catch(e){err(e.message);}};
   o.querySelector("#se-em").onclick=async e=>{
     const b=e.currentTarget;
     busyBtn(b,true);

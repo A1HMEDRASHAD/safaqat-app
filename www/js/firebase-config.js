@@ -16,6 +16,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   sendEmailVerification,
@@ -215,13 +216,20 @@ export async function resetPassword(email) {
   return await sendPasswordResetEmail(auth, String(email || "").trim());
 }
 
+export async function signInWithPasskeyToken(customToken) {
+  return await signInWithCustomToken(auth, String(customToken || ""));
+}
+
 export async function logoutUser() {
-  try{localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");localStorage.removeItem("saad_account_cache_v1");localStorage.setItem("saad_explicit_logout_v1","1");}catch{}
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
     await nb.FirebaseAuthentication.signOut().catch(() => {});
   }
-  await signOut(auth);
+  await signOut(auth).catch(() => {});
+  /* Ahmed 2026-12-22: logout erases every local trace of the account
+     (biometric lock, files, progress, trusted sessions) — app is new. */
+  const { wipeLocalAccountData } = await import("./logout-wipe.js");
+  await wipeLocalAccountData();
 }
 
 /* ============================================================================

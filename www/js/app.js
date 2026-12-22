@@ -17,6 +17,7 @@ import {
   loginWithGoogle,
   consumePendingRedirectAuth,
   loginWithEmail,
+  signInWithPasskeyToken,
   registerWithEmail,
   resetPassword,
   onAuthStateChanged,
@@ -683,7 +684,7 @@ export function renderLoginPage(container) {
   container.innerHTML = `
     <section class="auth-page" data-auth-page="1">
       <header class="auth-page-head">
-        <span class="auth-page-icon"><i data-lucide="book-open"></i></span>
+        <img class="auth-page-logo" src="https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png" alt="دار صفقات كتابية" decoding="async" />
         <h1 class="auth-page-title">${escapeHtml(signedIn ? "الدخول إلى حسابك" : g.welcome)}</h1>
         <p class="auth-page-reason">${escapeHtml(reason)}</p>
       </header>
@@ -715,6 +716,12 @@ export function renderLoginPage(container) {
         <i data-lucide="log-in"></i>
         <span>المتابعة عبر حساب Google</span>
       </button>
+
+      <button type="button" id="btn-auth-passkey" class="btn btn-lg btn-block auth-passkey-btn${signedIn ? " hidden" : ""}">
+        <i data-lucide="fingerprint"></i>
+        <span>الدخول بمفتاح مرور</span>
+      </button>
+      <p class="auth-passkey-hint${signedIn ? " hidden" : ""}">بصمتك أو وجهك عبر Google أو محفظة Galaxy أو Apple بحسب جهازك، إن سبق أن سجّلت مفتاح مرور من إعدادات الأمان.</p>
 
       <div class="auth-divider${signedIn ? " hidden" : ""}">
         <span class="auth-divider-line"></span>
@@ -764,7 +771,7 @@ export function renderLoginPage(container) {
   // them shakes the consent card and shows an error line instead.
   const syncConsentState = () => {
     const ok = Boolean(termsCheck?.checked);
-    container.querySelectorAll("[data-entry-mode], #btn-auth-google, #btn-auth-accept-terms, #btn-auth-email-submit")
+    container.querySelectorAll("[data-entry-mode], #btn-auth-google, #btn-auth-passkey, #btn-auth-accept-terms, #btn-auth-email-submit")
       .forEach((b) => { b.classList.toggle("is-awaiting-consent", !ok); b.setAttribute("aria-disabled", String(!ok)); });
     termsCard?.classList.toggle("is-consented", ok);
     if (ok && termsError) { termsError.textContent = ""; termsError.classList.add("hidden"); }
@@ -830,6 +837,27 @@ export function renderLoginPage(container) {
         return false;
       }
     }, { loadingText: "جارٍ الدخول..." });
+  });
+
+  container.querySelector("#btn-auth-passkey")?.addEventListener("click", (e) => {
+    if (!requireTerms()) return;
+    const btn = e.currentTarget;
+    runButtonAction(btn, async () => {
+      try {
+        const { passkeyLogin } = await import("./passkey-login.js");
+        const customToken = await passkeyLogin();
+        await signInWithPasskeyToken(customToken);
+        acceptTerms();
+        showToast("أهلاً بعودتك! تم الدخول بمفتاح المرور.", "success");
+        finishLogin();
+        return true;
+      } catch (err) {
+        if (err?.name !== "NotAllowedError") {
+          showToast(err?.message || "تعذر الدخول بمفتاح المرور؛ جرّب Google أو البريد.", "danger");
+        }
+        return false;
+      }
+    }, { loadingText: "جارٍ التحقق..." });
   });
 
   container.querySelector("#form-email-auth")?.addEventListener("submit", (e) => {

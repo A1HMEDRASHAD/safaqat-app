@@ -5533,6 +5533,12 @@ import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkManager;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CreatePublicKeyCredentialRequest;
+import androidx.credentials.CreatePublicKeyCredentialResponse;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetPublicKeyCredentialOption;
+import androidx.credentials.PublicKeyCredential;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -5614,6 +5620,115 @@ public class SaadNativePlugin extends Plugin {
         data.put("state", "loaded");
         data.put("isDarkModeSystem", isDarkModeSystem());
         notifyListeners("nativeEvent", data);
+    }
+
+
+    /* Ahmed 2026-12-22: logout returns the app to brand-new. Erase every
+       native trace of the account: downloaded/imported files, widget and
+       auto snapshots, reminder/security/drive prefs, WorkManager chains
+       and dynamic shortcuts. Web storage is wiped by logout-wipe.js. */
+    @PluginMethod
+    public void wipeAccountData(PluginCall call) {
+        new Thread(() -> {
+            try {
+                android.content.Context ctx = getContext();
+                String[] dirs = { "local_books", "saad_cloud_offline", "saad_podcast_offline", "share" };
+                for (String d : dirs) deleteRecursively(new File(ctx.getFilesDir(), d));
+                deleteRecursively(ctx.getCacheDir());
+                String[] files = { "saad_widgets_snapshot.json", "saad_widgets_snapshot.json.tmp", "saad_widget_stats.json" };
+                for (String f : files) { try { new File(ctx.getFilesDir(), f).delete(); } catch (Exception ignored) {} }
+                String[] prefs = { "saad_widgets", "saad_widget_prefs", "saad_auto_catalog",
+                    "saad_drive_backup", "saad_reminder_prefs", "saad_security_prefs",
+                    "saad_system_touches_prefs", "saad_crash_diag" };
+                for (String name : prefs) {
+                    try { ctx.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit().clear().apply(); }
+                    catch (Exception ignored) {}
+                }
+                try { WorkManager.getInstance(ctx).cancelAllWork(); } catch (Exception ignored) {}
+                try {
+                    android.content.pm.ShortcutManager sm =
+                        (android.content.pm.ShortcutManager) ctx.getSystemService(android.content.Context.SHORTCUT_SERVICE);
+                    if (sm != null) sm.removeAllDynamicShortcuts();
+                } catch (Exception ignored) {}
+                dynamicShortcutState.clear();
+                JSObject ret = new JSObject();
+                ret.put("wiped", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("wipe failed: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private static void deleteRecursively(File f) {
+        try {
+            if (f == null || !f.exists()) return;
+            if (f.isDirectory()) {
+                File[] kids = f.listFiles();
+                if (kids != null) for (File k : kids) deleteRecursively(k);
+            }
+            f.delete();
+        } catch (Exception ignored) {}
+    }
+
+    /* Passkey via Android Credential Manager: the system sheet offers
+       Google Password Manager, Samsung Pass/Wallet and other providers.
+       RP app.safaqatkitabiya.com + assetlinks get_login_creds. WebView
+       WebAuthn (origin localhost) can never do this. */
+    @PluginMethod
+    public void passkeyCreate(PluginCall call) {
+        String requestJson = call.getString("requestJson", "");
+        if (requestJson == null || requestJson.isEmpty()) { call.reject("requestJson required"); return; }
+        try {
+            CredentialManager cm = CredentialManager.create(getContext());
+            CreatePublicKeyCredentialRequest req = new CreatePublicKeyCredentialRequest(requestJson);
+            cm.createCredentialAsync(getActivity(), req, null,
+                MoreExecutors.directExecutor(),
+                new androidx.credentials.CredentialManagerCallback<
+                    androidx.credentials.CreateCredentialResponse,
+                    androidx.credentials.exceptions.CreateCredentialException>() {
+                    @Override public void onResult(androidx.credentials.CreateCredentialResponse result) {
+                        try {
+                            CreatePublicKeyCredentialResponse pk = (CreatePublicKeyCredentialResponse) result;
+                            JSObject ret = new JSObject();
+                            ret.put("responseJson", pk.getRegistrationResponseJson());
+                            call.resolve(ret);
+                        } catch (Exception e) { call.reject("passkey create: " + e.getMessage()); }
+                    }
+                    @Override public void onError(androidx.credentials.exceptions.CreateCredentialException e) {
+                        call.reject("passkey create: " + e.getMessage());
+                    }
+                });
+        } catch (Exception e) { call.reject("passkey create: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void passkeyGet(PluginCall call) {
+        String requestJson = call.getString("requestJson", "");
+        if (requestJson == null || requestJson.isEmpty()) { call.reject("requestJson required"); return; }
+        try {
+            CredentialManager cm = CredentialManager.create(getContext());
+            GetCredentialRequest req = new GetCredentialRequest.Builder()
+                .addCredentialOption(new GetPublicKeyCredentialOption(requestJson))
+                .build();
+            cm.getCredentialAsync(getActivity(), req, null,
+                MoreExecutors.directExecutor(),
+                new androidx.credentials.CredentialManagerCallback<
+                    androidx.credentials.GetCredentialResponse,
+                    androidx.credentials.exceptions.GetCredentialException>() {
+                    @Override public void onResult(androidx.credentials.GetCredentialResponse result) {
+                        try {
+                            PublicKeyCredential pk = (PublicKeyCredential) result.getCredential();
+                            JSObject ret = new JSObject();
+                            ret.put("responseJson", pk.getAuthenticationResponseJson());
+                            call.resolve(ret);
+                        } catch (Exception e) { call.reject("passkey get: " + e.getMessage()); }
+                    }
+                    @Override public void onError(androidx.credentials.exceptions.GetCredentialException e) {
+                        call.reject("passkey get: " + e.getMessage());
+                    }
+                });
+        } catch (Exception e) { call.reject("passkey get: " + e.getMessage()); }
     }
 
     private boolean isDarkModeSystem() {
@@ -9259,6 +9374,8 @@ function patchGradleFiles() {
     `implementation "com.google.android.gms:play-services-cast:22.0.0"`,
     `implementation "com.google.android.gms:play-services-base:18.5.0"`,
     `implementation "com.google.android.gms:play-services-auth:21.3.0"`,
+    `implementation "androidx.credentials:credentials:1.5.0"`,
+    `implementation "androidx.credentials:credentials-play-services-auth:1.5.0"`,
 
     `implementation platform("com.google.firebase:firebase-bom:34.11.0")`,
     `implementation "com.google.firebase:firebase-messaging"`

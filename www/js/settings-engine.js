@@ -1725,7 +1725,7 @@ export async function renderSettings(container, ctx, params, opts = {}) {
     const btn = e.currentTarget;
     const ok = await ctx.confirmAction({
       title: "تسجيل الخروج",
-      message: "هل أنت متأكد من تسجيل الخروج من حسابك على هذا الجهاز؟",
+      message: "سيُحذف من هذا الجهاز كل ما يخص حسابك: قفل السمات الحيوية، الكتب المنزلة والمستوردة، الحلقات، التقدم والتفضيلات، ويرجع التطبيق جديدًا. بياناتك في حسابك سحابيًا تبقى كما هي.",
       confirmLabel: "تسجيل الخروج",
       cancelLabel: "تراجع",
       danger: true,
@@ -1736,8 +1736,9 @@ export async function renderSettings(container, ctx, params, opts = {}) {
     btn.setAttribute("aria-busy", "true");
     try {
       await logoutUser();
-      ctx.showToast("تم تسجيل الخروج بنجاح.", "success");
-      ctx.navigate("discover", { replace: true });
+      /* Reload so no in-memory trace of the account survives. */
+      location.hash = "#login";
+      location.reload();
     } catch (err) {
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
