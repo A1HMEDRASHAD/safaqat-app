@@ -834,9 +834,9 @@ public class SaadMediaSessionService extends MediaLibraryService {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build();
-        // بدء سريع (~1s) + تحميل استباقي 30-60 ثانية للأمام
+        // بدء سريع (~0.8s) + تحميل استباقي قوي حتى 4 دقائق للأمام
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 60_000, 1_000, 2_000)
+            .setBufferDurationsMs(120_000, 240_000, 800, 1_500)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build();
         player = new ExoPlayer.Builder(this)
@@ -4719,6 +4719,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -4728,6 +4730,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -4851,52 +4854,79 @@ public final class SaadBiometricLockManager {
             } else {
                 boolean dark = (a.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                float d = a.getResources().getDisplayMetrics().density;
                 FrameLayout root = new FrameLayout(a);
-                root.setBackgroundColor(Color.parseColor(dark ? "#1F1619" : "#FBF7F2"));
-                root.setClickable(true);
-                root.setFocusable(true);
-                root.setFocusableInTouchMode(true);
+                GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    dark ? new int[]{Color.parseColor("#140E10"), Color.parseColor("#2A1218"), Color.parseColor("#1F1619")}
+                         : new int[]{Color.parseColor("#FBF3EC"), Color.parseColor("#F7E3E6"), Color.parseColor("#FBF7F2")});
+                root.setBackground(bg);
+                root.setClickable(true); root.setFocusable(true); root.setFocusableInTouchMode(true);
                 if (Build.VERSION.SDK_INT >= 16) {
                     View content = a.findViewById(android.R.id.content);
                     if (content != null) content.setImportantForAccessibility(
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 }
-                LinearLayout box = new LinearLayout(a);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setGravity(Gravity.CENTER);
-                int pad = (int) (28 * a.getResources().getDisplayMetrics().density);
-                box.setPadding(pad, pad, pad, pad);
-                TextView logo = new TextView(a);
-                logo.setText("SAAD"); logo.setTextSize(30f);
-                logo.setTextColor(Color.parseColor("#C4324B"));
-                logo.setGravity(Gravity.CENTER);
-                box.addView(logo);
-                TextView title = new TextView(a);
-                title.setText(str(a, "saad_lock_title", "SAAD is locked"));
-                title.setTextSize(18f);
-                title.setTextColor(Color.parseColor(dark ? "#F5ECE6" : "#211417"));
-                title.setGravity(Gravity.CENTER);
-                box.addView(title);
-                Button unlock = new Button(a);
-                unlock.setText(str(a, "saad_lock_unlock", "Unlock"));
-                unlock.setTextColor(Color.WHITE);
-                unlock.setBackgroundColor(Color.parseColor("#C4324B"));
-                unlock.setOnClickListener(v -> promptUnlock(a));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    (int) (52 * a.getResources().getDisplayMetrics().density));
-                lp.topMargin = pad;
-                box.addView(unlock, lp);
-                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER);
-                root.addView(box, blp);
-                veil = root;
-                View decor = a.getWindow().getDecorView();
-                if (decor instanceof ViewGroup) {
-                    ((ViewGroup) decor).addView(root, new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                }
+                LinearLayout card = new LinearLayout(a);
+                card.setOrientation(LinearLayout.VERTICAL); card.setGravity(Gravity.CENTER);
+                int pad = (int)(32*d); card.setPadding(pad,(int)(40*d),pad,(int)(32*d));
+                GradientDrawable glass = new GradientDrawable();
+                glass.setCornerRadius(36*d);
+                glass.setColor(dark ? Color.argb(38,255,255,255) : Color.argb(150,255,255,255));
+                glass.setStroke((int)(1*d), dark ? Color.argb(70,255,255,255) : Color.argb(90,196,50,75));
+                card.setBackground(glass); card.setElevation(12*d);
+                ImageView logo = new ImageView(a);
+                int logoId = a.getResources().getIdentifier("ic_launcher_foreground","mipmap",a.getPackageName());
+                if (logoId==0) logoId = a.getResources().getIdentifier("ic_launcher","mipmap",a.getPackageName());
+                if (logoId!=0) logo.setImageResource(logoId);
+                logo.setContentDescription("SAAD");
+                LinearLayout.LayoutParams llp=new LinearLayout.LayoutParams((int)(92*d),(int)(92*d));
+                card.addView(logo,llp);
+                TextView brand=new TextView(a); brand.setText("SAAD"); brand.setTextSize(15f);
+                brand.setLetterSpacing(0.35f); brand.setTypeface(Typeface.DEFAULT_BOLD);
+                brand.setTextColor(Color.parseColor(dark?"#EC6B7E":"#A3243A")); brand.setGravity(Gravity.CENTER);
+                card.addView(brand);
+                // Fingerprint medallion: concentric garnet rings, tappable to retry.
+                FrameLayout medallion=new FrameLayout(a);
+                GradientDrawable ring=new GradientDrawable(); ring.setShape(GradientDrawable.OVAL);
+                ring.setColor(dark?Color.argb(45,196,50,75):Color.argb(28,196,50,75));
+                ring.setStroke((int)(2*d),Color.parseColor("#C4324B"));
+                medallion.setBackground(ring); medallion.setClickable(true);
+                medallion.setOnClickListener(v->promptUnlock(a));
+                TextView finger=new TextView(a); finger.setText("\u25CE"); finger.setTextSize(44f);
+                finger.setTextColor(Color.parseColor("#C4324B")); finger.setGravity(Gravity.CENTER);
+                medallion.addView(finger,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT,Gravity.CENTER));
+                LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams((int)(96*d),(int)(96*d));
+                mlp.topMargin=(int)(26*d); card.addView(medallion,mlp);
+                medallion.animate().scaleX(1.06f).scaleY(1.06f).setDuration(1400)
+                    .withEndAction(()->medallion.animate().scaleX(1f).scaleY(1f).setDuration(1400).start()).start();
+                TextView title=new TextView(a);
+                title.setText(str(a,"saad_lock_title","SAAD is locked")); title.setTextSize(22f);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setTextColor(Color.parseColor(dark?"#F5ECE6":"#211417")); title.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.topMargin=(int)(22*d); card.addView(title,tlp);
+                TextView sub=new TextView(a);
+                sub.setText(str(a,"saad_lock_subtitle","Verify to continue")); sub.setTextSize(14f);
+                sub.setTextColor(Color.parseColor(dark?"#C9B8B2":"#6B565C")); sub.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.topMargin=(int)(8*d); card.addView(sub,slp);
+                Button unlock=new Button(a);
+                unlock.setText(str(a,"saad_lock_unlock","Unlock")); unlock.setTextSize(16f);
+                unlock.setTypeface(Typeface.DEFAULT_BOLD); unlock.setTextColor(Color.WHITE);
+                unlock.setAllCaps(false);
+                GradientDrawable btn=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{Color.parseColor("#C4324B"),Color.parseColor("#8E1B30")});
+                btn.setCornerRadius(28*d); unlock.setBackground(btn); unlock.setElevation(6*d);
+                unlock.setOnClickListener(v->promptUnlock(a));
+                LinearLayout.LayoutParams ulp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,(int)(56*d));
+                ulp.topMargin=(int)(28*d); card.addView(unlock,ulp);
+                FrameLayout.LayoutParams clp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER);
+                int side=(int)(24*d); clp.leftMargin=side; clp.rightMargin=side;
+                root.addView(card,clp);
+                root.setAlpha(0f); root.animate().alpha(1f).setDuration(260).start();
+                veil=root;
+                View decor=a.getWindow().getDecorView();
+                if (decor instanceof ViewGroup) ((ViewGroup)decor).addView(root,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
             }
             if (locked) {
                 SaadWindowSecurityController.setAppLockScreenVisible(a, true);

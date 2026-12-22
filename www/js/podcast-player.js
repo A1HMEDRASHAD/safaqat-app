@@ -1111,7 +1111,7 @@ class PodcastPlayerEngine {
       if (!this.isPlaying || this.isBuffering || this.isOfflinePlayback || !navigator.onLine) return;
       const profile = connectionProfile();
       if (profile.saveData) return;
-      const targetMinutes = Math.max(3, Math.min(10, Number(Store.prefs.podcastBufferMinutes || 5)));
+      const targetMinutes = Math.max(3, Math.min(10, Number(Store.prefs.podcastBufferMinutes || 4)));
       const bufferedAhead = Math.max(0, this.bufferedEnd - this.currentTime);
       if (bufferedAhead >= targetMinutes * 60) return;
 
@@ -1120,7 +1120,7 @@ class PodcastPlayerEngine {
         this.lastPrefetchedByte,
         Math.floor(Math.max(this.bufferedEnd, this.currentTime) * approxBytesPerSec)
       );
-      const lookaheadBytes = profile.tier === "slow" ? 262144 : profile.tier === "medium" ? 524288 : 1048576; // ~30-60s صوت لكل دفعة
+      const lookaheadBytes = profile.tier === "slow" ? 524288 : profile.tier === "medium" ? 2097152 : 4194304; // دفعات قوية حتى 4 دقائق للأمام
       const chunkEnd = estimatedOffset + lookaheadBytes - 1;
       this.lastPrefetchedByte = chunkEnd + 1;
 
@@ -2129,7 +2129,7 @@ class PodcastPlayerEngine {
     if (!this.ctx) return;
     const backSec = Number(Store.prefs.podcastSkipBackSec || 15);
     const fwdSec = Number(Store.prefs.podcastSkipFwdSec || 30);
-    const bufMin = Number(Store.prefs.podcastBufferMinutes || 5);
+    const bufMin = Number(Store.prefs.podcastBufferMinutes || 4);
 
     const slot = this.ctx.openSheet({
       title: "تخصيص المشغّل والتحميل الاستباقي",
