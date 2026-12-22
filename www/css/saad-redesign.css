@@ -3022,3 +3022,31 @@ body.header-hidden .saad-header{transform:translateY(-110%);pointer-events:none}
 .discover-pod-badge svg{width:13px;height:13px}
 .discover-pod-title{font-size:.92rem;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .discover-pod-sub{color:var(--text-muted);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* الشريط السفلي أطول أفقياً (أحمد 2026-12-22): كل أيقونة تأخذ مساحتها وكبسولتها مساحتها، منفتح لا ضيق.
+   يخص شريط التبويبات الرئيسي فقط (أيقونات بلا أسماء، 4+ تبويبات) على الهاتف؛
+   الأشرطة السياقية (فيها «رجوع» باسمها) وسكة التابلت/المكتب لا تُمس. */
+@media (max-width:767px){
+  .morphing-dock:not(:has(.dock-item-label)):has(>.dock-item:nth-child(4)){
+    width:min(560px,calc(100vw - 20px))!important;
+    max-width:calc(100vw - 20px)!important;
+    justify-content:space-between!important;
+    gap:6px!important;
+    padding:7px 10px!important;
+  }
+  .morphing-dock:not(:has(.dock-item-label)):has(>.dock-item:nth-child(4)) .dock-item.icon-only{
+    flex:1 1 0!important;
+    inline-size:auto!important;
+    min-inline-size:48px!important;
+    min-block-size:48px!important;
+    height:48px;
+    padding:0!important;
+    justify-content:center;
+  }
+  .morphing-dock:not(:has(.dock-item-label)):has(>.dock-item:nth-child(4)) .dock-item.icon-only.active{
+    flex:1.4 1 0!important;
+  }
+  .morphing-dock:not(:has(.dock-item-label)):has(>.dock-item:nth-child(4)) .dock-avatar-img{
+    width:32px;height:32px;
+  }
+}
