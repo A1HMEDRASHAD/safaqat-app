@@ -580,7 +580,7 @@ export function restoreMainDock(activeTab = currentRouteKey) {
     },
     {
       id: "library",
-      icon: "book-open",
+      icon: "library-big",
       label: "مكتبتي",
       onClick: () => navigate("library")
     }
@@ -1760,7 +1760,7 @@ function renderSmartSearchResults() {
               <span class="search-quick-copy"><strong>اكتشف</strong><small>كتب ومختارات لك</small></span>
             </button>
             <button type="button" class="search-quick-tile" data-saad-quick="library">
-              <span class="search-quick-icon"><i data-lucide="library"></i></span>
+              <span class="search-quick-icon"><i data-lucide="library-big"></i></span>
               <span class="search-quick-copy"><strong>مكتبتي</strong><small>كتب متاحة باشتراكك</small></span>
             </button>
             ${!kids ? `
@@ -2266,7 +2266,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     currentRouteKey = "settings";
     setContextualDock([
       { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
-      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "library", icon: "library-big", label: "مكتبتي", onClick: () => navigate("library") },
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
     ]);
     renderLoginPage(container);
@@ -2274,7 +2274,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     currentRouteKey = "settings";
     setContextualDock([
       { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
-      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "library", icon: "library-big", label: "مكتبتي", onClick: () => navigate("library") },
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("settings") }
     ]);
     if (window.SaadSecurityPage) await window.SaadSecurityPage(container);
@@ -2283,7 +2283,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     currentRouteKey = "discover";
     setContextualDock([
       { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
-      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "library", icon: "library-big", label: "مكتبتي", onClick: () => navigate("library") },
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
     ]);
     if (window.SaadStatsPage) window.SaadStatsPage(container);
@@ -2292,7 +2292,7 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     currentRouteKey = "settings";
     setContextualDock([
       { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
-      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "library", icon: "library-big", label: "مكتبتي", onClick: () => navigate("library") },
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
     ]);
     await Engines.settings.renderSettings(container, ctx, params);
