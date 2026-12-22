@@ -937,7 +937,7 @@ function organizeSettingsCategories(container, activeProfile) {
     note.textContent = kids ? "أنت في ملف أطفال: تتحكم بإعدادات ملفك فقط، وإعدادات الحساب والأمان للمالك الرئيسي." : "تتحكم بإعدادات ملفك فقط؛ الحساب والأمان والأجهزة والملفات للمالك الرئيسي.";
     catList.before(note);
   }
-  if (stats) stats.after(catList); else account?.after(catList);
+  account?.after(catList);
   if (list && !list.children.length) list.remove();
 }
 
