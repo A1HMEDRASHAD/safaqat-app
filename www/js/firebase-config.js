@@ -194,6 +194,7 @@ export async function resetPassword(email) {
 }
 
 export async function logoutUser() {
+  try{localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");}catch{}
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
     await nb.FirebaseAuthentication.signOut().catch(() => {});

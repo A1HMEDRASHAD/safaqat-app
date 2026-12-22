@@ -62,7 +62,7 @@ function applyState(state, { progressOnly = false } = {}) {
   if (state.error) {
     p.lastError = MSG.audioError;
     p.isPlaying = false; p.isBuffering = false;
-    p.ctx?.showToast?.(MSG.audioError, "danger");
+    if (p._lastNativeErrorAt && Date.now()-p._lastNativeErrorAt<15000) {} else { p._lastNativeErrorAt=Date.now(); p.ctx?.showToast?.(MSG.audioError, "danger"); }
   }
   const ep = p.currentEpisode;
   AppEventBus.emit(APP_EVENTS.PODCAST_STATE_CHANGED, {
@@ -93,6 +93,7 @@ function applyState(state, { progressOnly = false } = {}) {
 }
 
 async function uploadOfflineBlob(episodeId, blob) {
+  try{const cached=JSON.parse(localStorage.getItem("saad_native_offline_cache")||"{}");const hit=cached[String(episodeId)];if(hit&&hit.size===blob.size&&hit.path)return hit.path;}catch{}
   // IndexedDB blobs are invisible to ExoPlayer; stream the saved episode
   // once into app-private native storage (chunked, never whole-file RAM).
   const chunk = 384 * 1024;
@@ -109,6 +110,7 @@ async function uploadOfflineBlob(episodeId, blob) {
     first = false; offset += chunk;
     if (blob.size === 0) break;
   }
+  try{const cached=JSON.parse(localStorage.getItem("saad_native_offline_cache")||"{}");cached[String(episodeId)]={size:blob.size,path:localPath};localStorage.setItem("saad_native_offline_cache",JSON.stringify(cached));}catch{}
   return localPath;
 }
 
@@ -139,13 +141,13 @@ export const NativePodcastEngine = {
       const localPath = await uploadOfflineBlob(episode.id, offlineBlob);
       if (localPath) audioUrl = localPath.startsWith("file:") ? localPath : `file://${localPath}`;
     }
-    const state = await NativeAndroidBridge.podcastLoadAndPlay({
+    const state = await Promise.race([NativeAndroidBridge.podcastLoadAndPlay({
       id: String(episode.id), title: episode.title || "",
       showTitle: episode.podcastTitle || "", author: episode.author || "",
       audioUrl, coverUrl: episode.artwork || "",
       startPositionMs: Math.round(Math.max(0, resumeTime || 0) * 1000),
       autoPlay: true, playbackSpeed: player.getEffectiveSpeed?.() || 1
-    });
+    }), new Promise((_,rej)=>setTimeout(()=>rej(new Error("native_timeout")),20000))]);
     applyState(state);
     syncAutoCatalog([episode]).catch(() => {});
     return state;

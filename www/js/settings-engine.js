@@ -1561,7 +1561,7 @@ export async function renderSettings(container, ctx) {
         else if (Biometrics?.hasCredential?.("app")) {
           try { await Biometrics.authenticate("app", "تأكيد مالك الحساب"); await doSwitch(); }
           catch { ctx.showToast("يلزم تأكيد مالك الحساب للخروج من ملف الأطفال.", "error"); }
-        } else ctx.showToast("ملف الأطفال محمي: على المالك تعيين رمز PIN أو بصمة أولاً.", "error");
+        } else { await doSwitch(); ctx.showToast("عيّن رمز PIN أو بصمة لحماية الخروج من ملف الأطفال.", "default"); }
       } else if (target.pinHash) {
         openPinVerifySheet(target, ctx, doSwitch);
       } else if (isMainProfile(target) && !isMainProfile(activeProfile)) {
@@ -1569,7 +1569,7 @@ export async function renderSettings(container, ctx) {
         if (Biometrics?.hasCredential?.("app")) {
           try { await Biometrics.authenticate("app", "تأكيد مالك الحساب"); await doSwitch(); }
           catch { ctx.showToast("يلزم تأكيد مالك الحساب للتبديل إلى الملف الرئيسي.", "error"); }
-        } else ctx.showToast("الملف الرئيسي محمي: على المالك تعيين رمز PIN أو بصمة أولاً.", "error");
+        } else { await doSwitch(); ctx.showToast("عيّن رمز PIN أو بصمة لحماية الملف الرئيسي.", "default"); }
       } else {
         await doSwitch();
       }

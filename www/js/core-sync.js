@@ -1267,7 +1267,9 @@ async function resolveCloudRoles(email) {
   return { isDeveloper, isAdmin, isStaff };
 }
 
+let syncSessionGen=0;
 export async function syncUserSession(firebaseUser) {
+  const gen=++syncSessionGen;
   if (!firebaseUser) {
     stopRealtimeSync();
     Store.user = null;
@@ -1293,7 +1295,8 @@ export async function syncUserSession(firebaseUser) {
     uid,
     email,
     displayName: firebaseUser.displayName || "",
-    photoURL: firebaseUser.photoURL || ""
+    photoURL: firebaseUser.photoURL || "",
+    providerData: (firebaseUser.providerData||[]).map(p=>({providerId:p?.providerId||""}))
   };
 
   const [userSnap, subSnap, roles, profilesSnap] = await Promise.all([
@@ -1302,6 +1305,7 @@ export async function syncUserSession(firebaseUser) {
     resolveCloudRoles(email),
     getDocs(collection(db, "users", uid, "profiles")).catch(() => null)
   ]);
+  if (gen!==syncSessionGen) return; // logout/switch during sync: stale session must not resurrect
 
   if (!userSnap || !userSnap.exists()) {
     const initialUserDoc = {
@@ -1347,6 +1351,7 @@ export async function syncUserSession(firebaseUser) {
   if (Store.isVip) {
     try {
       const reg = await BridgeClient.registerDevice();
+      if (gen!==syncSessionGen) return;
       Store.deviceAccess = {
         allowed: true, code: "",
         limit: reg.maxDevices ?? null,

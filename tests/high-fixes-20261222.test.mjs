@@ -1,0 +1,10 @@
+import test from "node:test"; import assert from "node:assert";
+import fs from "node:fs";
+const r=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
+test("2FA gate fail-closed with logout escape",()=>{const s=r("www/js/totp-ui.js");assert.match(s,/لا يمكن فتح الحساب الآن/);assert.match(s,/id="tlo"/);});
+test("logout clears totp session",()=>assert.match(r("www/js/firebase-config.js"),/removeItem\("sfq_totp_session"\)/));
+test("sync race guard + providerData",()=>{const s=r("www/js/core-sync.js");assert.match(s,/syncSessionGen/);assert.match(s,/providerData:/);});
+test("kids/main no permanent lockout",()=>assert.doesNotMatch(r("www/js/settings-engine.js"),/محمي: على المالك تعيين/));
+test("cast hidden wins",()=>assert.match(r("www/css/saad-redesign.css"),/\.pod-tool-pill\.hidden\{display:none!important\}/));
+test("navigation real selectors",()=>{const s=r("www/js/core/navigation-back.js");assert.match(s,/btn-reader-close/);assert.match(s,/pod-player-sheet/);});
+test("podcast play generation + offline cache + watchdog",()=>{assert.match(r("www/js/podcast-player.js"),/_playGen/);const n=r("www/js/modules/native-podcast-engine.js");assert.match(n,/saad_native_offline_cache/);assert.match(n,/native_timeout/);assert.match(n,/_lastNativeErrorAt/);});

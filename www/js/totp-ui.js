@@ -1,4 +1,4 @@
-import { auth, reauthenticateAccountOwner } from "./firebase-config.js";
+import { auth, reauthenticateAccountOwner, logoutUser } from "./firebase-config.js";
 
 import { qrSvg } from "./qr-local.js";
 import { Biometrics, isNativeApp } from "./native-bridge.js";
@@ -59,9 +59,9 @@ function codesView(o,codes,title){codes=Array.isArray(codes)?codes:[];
 }
 async function gate(){
   if(!auth.currentUser)return true;
-  let s;try{s=await call("/totp/status")}catch{return false}
+  let s;try{s=await call("/totp/status")}catch{const o=overlay(`<h2 style="color:var(--sfq-ink,#211417)">التحقق بخطوتين</h2><p>تعذر التحقق من حالة الحماية، فلا يمكن فتح الحساب الآن.</p><button id="tr" style="${btn}">حاول مجدداً</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`);o.querySelector("#tr").onclick=()=>gate();o.querySelector("#tlo").onclick=async()=>{localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");await logoutUser().catch(()=>{});o.remove();};return false}
   if(!s.enabled||s.verified)return true;
-  const o=overlay(`<h2 style="color:var(--sfq-ink,#211417)">التحقق بخطوتين</h2><p>أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.</p><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="trem"> تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</label><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تحقق</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button>`);
+  const o=overlay(`<h2 style="color:var(--sfq-ink,#211417)">التحقق بخطوتين</h2><p>أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.</p><input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="trem"> تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</label><p id="te" style="color:#B42318"></p><button id="tv" style="${btn}">تحقق</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`);o.querySelector("#tlo").onclick=async()=>{localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");await logoutUser().catch(()=>{});o.remove();};
   const rem=()=>o.querySelector("#trem").checked;
   o.querySelector("#tv").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/verify",{code:o.querySelector("#tc").value,remember:rem()});saveSession(d,rem());o.remove()}catch(err){o.querySelector("#te").textContent=err.message;busyBtn(b,false)}};
   o.querySelector("#tem").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const d=await call("/totp/email/send",{});o.querySelector("#te").style.color="#166534";o.querySelector("#te").textContent=d.message;}catch(err){o.querySelector("#te").textContent=err.message}finally{busyBtn(b,false)}};

@@ -654,6 +654,7 @@ class PodcastPlayerEngine {
    * ======================================================================== */
 
   async playEpisode(episode, { startTime = null, openSheetAfter = false, openFullPage = false, pushHistory = true, ctx = null } = {}) {
+    const playGen=(this._playGen=(this._playGen||0)+1);
     if (ctx) this.ctx = ctx;
     if (!episode || !episode.id) return;
 
@@ -707,6 +708,7 @@ class PodcastPlayerEngine {
     this.emit("load");
 
     const offlineRecord = await LocalVault.getOfflineEpisode(episode.id).catch(() => null);
+    if (playGen!==this._playGen) return; // superseded/stopped while loading
     let srcToPlay = "";
 
     if (offlineRecord?.blob) {
@@ -755,6 +757,7 @@ class PodcastPlayerEngine {
       this.lastGoodTime = resumeTime;
       try {
         await NativePodcastEngine.loadAndPlay(this, episode, srcToPlay, resumeTime, offlineRecord?.blob || null);
+        if (playGen!==this._playGen) { NativePodcastEngine.pause().catch(()=>{}); return; }
       } catch (_) {
         this.isBuffering = false; this.isPlaying = false;
         this.lastError = "تعذر تشغيل الصوت حالياً، تحقق من الاتصال وحاول مجدداً";
@@ -836,6 +839,7 @@ class PodcastPlayerEngine {
   }
 
   pause() {
+    if (this.isBuffering) this._playGen=(this._playGen||0)+1;
     // إيقاف فوري حقيقي: نمسح حالة التحميل/التشغيل الآن ولا ننتظر حدث
     // المتصفح، فلا يبقى «جاري التحميل» عالقاً بعد الإيقاف.
     this.stopLoadWatchdog();

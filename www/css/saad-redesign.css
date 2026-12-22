@@ -1090,6 +1090,7 @@ html[data-sfq-surface="saad"]:not([data-sfq-theme="light"]) .morphing-dock .dock
 .sa-quick-chip,
 .stat-pill,
 .timestamp-chip-btn,
+.pod-tool-pill.hidden{display:none!important}
 .pod-tool-pill {
   border-radius: 9999px !important;
 }
