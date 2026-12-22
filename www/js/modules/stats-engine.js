@@ -452,8 +452,8 @@ function ensureFlameStyle() {
   document.head.appendChild(st);
 }
 /* Ahmed 2026-12-22: flame+stats+goals live on their OWN page (#stats),
-   never in settings/account. Home shows only the animated flame chip with
-   its number beside the greeting; tapping it opens that page. */
+   never in settings/account. The banner shows only the animated flame
+   with its number and goal line, no capsule; tapping opens that page. */
 function flameSectionHtml(summary, m) {
   const lit = summary.todayActive || summary.currentStreakDays > 0;
   const week = summary.last7Days.map((d) => {
@@ -567,28 +567,32 @@ function renderStatsPage(container) {
 }
 function renderHomeFlame(summary) {
   document.querySelector(".saad-flame-card")?.remove();
-  const top = document.querySelector(".greeting-strip .greeting-top")
-    || document.querySelector(".greeting-strip");
-  if (!top) return;
+  /* Ahmed 2026-12-22: the flame lives INSIDE the top banner, in its
+     middle — no capsule at all: just the animated flame, its number
+     under it, and the thin goal line. Tapping opens #stats. */
+  const inner = document.querySelector(".saad-header .header-inner");
+  if (!inner) return;
   ensureFlameStyle();
   const m = LABELS[locale()];
   const lit = summary.todayActive || summary.currentStreakDays > 0;
-  let chip = top.querySelector(".saad-flame-chip");
+  let chip = document.querySelector(".saad-flame-chip");
   if (!chip) {
     chip = document.createElement("button");
     chip.type = "button";
     chip.className = "saad-flame-chip";
     chip.addEventListener("click", () => window.SaadNavigate?.("stats"));
-    const title = top.querySelector(".greeting-title");
-    if (title) title.insertAdjacentElement("afterend", chip);
-    else top.appendChild(chip);
+  }
+  if (chip.parentElement !== inner) {
+    const actions = inner.querySelector(".header-actions");
+    if (actions) inner.insertBefore(chip, actions);
+    else inner.appendChild(chip);
   }
   chip.setAttribute("aria-label", `${m.flameStreak}: ${summary.currentStreakDays}`);
   chip.title = `${m.flameStreak} · ${summary.totalMinutesToday}/${summary.dailyGoalMinutes} ${m.minutes}`;
-  chip.setAttribute("style", "display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:4px 12px;border:1px solid rgba(249,115,22,.35);border-radius:999px;background:linear-gradient(150deg,rgba(251,191,36,.16),rgba(196,50,75,.14));backdrop-filter:blur(10px);box-shadow:0 4px 14px rgba(249,115,22,.18);cursor:pointer;font:inherit;color:inherit;flex:0 0 auto");
-  chip.innerHTML = `<span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="22" height="22"')}</span>
-    <strong style="font-size:16px;font-weight:900;color:#EA580C">${summary.currentStreakDays}</strong>
-    <span aria-hidden="true" style="width:34px;height:5px;border-radius:99px;background:rgba(249,115,22,.22);overflow:hidden;display:inline-block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B)"></span></span>`;
+  chip.setAttribute("style", "display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;min-height:56px;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto;-webkit-tap-highlight-color:transparent");
+  chip.innerHTML = `<span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center;line-height:0">${FLAME_SVG.replace('width="44" height="44"', 'width="28" height="28"')}</span>
+    <strong style="font-size:13px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</strong>
+    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:rgba(249,115,22,.22);overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B);transition:width .5s ease"></span></span>`;
 }
 
 export const StatsEngine = {
@@ -663,8 +667,7 @@ export const StatsEngine = {
             !viewHost.querySelector(".saad-stats-engine")) {
           renderStatsPageBody(computeSummary(state));
         }
-        if (viewHost.querySelector(".greeting-strip") &&
-            !viewHost.querySelector(".saad-flame-chip")) {
+        if (!document.querySelector(".saad-header .saad-flame-chip")) {
           renderHomeFlame(computeSummary(state));
         }
       }).observe(viewHost, { childList: true });
