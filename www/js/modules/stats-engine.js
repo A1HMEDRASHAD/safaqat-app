@@ -248,8 +248,12 @@ export function computeSummary(s, today = dayKey(), opts = {}) {
     episodesCompleted: num(s.episodesCompleted),
     streakThresholdMin: thresholdSec / 60,
     todayActive: Boolean(active(today)),
-    readingStartedToday, flameThresholdMetToday, flameState,
+    readingStartedToday, flameThresholdMetToday,
+    flameState: (flameState === "grey" && current > 0 && frozen.has(shiftDay(today, -1))) ? "frozen" : flameState,
     flameLit: flameState === "lit",
+    /* درجات حمراء حسب طول السلسلة: 1-6 فاتح، 7-29، 30-99، 100+ عميق */
+    flameTier: current >= 100 ? 4 : current >= 30 ? 3 : current >= 7 ? 2 : current >= 1 ? 1 : 0,
+    streakReset: current === 0,
     totalActiveDays: Object.keys(s.days).filter((k) => active(k)).length,
     freezesAvailable: Math.min(3, num(s.freezesAvailable)),
     frozenDays: [...frozen],
@@ -314,7 +318,8 @@ function publish() {
   if (Store.stats) {
     Store.stats.readingMinutes = Math.max(num(Store.stats.readingMinutes), summary.totalReadingMinutes);
     Store.stats.listeningMinutes = Math.max(num(Store.stats.listeningMinutes), summary.totalListeningMinutes);
-    Store.stats.streakDays = Math.max(num(Store.stats.streakDays), summary.currentStreakDays);
+    Store.stats.streakDays = summary.currentStreakDays; // تصفير فعلي عند فوات يوم بلا تجميدة، والأفضل محفوظ وحده
+    Store.stats.bestStreakDays = summary.bestStreakDays;
     if (summary.totalMinutesToday > 0) Store.stats.lastActiveDate = summary.date;
   }
   save();
@@ -471,14 +476,15 @@ function renderStatsPageBody(summary) {
       NativeAndroidBridge.widgetsRequestPin(b.dataset.pinWidget).catch(() => {})));
 }
 
-const FLAME_SVG = `<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><defs><linearGradient id="saadFlameG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#C4324B"/><stop offset=".55" stop-color="#F97316"/><stop offset="1" stop-color="#FBBF24"/></linearGradient></defs><path fill="url(#saadFlameG)" d="M12 2.5c.6 3.2-.7 4.9-2 6.6C8.7 10.8 7.5 12.3 7.5 14.6a4.6 4.6 0 0 0 9.2 0c0-1.5-.7-2.7-1.5-3.9-.3 1-.9 1.7-1.8 2.1.4-2.9-.2-6.8-1.4-10.3zM12 21.5a6.9 6.9 0 0 1-6.9-6.9c0-2.9 1.6-5 3-6.9C9.7 5.6 11 3.9 11 1.6c2.9 1.9 4.4 4.4 4.7 7 .8-.5 1.4-1.2 1.9-2.2 1.2 1.9 1.9 4 1.9 6.2A7.5 7.5 0 0 1 12 21.5z" opacity=".96"/></svg>`;
+const FLAME_SVG = `<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><defs><linearGradient id="saadFlameG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#7E1428"/><stop offset=".55" stop-color="#C4324B"/><stop offset="1" stop-color="#EC6B7E"/></linearGradient></defs><path fill="url(#saadFlameG)" d="M12 2.5c.6 3.2-.7 4.9-2 6.6C8.7 10.8 7.5 12.3 7.5 14.6a4.6 4.6 0 0 0 9.2 0c0-1.5-.7-2.7-1.5-3.9-.3 1-.9 1.7-1.8 2.1.4-2.9-.2-6.8-1.4-10.3zM12 21.5a6.9 6.9 0 0 1-6.9-6.9c0-2.9 1.6-5 3-6.9C9.7 5.6 11 3.9 11 1.6c2.9 1.9 4.4 4.4 4.7 7 .8-.5 1.4-1.2 1.9-2.2 1.2 1.9 1.9 4 1.9 6.2A7.5 7.5 0 0 1 12 21.5z" opacity=".96"/></svg>`;
 function ensureFlameStyle() {
   if (document.getElementById("saad-flame-style")) return;
   const st = document.createElement("style");
   st.id = "saad-flame-style";
   st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1) rotate(-1.5deg)}50%{transform:scale(1.07) rotate(1.5deg)}}
-  .saad-flame-lit svg{animation:saadFlameFlicker 1.6s ease-in-out infinite;transform-origin:50% 85%;filter:drop-shadow(0 6px 14px rgba(249,115,22,.45))}
+  .saad-flame-lit svg{animation:saadFlameFlicker 1.6s ease-in-out infinite;transform-origin:50% 85%;filter:drop-shadow(0 6px 14px rgba(196,50,75,.5))}
   .saad-flame-ember svg{filter:grayscale(.55) saturate(.55);opacity:.62}
+  .saad-flame-frozen svg{filter:hue-rotate(160deg) saturate(.7);opacity:.75}
   .saad-flame-dim svg{filter:grayscale(1);opacity:.38}
   @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
   document.head.appendChild(st);
@@ -486,13 +492,17 @@ function ensureFlameStyle() {
 /* Ahmed 2026-12-22: flame+stats+goals live on their OWN page (#stats),
    never in settings/account. The banner shows only the animated flame
    with its number and goal line, no capsule; tapping opens that page. */
+const FLAME_TIER_RED = ["#8A7F83", "#EC6B7E", "#C4324B", "#9E1B32", "#7E1428"];
 function flameClass(summary) {
   return summary.flameState === "lit" ? "saad-flame-lit"
+    : summary.flameState === "frozen" ? "saad-flame-frozen"
     : summary.flameState === "ember" ? "saad-flame-ember" : "saad-flame-dim";
 }
 function flameNumberColor(summary) {
-  return summary.flameState === "lit" ? "#EA580C"
-    : summary.flameState === "ember" ? "#9A6B4F" : "#8A7F83";
+  if (summary.flameState === "frozen") return "#0369A1";
+  if (summary.flameState === "ember") return "#9A6B4F";
+  if (summary.flameState === "grey") return "#8A7F83";
+  return FLAME_TIER_RED[summary.flameTier || 1];
 }
 function flameSectionHtml(summary, m) {
   const week = summary.last7Days.map((d) => {
@@ -500,10 +510,10 @@ function flameSectionHtml(summary, m) {
     const isToday = d.date === summary.date;
     const on = d.readingMinutes >= summary.streakThresholdMin || num(d.pages) >= 5
       || frozenDay || (isToday && summary.flameState !== "grey");
-    return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#F97316,#C4324B)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? FLAME_SVG.replace('width="44" height="44"', 'width="17" height="17"') : "·"}</span>`;
+    return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#EC6B7E,#9E1B32)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? FLAME_SVG.replace('width="44" height="44"', 'width="17" height="17"') : "·"}</span>`;
   }).join("");
   const chips = [3, 5, 10, 20].map((g) =>
-    `<button type="button" data-flame-threshold="${g}" style="min-height:40px;padding:5px 13px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid ${g === summary.streakThresholdMin ? "transparent" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.streakThresholdMin ? "linear-gradient(150deg,#F97316,#C4324B)" : "var(--glass-bg,transparent)"};color:${g === summary.streakThresholdMin ? "#FFF8F4" : "inherit"}">${g} ${m.minutes}</button>`).join(" ");
+    `<button type="button" data-flame-threshold="${g}" style="min-height:40px;padding:5px 13px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid ${g === summary.streakThresholdMin ? "transparent" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.streakThresholdMin ? "linear-gradient(150deg,#EC6B7E,#9E1B32)" : "var(--glass-bg,transparent)"};color:${g === summary.streakThresholdMin ? "#FFF8F4" : "inherit"}">${g} ${m.minutes}</button>`).join(" ");
   return `<div class="saad-flame-in-stats" style="margin-top:12px">
     <div style="display:flex;align-items:center;gap:14px">
       <div class="${flameClass(summary)}" style="flex:0 0 auto;text-align:center">${FLAME_SVG}
@@ -546,7 +556,7 @@ function renderStatsPage(container) {
   if (!state) load();
   const summary = currentSummary();
   const m = LABELS[locale()];
-  const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0), summary.currentStreakDays);
+  const statStreak = summary.currentStreakDays;
   const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0), summary.totalReadingMinutes);
   const statListening = Math.max(0, Number(Store.stats?.listeningMinutes || 0), summary.totalListeningMinutes);
   const statBooks = Math.max(
@@ -634,7 +644,7 @@ function renderHomeFlame(summary) {
   chip.setAttribute("style", "display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;min-height:56px;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto;-webkit-tap-highlight-color:transparent");
   chip.innerHTML = `<span class="${flameClass(summary)}" style="display:inline-grid;place-items:center;line-height:0">${FLAME_SVG.replace('width="44" height="44"', 'width="28" height="28"')}</span>
     <strong style="font-size:13px;font-weight:900;line-height:1;color:${flameNumberColor(summary)}">${summary.currentStreakDays}</strong>
-    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:${summary.flameState === "grey" ? "rgba(138,127,131,.28)" : "rgba(249,115,22,.22)"};overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:${summary.flameState === "lit" ? "linear-gradient(90deg,#FBBF24,#F97316,#C4324B)" : summary.flameState === "ember" ? "#B98A63" : "#A79CA0"};transition:width .5s ease"></span></span>`;
+    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:${summary.flameState === "grey" ? "rgba(138,127,131,.28)" : "rgba(196,50,75,.22)"};overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:${summary.flameState === "lit" ? "linear-gradient(90deg,#EC6B7E,#C4324B,#7E1428)" : summary.flameState === "ember" ? "#B98A63" : "#A79CA0"};transition:width .5s ease"></span></span>`;
 }
 
 export const StatsEngine = {
