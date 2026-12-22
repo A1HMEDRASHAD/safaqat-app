@@ -180,19 +180,25 @@ function formatReauthError(err) {
     : "تعذر تأكيد الهوية، أُلغي الإجراء.";
 }
 
-const OVERLAY_CSS = "position:fixed;inset:0;z-index:99999;background:var(--sfq-bg,#FBF7F2);color:var(--sfq-ink,#211417);overflow-y:auto;-webkit-overflow-scrolling:touch";
-const CARD_CSS = "max-width:640px;width:100%;margin:0 auto;box-sizing:border-box;padding:calc(24px + var(--safe-top,0px)) 18px calc(32px + var(--safe-bottom,0px));font-family:var(--sfq-font-ui,inherit)";
-const GLASS_CSS = "background:var(--glass-bg,var(--sfq-surface,#fff));backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);border:1px solid var(--glass-border,var(--sfq-border,rgba(33,20,23,.12)));border-radius:22px;padding:18px;box-shadow:0 6px 20px rgba(33,20,23,.06)";
-const BTN_CSS = "display:block;background:var(--sfq-brand-strong,#A3243A);color:var(--sfq-brand-ink,#FFF8F4);border:0;border-radius:16px;padding:15px 20px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;width:100%;box-sizing:border-box;margin-top:12px;text-align:center";
-const GHOST_CSS = `${BTN_CSS};background:var(--sfq-surface,#fff);color:var(--sfq-ink,#211417);border:1.5px solid var(--sfq-text-muted,#7A6268)`;
-const INP_CSS = "width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid var(--sfq-text-muted,#7A6268);background:var(--sfq-surface,#fff);color:var(--sfq-ink,#211417);text-align:center;font:inherit;font-size:20px;letter-spacing:4px;margin:12px 0";
+const OVERLAY_CSS = "position:fixed;inset:0;z-index:99999;color:var(--sfq-ink,#211417);overflow-y:auto;-webkit-overflow-scrolling:touch;background:radial-gradient(120% 70% at 50% -10%,rgba(196,50,75,.20),transparent 60%),radial-gradient(90% 55% at 85% 110%,rgba(163,36,58,.14),transparent 65%),var(--sfq-bg,#FBF7F2)";
+const CARD_CSS = "max-width:560px;width:100%;margin:0 auto;box-sizing:border-box;padding:calc(24px + var(--safe-top,0px)) 18px calc(32px + var(--safe-bottom,0px));font-family:var(--sfq-font-ui,inherit)";
+const GLASS_CSS = "background:var(--glass-bg,rgba(255,255,255,.55));backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);border:1px solid var(--glass-border,rgba(163,36,58,.22));border-radius:30px;padding:24px 20px;box-shadow:0 22px 50px rgba(33,20,23,.14),inset 0 1px 0 rgba(255,255,255,.5)";
+const HERO_CSS = "text-align:center;margin:6px 0 22px";
+const MEDALLION_CSS = "width:88px;height:88px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 32% 26%,#EC6B7E,#A3243A 58%,#7E1428);box-shadow:0 18px 40px rgba(163,36,58,.42),0 0 0 10px rgba(196,50,75,.10),inset 0 2px 6px rgba(255,255,255,.45)";
+const SHIELD_SVG = '<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#FFF8F4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.6v5.2c0 4.6-3 8-7 9.7-4-1.7-7-5.1-7-9.7V5.6L12 3z"/><path d="m9 11.6 2.1 2.1L15.4 9.4"/></svg>';
+function gateHero(title, sub) {
+  return `<div style="${HERO_CSS}"><div style="${MEDALLION_CSS}">${SHIELD_SVG}</div><h2 style="margin:0 0 8px;font-size:29px;line-height:1.35;color:var(--sfq-ink,#211417);font-family:var(--sfq-font-heading,inherit)">${escHtml(title)}</h2>${sub ? `<p style="margin:0 auto;max-width:420px;color:var(--sfq-text-secondary,#5E4A4F);line-height:1.85;font-size:15.5px">${escHtml(sub)}</p>` : ""}</div>`;
+}
+const BTN_CSS = "display:block;background:linear-gradient(135deg,#D94F67,#A3243A 55%,#7E1428);color:#FFF8F4;border:0;border-radius:999px;padding:16px 22px;font:inherit;font-weight:800;font-size:16.5px;cursor:pointer;width:100%;box-sizing:border-box;margin-top:14px;text-align:center;box-shadow:0 12px 28px rgba(163,36,58,.35),inset 0 1px 0 rgba(255,255,255,.35)";
+const GHOST_CSS = `${BTN_CSS};background:var(--glass-bg,rgba(255,255,255,.55));backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);color:var(--sfq-ink,#211417);border:1px solid var(--glass-border,rgba(163,36,58,.25));box-shadow:0 6px 18px rgba(33,20,23,.08);font-weight:700`;
+const INP_CSS = "width:100%;box-sizing:border-box;padding:18px 14px;border-radius:20px;border:1.5px solid var(--glass-border,rgba(163,36,58,.30));background:var(--glass-bg,rgba(255,255,255,.65));backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);color:var(--sfq-ink,#211417);text-align:center;font:inherit;font-size:26px;font-weight:800;letter-spacing:10px;margin:16px 0;box-shadow:inset 0 2px 10px rgba(33,20,23,.06);outline:none";
 
 function createGateOverlay(innerHtml) {
   document.querySelectorAll("[data-fateful-gate-overlay]").forEach((x) => x.remove());
   const wrap = document.createElement("div");
   wrap.setAttribute("data-fateful-gate-overlay", "1");
   wrap.setAttribute("style", OVERLAY_CSS);
-  wrap.innerHTML = `<div style="${CARD_CSS}" role="dialog" aria-modal="true"><section class="glass-card" style="${GLASS_CSS}">${innerHtml}</section></div>`;
+  wrap.innerHTML = `<div style="${CARD_CSS}" role="dialog" aria-modal="true">${innerHtml}</div>`;
   document.body.appendChild(wrap);
   return wrap;
 }
@@ -204,13 +210,14 @@ function defaultPromptTotp({ title, reason, verifyTotpCode, sendEmailCode }) {
       return;
     }
     const o = createGateOverlay(`
-      <h2 style="margin:0 0 8px;color:var(--sfq-ink,#211417)">${escHtml(title || "تأكيد رمز التحقق")}</h2>
-      <p style="margin:0 0 8px;color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${escHtml(reason || "أدخل رمزاً جديداً من تطبيق المصادقة أو كوداً احتياطياً للمتابعة.")}</p>
+      ${gateHero(title || "تأكيد رمز التحقق", reason || "أدخل رمزاً جديداً من تطبيق المصادقة أو كوداً احتياطياً للمتابعة.")}
+      <section class="glass-card" style="${GLASS_CSS}">
       <input id="fg-code" inputmode="numeric" autocomplete="one-time-code" style="${INP_CSS}" placeholder="••••••" />
-      <p id="fg-err" style="color:#B42318;min-height:1.2em;margin:4px 0 0"></p>
+      <p id="fg-err" style="color:#B42318;min-height:1.2em;margin:4px 0 0;text-align:center"></p>
       <button type="button" id="fg-ok" style="${BTN_CSS}">تحقق ومتابعة</button>
       ${sendEmailCode ? `<button type="button" id="fg-mail" style="${GHOST_CSS}">أرسل رمزاً إلى بريدي</button>` : ""}
       <button type="button" id="fg-cancel" style="${GHOST_CSS}">إلغاء</button>
+      </section>
     `);
     let settled = false;
     const onKey = (e) => { if (e.key === "Escape") finish({ ok: false, reason: "canceled", message: "أُلغي التحقق، لم يُنفَّذ الإجراء." }); };
@@ -263,12 +270,13 @@ function defaultPromptReauth({ title, reason, hasPassword, hasGoogle, reauthenti
       return;
     }
     const o = createGateOverlay(`
-      <h2 style="margin:0 0 8px;color:var(--sfq-ink,#211417)">${escHtml(title || "تأكيد الهوية")}</h2>
-      <p style="margin:0 0 8px;color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${escHtml(reason || (hasPassword ? "أدخل كلمة المرور الحالية لتأكيد هويتك قبل تنفيذ هذا الإجراء." : "أكّد هويتك عبر Google قبل تنفيذ هذا الإجراء."))}</p>
+      ${gateHero(title || "تأكيد الهوية", reason || (hasPassword ? "أدخل كلمة المرور الحالية لتأكيد هويتك قبل تنفيذ هذا الإجراء." : "أكّد هويتك عبر Google قبل تنفيذ هذا الإجراء."))}
+      <section class="glass-card" style="${GLASS_CSS}">
       ${hasPassword ? `<input id="fg-pass" type="password" autocomplete="current-password" dir="ltr" style="${INP_CSS};letter-spacing:0;font-size:16px;text-align:start" placeholder="كلمة المرور الحالية" />` : ""}
-      <p id="fg-err" style="color:#B42318;min-height:1.2em;margin:4px 0 0"></p>
+      <p id="fg-err" style="color:#B42318;min-height:1.2em;margin:4px 0 0;text-align:center"></p>
       <button type="button" id="fg-ok" style="${BTN_CSS}">${hasPassword ? "تأكيد ومتابعة" : "التأكيد عبر Google"}</button>
       <button type="button" id="fg-cancel" style="${GHOST_CSS}">إلغاء</button>
+      </section>
     `);
     let settled = false;
     const onKey = (e) => { if (e.key === "Escape") finish({ ok: false, reason: "canceled", message: "أُلغي تأكيد الهوية، لم يُنفَّذ الإجراء." }); };
