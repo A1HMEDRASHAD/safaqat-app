@@ -784,29 +784,31 @@ export function isEbook(book) {
   return book.hasEbook === true || ["pdf", "epub", "txt", "ebook"].includes(fmt);
 }
 
-/* قسم البودكاست داخل الاكتشاف العام: برامجك وحلقات جديدة، بلا شراء */
+/* بطاقة بودكاست شبكية أنيقة داخل الاكتشاف: غلاف مربع وعنوان ونوع */
+function discoverPodCardHtml(item, kind, ctx) {
+  const isEp = kind === "episode";
+  const attr = isEp ? `data-discover-ep="${ctx.escapeHtml(item.id)}"` : `data-discover-show="${ctx.escapeHtml(item.id)}"`;
+  const sub = isEp ? (item.podcastTitle || "بودكاست") : (item.author || item.genre || "بودكاست");
+  return `
+    <article class="discover-pod-card" ${attr} role="button" tabindex="0">
+      <div class="discover-pod-art">${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}
+        <span class="discover-pod-badge"><i data-lucide="podcast"></i>${isEp ? "حلقة" : "بودكاست"}</span>
+      </div>
+      <strong class="discover-pod-title dir-auto">${ctx.escapeHtml(item.title || "")}</strong>
+      <small class="discover-pod-sub dir-auto">${ctx.escapeHtml(sub)}</small>
+    </article>`;
+}
+
+/* قسم البودكاست داخل الاكتشاف العام: تحت الكتب دائماً، شبكة مختلطة برامج وحلقات */
 function renderDiscoverPodcastHtml(ctx) {
   if (isKidsModeActive()) return "";
   const shows = (Store.podcastSubscriptions || []).slice(0, 8);
-  const eps = (Store.podcastInbox || []).slice(0, 6);
-  const showCards = shows.map((show) => `
-    <article class="offline-item-card" data-discover-show="${ctx.escapeHtml(show.id)}" role="button" tabindex="0">
-      <div class="offline-item-thumb">${show.artwork ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}</div>
-      <div class="offline-item-body">
-        <strong class="dir-auto">${ctx.escapeHtml(show.title || "")}</strong>
-        <small class="dir-auto">${ctx.escapeHtml(show.author || "بودكاست")}</small>
-      </div>
-      <span class="stat-pill neutral">بودكاست</span>
-    </article>`).join("");
-  const epCards = eps.map((ep) => `
-    <article class="offline-item-card" data-discover-ep="${ctx.escapeHtml(ep.id)}" role="button" tabindex="0">
-      <div class="offline-item-thumb">${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}</div>
-      <div class="offline-item-body">
-        <strong class="dir-auto">${ctx.escapeHtml(ep.title || "")}</strong>
-        <small class="dir-auto">${ctx.escapeHtml(ep.podcastTitle || "بودكاست")}</small>
-      </div>
-      <span class="stat-pill neutral">حلقة</span>
-    </article>`).join("");
+  const eps = (Store.podcastInbox || []).slice(0, 8);
+  const mixed = [];
+  for (let i = 0; i < Math.max(shows.length, eps.length); i++) {
+    if (shows[i]) mixed.push(discoverPodCardHtml(shows[i], "show", ctx));
+    if (eps[i]) mixed.push(discoverPodCardHtml(eps[i], "episode", ctx));
+  }
   return `
     <section id="discover-podcast-section">
       <div class="section-head">
@@ -818,8 +820,8 @@ function renderDiscoverPodcastHtml(ctx) {
           <span>عرض الكل</span><i data-lucide="arrow-left"></i>
         </button>
       </div>
-      ${shows.length || eps.length
-        ? `<div style="display:flex;flex-direction:column;gap:10px;">${showCards}${epCards}</div>`
+      ${mixed.length
+        ? `<div class="discover-mixed-grid">${mixed.join("")}</div>`
         : `<div class="empty-state-card glass-surface">
             <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
             <h3 class="empty-state-title">اكتشف برامج وحلقات بودكاست</h3>
@@ -828,6 +830,100 @@ function renderDiscoverPodcastHtml(ctx) {
               <i data-lucide="podcast"></i><span>فتح البودكاست</span>
             </button>
           </div>`}
+    </section>`;
+}
+
+/* توصية متقاطعة من نفس الفئة: تقرأ كتاباً فيُقترح بودكاست فئته،
+   وتستمع لبودكاست فتُقترح كتب الدار من فئته — شبكة واحدة مختلطة */
+const CROSS_CATEGORY_GROUPS = [
+  ["تاريخ", "history", "historical"],
+  ["روايات", "رواية", "fiction", "أدب", "literature", "قصص", "القصص القصيرة"],
+  ["دين", "إسلام", "religion", "spirituality", "قرآن", "فقه"],
+  ["أعمال", "business", "اقتصاد", "economy", "مال", "entrepreneurship"],
+  ["تعليم", "education", "تربية", "courses"],
+  ["مجتمع", "ثقافة", "society", "culture", "اجتماع"],
+  ["علوم", "science", "طبيعة", "nature"],
+  ["تقنية", "technology", "تكنولوجيا", "tech"],
+  ["فن", "arts", "فنون", "تصميم", "design"],
+  ["أطفال", "kids", "family", "عائلة"],
+  ["صحة", "health", "fitness", "لياقة", "طب"],
+  ["كوميديا", "comedy", "ضحك"],
+  ["أخبار", "news", "سياسة", "politics"],
+  ["رياضة", "sports", "sport"],
+  ["جريمة", "true crime", "crime", "غموض"],
+  ["تطوير الذات", "self-improvement", "تنمية", "motivation", "تحفيز"],
+  ["فلسفة", "philosophy", "فكر"],
+  ["سيرة", "biography", "تراجم", "مذكرات"],
+  ["شعر", "poetry", "قصائد"],
+  ["لغة", "language", "لغات"]
+];
+function crossTokens(text) {
+  const norm = normalizeArabic(String(text || "").toLowerCase());
+  const tokens = new Set(norm.split(/[^a-z0-9\u0600-\u06FF]+/).filter((t) => t.length >= 3));
+  for (const group of CROSS_CATEGORY_GROUPS) {
+    if (group.some((g) => norm.includes(normalizeArabic(g.toLowerCase())))) {
+      group.forEach((g) => tokens.add(normalizeArabic(g.toLowerCase())));
+    }
+  }
+  return tokens;
+}
+function crossScore(anchorTokens, text) {
+  if (!anchorTokens.size) return 0;
+  const tokens = crossTokens(text);
+  let score = 0;
+  tokens.forEach((t) => { if (anchorTokens.has(t)) score++; });
+  return score;
+}
+function renderCrossRecommendHtml(books, ctx) {
+  if (isKidsModeActive()) return "";
+  const cards = [];
+  let anchorLabel = "";
+
+  /* تقرأ الآن ← بودكاست من فئة كتابك */
+  const readAnchorId = getReadOrActiveBookIds()[0];
+  const readBook = books.find((b) => String(b.id) === String(readAnchorId));
+  if (readBook) {
+    const tokens = crossTokens(`${readBook.category || ""} ${Array.isArray(readBook.tags) ? readBook.tags.join(" ") : (readBook.tags || "")}`);
+    const podMatches = [
+      ...(Store.podcastSubscriptions || []).map((show) => ({ item: show, kind: "show", score: crossScore(tokens, `${show.genre || ""} ${show.title || ""} ${show.author || ""}`) })),
+      ...(Store.podcastInbox || []).map((ep) => ({ item: ep, kind: "episode", score: crossScore(tokens, `${ep.genre || ""} ${ep.podcastTitle || ""} ${ep.title || ""}`) }))
+    ].filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 4);
+    if (podMatches.length) {
+      anchorLabel = readBook.category || readBook.title;
+      podMatches.forEach((x) => cards.push(discoverPodCardHtml(x.item, x.kind, ctx)));
+    }
+  }
+
+  /* تستمع الآن ← كتب الدار من فئة بودكاستك */
+  const listenProg = Object.values(Store.podcastProgress || {})
+    .filter((pr) => Number(pr.currentTime || 0) > 10)
+    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))[0];
+  const listenShow = listenProg
+    ? (Store.podcastSubscriptions || []).find((show) => String(show.id) === String(listenProg.podcastId) || show.title === listenProg.podcastTitle)
+    : (Store.podcastSubscriptions || [])[0];
+  if (listenShow || listenProg) {
+    const tokens = crossTokens(`${listenShow?.genre || ""} ${listenShow?.title || listenProg?.podcastTitle || ""}`);
+    const bookMatches = books
+      .filter((b) => String(b.id) !== String(readAnchorId))
+      .map((b) => ({ book: b, score: crossScore(tokens, `${b.category || ""} ${Array.isArray(b.tags) ? b.tags.join(" ") : (b.tags || "")} ${b.title || ""}`) }))
+      .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 4);
+    if (bookMatches.length) {
+      if (!anchorLabel) anchorLabel = listenShow?.genre || listenProg?.podcastTitle || "";
+      bookMatches.forEach((x) => cards.push(renderDiscoveryBookCard(x.book, ctx, { mode: "grid", showProgress: true })));
+    }
+  }
+
+  if (!cards.length) return "";
+  return `
+    <section id="discover-cross-section">
+      <div class="section-head">
+        <div class="section-title-group">
+          <i data-lucide="sparkles" class="section-title-icon"></i>
+          <h2 class="section-title">من نفس الفئة</h2>
+          ${anchorLabel ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(anchorLabel)}</span>` : ""}
+        </div>
+      </div>
+      <div class="discover-mixed-grid">${cards.join("")}</div>
     </section>`;
 }
 
@@ -1086,8 +1182,6 @@ export async function renderDiscover(container, ctx, params) {
           </button>`).join("")}
       </div>
 
-      ${discoverState.contentType === "all" || discoverState.contentType === "podcast" ? renderDiscoverPodcastHtml(ctx) : ""}
-
       <section style="display:flex;flex-direction:column;gap:10px;" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
         <div class="chips-scroll" role="tablist" aria-label="التصنيفات">
           <button type="button" class="filter-chip ${discoverState.category === "all" ? "active" : ""}" data-cat="all">
@@ -1146,6 +1240,8 @@ export async function renderDiscover(container, ctx, params) {
           )
           .join("")}
 
+        ${!isFiltered && discoverState.contentType === "all" ? renderCrossRecommendHtml(books, ctx) : ""}
+
         <section id="discover-catalog-section" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
           <div class="toolbar-row" style="margin-bottom:14px;">
             <div class="section-title-group">
@@ -1199,6 +1295,8 @@ export async function renderDiscover(container, ctx, params) {
               : `<div class="books-grid">${filteredBooks.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true })).join("")}</div>`
           }
         </section>
+
+        ${discoverState.contentType === "all" || discoverState.contentType === "podcast" ? renderDiscoverPodcastHtml(ctx) : ""}
 
         ${!isFiltered ? renderAuthorsPulseHtml(ctx) : ""}
       `
