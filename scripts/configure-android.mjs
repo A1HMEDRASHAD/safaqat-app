@@ -5060,6 +5060,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -5086,7 +5087,10 @@ public final class SaadBiometricLockManager {
 
     private static final String PREFS = "saad_security_prefs";
     private static View veil = null;
+    private static View veilMedallion = null;
+    private static TextView veilSubtitle = null;
     private static boolean promptShowing = false;
+    private static long unlockCooldownUntilMs = 0;
     private static boolean suppressNextRelockOnce = false;
     private static long lastBackgroundElapsedMs = 0;
 
@@ -5208,28 +5212,47 @@ public final class SaadBiometricLockManager {
                 glass.setColor(dark ? Color.argb(38,255,255,255) : Color.argb(150,255,255,255));
                 glass.setStroke((int)(1*d), dark ? Color.argb(70,255,255,255) : Color.argb(90,196,50,75));
                 card.setBackground(glass); card.setElevation(12*d);
-                // One professional biometrics medallion (no app logo/icon), tappable to unlock.
+                // Gemini Neon spec: one professional biometrics icon in a soft
+                // circle with a calm pulsing halo (no app logo/icon), tappable.
+                String garnet = dark ? "#EC6B7E" : "#7A1C2E";
+                FrameLayout medallionWrap=new FrameLayout(a);
+                View halo=new View(a);
+                GradientDrawable haloRing=new GradientDrawable(); haloRing.setShape(GradientDrawable.OVAL);
+                haloRing.setColor(Color.TRANSPARENT);
+                haloRing.setStroke((int)(1.5f*d),Color.parseColor(garnet));
+                halo.setBackground(haloRing); halo.setAlpha(0.35f);
+                medallionWrap.addView(halo,new FrameLayout.LayoutParams((int)(152*d),(int)(152*d),Gravity.CENTER));
                 FrameLayout medallion=new FrameLayout(a);
                 GradientDrawable ring=new GradientDrawable(); ring.setShape(GradientDrawable.OVAL);
-                ring.setColor(dark?Color.argb(45,196,50,75):Color.argb(28,196,50,75));
-                ring.setStroke((int)(2*d),Color.parseColor("#C4324B"));
+                ring.setColor(dark?Color.argb(45,196,50,75):Color.argb(24,122,28,46));
+                ring.setStroke((int)(2*d),Color.parseColor(garnet));
                 medallion.setBackground(ring); medallion.setClickable(true);
                 medallion.setOnClickListener(v->promptUnlock(a));
+                medallion.setOnTouchListener((v,ev)->{
+                    if (ev.getAction()==MotionEvent.ACTION_DOWN) v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(120).start();
+                    else if (ev.getAction()==MotionEvent.ACTION_UP||ev.getAction()==MotionEvent.ACTION_CANCEL)
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
+                    return false;
+                });
                 ImageView bioIcon=new ImageView(a);
                 int bioId=a.getResources().getIdentifier("fingerprint_dialog_fp_icon","drawable",a.getPackageName());
-                if (bioId!=0) { bioIcon.setImageResource(bioId); bioIcon.setColorFilter(Color.parseColor("#C4324B")); }
+                if (bioId!=0) { bioIcon.setImageResource(bioId); bioIcon.setColorFilter(Color.parseColor(garnet)); }
                 FrameLayout.LayoutParams ilp=new FrameLayout.LayoutParams((int)(68*d),(int)(68*d),Gravity.CENTER);
                 medallion.addView(bioIcon,ilp);
                 if (bioId==0) {
                     TextView finger=new TextView(a); finger.setText("\u25CE"); finger.setTextSize(52f);
-                    finger.setTextColor(Color.parseColor("#C4324B")); finger.setGravity(Gravity.CENTER);
+                    finger.setTextColor(Color.parseColor(garnet)); finger.setGravity(Gravity.CENTER);
                     medallion.addView(finger,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT,Gravity.CENTER));
                 }
                 medallion.setContentDescription(str(a,"saad_lock_title","Locked with biometrics"));
-                LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams((int)(128*d),(int)(128*d));
-                card.addView(medallion,mlp);
-                medallion.animate().scaleX(1.06f).scaleY(1.06f).setDuration(1400)
-                    .withEndAction(()->medallion.animate().scaleX(1f).scaleY(1f).setDuration(1400).start()).start();
+                medallionWrap.addView(medallion,new FrameLayout.LayoutParams((int)(128*d),(int)(128*d),Gravity.CENTER));
+                LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams((int)(156*d),(int)(156*d));
+                card.addView(medallionWrap,mlp);
+                veilMedallion=medallion;
+                boolean reduceMotion=false;
+                try { reduceMotion = Settings.Global.getFloat(a.getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f; } catch (Exception ignored) {}
+                if (!reduceMotion) pulseHalo(halo);
                 TextView title=new TextView(a);
                 title.setText(str(a,"saad_lock_title","Locked with biometrics")); title.setTextSize(22f);
                 title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5241,6 +5264,7 @@ public final class SaadBiometricLockManager {
                 sub.setTextColor(Color.parseColor(dark?"#C9B8B2":"#6B565C")); sub.setGravity(Gravity.CENTER);
                 LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
                 slp.topMargin=(int)(8*d); card.addView(sub,slp);
+                veilSubtitle=sub;
                 FrameLayout.LayoutParams clp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,Gravity.CENTER);
                 int side=(int)(24*d); clp.leftMargin=side; clp.rightMargin=side;
                 root.addView(card,clp);
@@ -5272,7 +5296,18 @@ public final class SaadBiometricLockManager {
         });
     }
 
+    private static void pulseHalo(View halo) {
+        halo.animate().scaleX(1.08f).scaleY(1.08f).alpha(0.75f).setDuration(1300)
+            .withEndAction(() -> {
+                if (veil == null) return;
+                halo.animate().scaleX(0.97f).scaleY(0.97f).alpha(0.35f).setDuration(1300)
+                    .withEndAction(() -> { if (veil != null) pulseHalo(halo); }).start();
+            }).start();
+    }
+
     public static void promptUnlock(Activity a) {
+        if (promptShowing) return; // no duplicate taps while the system sheet is up
+        if (SystemClock.elapsedRealtime() < unlockCooldownUntilMs) return;
         prompt(a, str(a, "saad_lock_title", "Locked with biometrics"),
             str(a, "saad_lock_subtitle", "Verify to continue"), (ok, reason) -> {
                 if (ok) {
@@ -5285,7 +5320,24 @@ public final class SaadBiometricLockManager {
                     hideVeil(a);
                     event("appUnlocked");
                 }
-                // Cancel/failure: veil stays, Unlock button retries.
+                // Cancel/failure: veil stays, error shake + short cooldown,
+                // then tapping the icon retries.
+                unlockCooldownUntilMs = SystemClock.elapsedRealtime() + 1200;
+                a.runOnUiThread(() -> {
+                    if (veilSubtitle != null) veilSubtitle.setText(
+                        str(a, "saad_lock_retry", "Verification did not complete \u2014 tap the icon to try again"));
+                    if (veilMedallion != null) {
+                        veilMedallion.setAlpha(0.55f);
+                        veilMedallion.animate().translationX(14f).setDuration(70)
+                            .withEndAction(() -> veilMedallion.animate().translationX(-10f).setDuration(70)
+                            .withEndAction(() -> veilMedallion.animate().translationX(0f).setDuration(70).start()).start()).start();
+                        veilMedallion.postDelayed(() -> {
+                            if (veilMedallion != null) veilMedallion.setAlpha(1f);
+                            if (veilSubtitle != null) veilSubtitle.setText(
+                                str(a, "saad_lock_subtitle", "Tap the icon to unlock"));
+                        }, 1200);
+                    }
+                });
             });
     }
     public static void prompt(Activity a, String title, String subtitle, Callback cb) {
@@ -8630,22 +8682,22 @@ function writeAndroidResources() {
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
       general_channel: "SAAD notifications",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", widget_cfg_title: "Widget settings", widget_cfg_glass: "Glass style", widget_cfg_clear: "Clear", widget_cfg_frosted: "Frosted", widget_cfg_solid: "Crisp", widget_cfg_cover: "Cover image", widget_cfg_artwork_bg: "Artwork background", widget_cfg_show: "Show", widget_cfg_hide: "Hide", widget_cfg_reading_mode: "Reading layout (large)", widget_cfg_list: "Book list", widget_cfg_single: "Single book", widget_cfg_stats_focus: "Focus", widget_cfg_today: "Today", widget_cfg_streak: "Streak", widget_cfg_podcast_controls: "Playback controls", widget_cfg_save: "Save", widget_cfg_cancel: "Cancel", widget_best_streak: "Best", widget_min: "m", widget_last7: "Last 7 days", widget_sample_title: "Continue reading", widget_sample_subtitle: "Live preview", lock_title: "Locked with biometrics", lock_subtitle: "Tap the icon to unlock", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", widget_cfg_title: "Widget settings", widget_cfg_glass: "Glass style", widget_cfg_clear: "Clear", widget_cfg_frosted: "Frosted", widget_cfg_solid: "Crisp", widget_cfg_cover: "Cover image", widget_cfg_artwork_bg: "Artwork background", widget_cfg_show: "Show", widget_cfg_hide: "Hide", widget_cfg_reading_mode: "Reading layout (large)", widget_cfg_list: "Book list", widget_cfg_single: "Single book", widget_cfg_stats_focus: "Focus", widget_cfg_today: "Today", widget_cfg_streak: "Streak", widget_cfg_podcast_controls: "Playback controls", widget_cfg_save: "Save", widget_cfg_cancel: "Cancel", widget_best_streak: "Best", widget_min: "m", widget_last7: "Last 7 days", widget_sample_title: "Continue reading", widget_sample_subtitle: "Live preview", lock_title: "Locked with biometrics", lock_subtitle: "Tap the icon to unlock", lock_retry: "Verification did not complete — tap the icon to try again", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-ar": { language: "لغة الواجهة", system: "تلقائي (لغة الجهاز)",
       shortcut_library: "مكتبتي", shortcut_import_local: "افتح كتاباً من الجهاز",
       shortcut_continue_reading: "أكمل القراءة", shortcut_continue_listening: "أكمل الاستماع",
       general_channel: "إشعارات SAAD",
-      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في SAAD", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", widget_lbl_reading: "قراءة", widget_lbl_podcast: "استماع", widget_lbl_pages: "صفحات", widget_play: "تشغيل", widget_pause: "إيقاف مؤقت", widget_cfg_title: "ضبط الويدجت", widget_cfg_glass: "الشفافية", widget_cfg_clear: "شفاف", widget_cfg_frosted: "ضبابي", widget_cfg_solid: "أوضح", widget_cfg_cover: "صورة الغلاف", widget_cfg_artwork_bg: "خلفية الغلاف", widget_cfg_show: "إظهار", widget_cfg_hide: "إخفاء", widget_cfg_reading_mode: "عرض القراءة (الكبير)", widget_cfg_list: "قائمة كتب", widget_cfg_single: "كتاب واحد", widget_cfg_stats_focus: "التركيز", widget_cfg_today: "اليوم", widget_cfg_streak: "السلسلة", widget_cfg_podcast_controls: "أزرار التحكم", widget_cfg_save: "حفظ", widget_cfg_cancel: "إلغاء", widget_best_streak: "الأفضل", widget_min: "د", widget_last7: "آخر 7 أيام", widget_sample_title: "أكمل رحلتك في القراءة", widget_sample_subtitle: "معاينة حية", lock_title: "مغلق بالسمات الحيوية", lock_subtitle: "اضغط الأيقونة للفتح", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD", qs_tile_label: "أكمل في SAAD", process_text_label: "في SAAD" },
+      podcast_channel: "تشغيل البودكاست", podcast_rewind_15: "ترجيع 15 ثانية", podcast_forward_15: "تقديم 15 ثانية", podcast_sleep_timer: "مؤقت النوم", podcast_audio_error: "تعذر تشغيل الصوت حالياً", auto_root: "بودكاست صفقات كتابية", auto_continue: "أكمل الاستماع", auto_latest: "أحدث الحلقات", auto_shows: "البرامج", cast_connecting: "جاري الاتصال…", cast_connected: "متصل", cast_needs_internet: "البث يتطلب إنترنت", downloads_channel: "التنزيلات بالخلفية", reminders_channel: "تذكير ورد القراءة اليومي", download_done: "اكتمل التنزيل", download_pause: "إيقاف مؤقت", download_cancel: "إلغاء", reminder_title: "وردك اليومي", reminder_text: "وقت وردك اليومي", reminder_text_book: "وقت وردك اليومي — أكمل قراءة %1$s", reminder_continue: "أكمل القراءة", reminder_snooze: "غفوة 30 دقيقة", auto_downloaded: "المحمّلة أوفلاين" , widget_reading_name: "أكمل القراءة", widget_podcast_name: "مشغل البودكاست", widget_stats_name: "إحصائياتي في صفقات", widget_stats_title: "إحصائياتي اليوم", widget_streak: "أيام متتالية", widget_continue: "أكمل", widget_reading_empty: "ابدأ رحلتك القرائية في SAAD", widget_podcast_empty: "اختر حلقة بودكاست للاستماع", widget_lbl_reading: "قراءة", widget_lbl_podcast: "استماع", widget_lbl_pages: "صفحات", widget_play: "تشغيل", widget_pause: "إيقاف مؤقت", widget_cfg_title: "ضبط الويدجت", widget_cfg_glass: "الشفافية", widget_cfg_clear: "شفاف", widget_cfg_frosted: "ضبابي", widget_cfg_solid: "أوضح", widget_cfg_cover: "صورة الغلاف", widget_cfg_artwork_bg: "خلفية الغلاف", widget_cfg_show: "إظهار", widget_cfg_hide: "إخفاء", widget_cfg_reading_mode: "عرض القراءة (الكبير)", widget_cfg_list: "قائمة كتب", widget_cfg_single: "كتاب واحد", widget_cfg_stats_focus: "التركيز", widget_cfg_today: "اليوم", widget_cfg_streak: "السلسلة", widget_cfg_podcast_controls: "أزرار التحكم", widget_cfg_save: "حفظ", widget_cfg_cancel: "إلغاء", widget_best_streak: "الأفضل", widget_min: "د", widget_last7: "آخر 7 أيام", widget_sample_title: "أكمل رحلتك في القراءة", widget_sample_subtitle: "معاينة حية", lock_title: "مغلق بالسمات الحيوية", lock_subtitle: "اضغط الأيقونة للفتح", lock_retry: "لم يكتمل التحقق، اضغط الأيقونة للمحاولة مجدداً", lock_unlock: "فتح القفل", lock_cancel: "إلغاء", lock_enable_title: "أكّد هويتك لتفعيل قفل SAAD", lock_disable_title: "أكّد هويتك لإيقاف قفل SAAD", qs_tile_label: "أكمل في SAAD", process_text_label: "في SAAD" },
     "values-en": { language: "Interface language", system: "Automatic (device language)",
       shortcut_library: "My library", shortcut_import_local: "Open a book from device",
       shortcut_continue_reading: "Continue reading", shortcut_continue_listening: "Continue listening",
       general_channel: "SAAD notifications",
-      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", widget_cfg_title: "Widget settings", widget_cfg_glass: "Glass style", widget_cfg_clear: "Clear", widget_cfg_frosted: "Frosted", widget_cfg_solid: "Crisp", widget_cfg_cover: "Cover image", widget_cfg_artwork_bg: "Artwork background", widget_cfg_show: "Show", widget_cfg_hide: "Hide", widget_cfg_reading_mode: "Reading layout (large)", widget_cfg_list: "Book list", widget_cfg_single: "Single book", widget_cfg_stats_focus: "Focus", widget_cfg_today: "Today", widget_cfg_streak: "Streak", widget_cfg_podcast_controls: "Playback controls", widget_cfg_save: "Save", widget_cfg_cancel: "Cancel", widget_best_streak: "Best", widget_min: "m", widget_last7: "Last 7 days", widget_sample_title: "Continue reading", widget_sample_subtitle: "Live preview", lock_title: "Locked with biometrics", lock_subtitle: "Tap the icon to unlock", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
+      podcast_channel: "Podcast playback", podcast_rewind_15: "Rewind 15 seconds", podcast_forward_15: "Forward 15 seconds", podcast_sleep_timer: "Sleep timer", podcast_audio_error: "Could not play audio right now", auto_root: "SAAD Podcasts", auto_continue: "Continue listening", auto_latest: "Latest episodes", auto_shows: "Shows", cast_connecting: "Connecting…", cast_connected: "Connected", cast_needs_internet: "Casting needs an internet connection", downloads_channel: "Background downloads", reminders_channel: "Daily reading reminder", download_done: "Download complete", download_pause: "Pause", download_cancel: "Cancel", reminder_title: "Your daily reading", reminder_text: "Time for your daily reading", reminder_text_book: "Time for your daily reading — continue %1$s", reminder_continue: "Continue reading", reminder_snooze: "Snooze 30 minutes", auto_downloaded: "Downloaded offline" , widget_reading_name: "Continue reading", widget_podcast_name: "Podcast player", widget_stats_name: "My SAAD stats", widget_stats_title: "My stats today", widget_streak: "day streak", widget_continue: "Continue", widget_reading_empty: "Start your reading journey in SAAD", widget_podcast_empty: "Choose a podcast episode", widget_lbl_reading: "Reading", widget_lbl_podcast: "Audio", widget_lbl_pages: "Pages", widget_play: "Play", widget_pause: "Pause", widget_cfg_title: "Widget settings", widget_cfg_glass: "Glass style", widget_cfg_clear: "Clear", widget_cfg_frosted: "Frosted", widget_cfg_solid: "Crisp", widget_cfg_cover: "Cover image", widget_cfg_artwork_bg: "Artwork background", widget_cfg_show: "Show", widget_cfg_hide: "Hide", widget_cfg_reading_mode: "Reading layout (large)", widget_cfg_list: "Book list", widget_cfg_single: "Single book", widget_cfg_stats_focus: "Focus", widget_cfg_today: "Today", widget_cfg_streak: "Streak", widget_cfg_podcast_controls: "Playback controls", widget_cfg_save: "Save", widget_cfg_cancel: "Cancel", widget_best_streak: "Best", widget_min: "m", widget_last7: "Last 7 days", widget_sample_title: "Continue reading", widget_sample_subtitle: "Live preview", lock_title: "Locked with biometrics", lock_subtitle: "Tap the icon to unlock", lock_retry: "Verification did not complete — tap the icon to try again", lock_unlock: "Unlock", lock_cancel: "Cancel", lock_enable_title: "Confirm to enable SAAD lock", lock_disable_title: "Confirm to disable SAAD lock", qs_tile_label: "Continue in SAAD", process_text_label: "In SAAD" },
     "values-tr": { language: "Arayüz dili", system: "Otomatik (cihaz dili)",
       shortcut_library: "Kütüphanem", shortcut_import_local: "Cihazdan kitap aç",
       shortcut_continue_reading: "Okumaya devam et", shortcut_continue_listening: "Dinlemeye devam et",
       general_channel: "SAAD bildirimleri",
-      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", widget_lbl_reading: "Okuma", widget_lbl_podcast: "Ses", widget_lbl_pages: "Sayfa", widget_play: "Oynat", widget_pause: "Duraklat", widget_cfg_title: "Widget ayarları", widget_cfg_glass: "Cam görünümü", widget_cfg_clear: "Şeffaf", widget_cfg_frosted: "Buzlu", widget_cfg_solid: "Dolgun", widget_cfg_cover: "Kapak görseli", widget_cfg_artwork_bg: "Kapak arka planı", widget_cfg_show: "Göster", widget_cfg_hide: "Gizle", widget_cfg_reading_mode: "Okuma düzeni (büyük)", widget_cfg_list: "Kitap listesi", widget_cfg_single: "Tek kitap", widget_cfg_stats_focus: "Odak", widget_cfg_today: "Bugün", widget_cfg_streak: "Seri", widget_cfg_podcast_controls: "Oynatma düğmeleri", widget_cfg_save: "Kaydet", widget_cfg_cancel: "İptal", widget_best_streak: "En iyi", widget_min: "dk", widget_last7: "Son 7 gün", widget_sample_title: "Okumaya devam et", widget_sample_subtitle: "Canlı önizleme", lock_title: "Biyometri ile kilitli", lock_subtitle: "Açmak için simgeye dokunun", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın", qs_tile_label: "SAAD'da devam et", process_text_label: "SAAD'da" }
+      podcast_channel: "Podcast oynatma", podcast_rewind_15: "15 saniye geri sar", podcast_forward_15: "15 saniye ileri sar", podcast_sleep_timer: "Uyku zamanlayıcısı", podcast_audio_error: "Ses şu anda oynatılamadı", auto_root: "SAAD Podcast", auto_continue: "Dinlemeye devam et", auto_latest: "Son bölümler", auto_shows: "Programlar", cast_connecting: "Bağlanıyor…", cast_connected: "Bağlı", cast_needs_internet: "Yayın internet gerektirir", downloads_channel: "Arka planda indirmeler", reminders_channel: "Günlük okuma hatırlatması", download_done: "İndirme tamamlandı", download_pause: "Duraklat", download_cancel: "İptal", reminder_title: "Günlük okuman", reminder_text: "Günlük okuma zamanı", reminder_text_book: "Günlük okuma zamanı — %1$s okumaya devam et", reminder_continue: "Okumaya devam et", reminder_snooze: "30 dakika ertele", auto_downloaded: "Çevrimdışı indirilenler" , widget_reading_name: "Okumaya devam et", widget_podcast_name: "Podcast oynatıcı", widget_stats_name: "SAAD istatistiklerim", widget_stats_title: "Bugünkü istatistiklerim", widget_streak: "gün üst üste", widget_continue: "Devam et", widget_reading_empty: "SAAD okuma yolculuğuna başla", widget_podcast_empty: "Bir podcast bölümü seç", widget_lbl_reading: "Okuma", widget_lbl_podcast: "Ses", widget_lbl_pages: "Sayfa", widget_play: "Oynat", widget_pause: "Duraklat", widget_cfg_title: "Widget ayarları", widget_cfg_glass: "Cam görünümü", widget_cfg_clear: "Şeffaf", widget_cfg_frosted: "Buzlu", widget_cfg_solid: "Dolgun", widget_cfg_cover: "Kapak görseli", widget_cfg_artwork_bg: "Kapak arka planı", widget_cfg_show: "Göster", widget_cfg_hide: "Gizle", widget_cfg_reading_mode: "Okuma düzeni (büyük)", widget_cfg_list: "Kitap listesi", widget_cfg_single: "Tek kitap", widget_cfg_stats_focus: "Odak", widget_cfg_today: "Bugün", widget_cfg_streak: "Seri", widget_cfg_podcast_controls: "Oynatma düğmeleri", widget_cfg_save: "Kaydet", widget_cfg_cancel: "İptal", widget_best_streak: "En iyi", widget_min: "dk", widget_last7: "Son 7 gün", widget_sample_title: "Okumaya devam et", widget_sample_subtitle: "Canlı önizleme", lock_title: "Biyometri ile kilitli", lock_subtitle: "Açmak için simgeye dokunun", lock_retry: "Doğrulama tamamlanmadı — yeniden denemek için simgeye dokunun", lock_unlock: "Kilidi aç", lock_cancel: "Vazgeç", lock_enable_title: "SAAD kilidini açmak için onaylayın", lock_disable_title: "SAAD kilidini kapatmak için onaylayın", qs_tile_label: "SAAD'da devam et", process_text_label: "SAAD'da" }
   };
   for (const stale of ["values-es", "values-fr", "values-zh-rCN"]) {
     fs.rmSync(path.join(RES_DIR, stale), { recursive: true, force: true });
@@ -8721,7 +8773,7 @@ function writeAndroidResources() {
       saad_widget_last7: strings.widget_last7,
       saad_widget_sample_title: strings.widget_sample_title,
       saad_widget_sample_subtitle: strings.widget_sample_subtitle,
-      saad_lock_title: strings.lock_title, saad_lock_subtitle: strings.lock_subtitle,
+      saad_lock_title: strings.lock_title, saad_lock_subtitle: strings.lock_subtitle, saad_lock_retry: strings.lock_retry,
       saad_lock_unlock: strings.lock_unlock, saad_lock_cancel: strings.lock_cancel,
       saad_lock_enable_title: strings.lock_enable_title,
       saad_lock_disable_title: strings.lock_disable_title,

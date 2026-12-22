@@ -696,6 +696,7 @@ export function renderLoginPage(container) {
           <button type="button" class="footer-link-btn auth-terms-link" data-open-terms="privacy">${escapeHtml(g.privacy)}</button>
         </span>
       </label>
+      <p class="auth-terms-error hidden" id="auth-terms-error" role="alert" aria-live="polite"></p>
       ${signedIn ? `
       <button type="button" id="btn-auth-accept-terms" class="btn btn-primary btn-lg btn-block">
         <i data-lucide="check"></i>
@@ -757,12 +758,31 @@ export function renderLoginPage(container) {
   const resetBtn = container.querySelector("#btn-auth-reset");
 
   const termsCheck = container.querySelector("#auth-terms-check");
+  const termsCard = container.querySelector(".auth-terms-row");
+  const termsError = container.querySelector("#auth-terms-error");
+  // Gemini Neon spec: entry buttons look disabled until consent; tapping
+  // them shakes the consent card and shows an error line instead.
+  const syncConsentState = () => {
+    const ok = Boolean(termsCheck?.checked);
+    container.querySelectorAll("[data-entry-mode], #btn-auth-google, #btn-auth-accept-terms, #btn-auth-email-submit")
+      .forEach((b) => { b.classList.toggle("is-awaiting-consent", !ok); b.setAttribute("aria-disabled", String(!ok)); });
+    termsCard?.classList.toggle("is-consented", ok);
+    if (ok && termsError) { termsError.textContent = ""; termsError.classList.add("hidden"); }
+  };
   const requireTerms = () => {
     if (termsCheck?.checked) return true;
-    showToast(g.needAgree, "warning");
-    termsCheck?.focus();
+    if (termsError) { termsError.textContent = g.needAgree; termsError.classList.remove("hidden"); }
+    if (termsCard) {
+      termsCard.classList.remove("is-shaking");
+      void termsCard.offsetWidth; // restart the shake animation
+      termsCard.classList.add("is-shaking");
+      termsCard.addEventListener("animationend", () => termsCard.classList.remove("is-shaking"), { once: true });
+    }
+    termsCheck?.focus({ preventScroll: true });
     return false;
   };
+  termsCheck?.addEventListener("change", syncConsentState);
+  syncConsentState();
   container.querySelectorAll("[data-open-terms]").forEach((b) =>
     b.addEventListener("click", (e) => { e.preventDefault(); openOfficialPage(b.dataset.openTerms); }));
   container.querySelector("#btn-auth-accept-terms")?.addEventListener("click", () => {
@@ -784,6 +804,7 @@ export function renderLoginPage(container) {
     chip.addEventListener("click", () => setAuthMode(chip.getAttribute("data-auth-mode"))));
   container.querySelectorAll("[data-entry-mode]").forEach((btn) =>
     btn.addEventListener("click", () => {
+      if (!requireTerms()) return;
       setAuthMode(btn.getAttribute("data-entry-mode"));
       container.querySelector("#auth-email")?.focus({ preventScroll: false });
     }));
@@ -2432,10 +2453,14 @@ async function enforceBiometricLockIfNeeded() {
   lockAppUi();
 
   return new Promise((resolve) => {
+    let verifying = false; // no duplicate taps while the system sheet is up
     const attemptUnlock = async () => {
+      if (verifying) return;
+      verifying = true;
       try {
         els.btnBioUnlock.disabled = true;
         els.btnBioUnlock.setAttribute("aria-busy", "true");
+        els.btnBioUnlock.classList.remove("is-error", "is-cooldown");
         els.btnBioUnlock.classList.add("is-verifying");
         if (els.bioMsg) els.bioMsg.textContent = "جارٍ التحقق...";
         await Biometrics.authenticate("app", "مغلق بالسمات الحيوية");
@@ -2443,8 +2468,14 @@ async function enforceBiometricLockIfNeeded() {
         showToast("تم فتح SAAD بنجاح.", "success", 1800);
         resolve(true);
       } catch (_) {
+        // Error shake, then a short cooldown so taps cannot spam the prompt.
+        els.btnBioUnlock.classList.add("is-error", "is-cooldown");
         els.bioMsg.textContent = "لم يكتمل التحقق، اضغط الأيقونة للمحاولة مجدداً.";
+        await new Promise((r) => setTimeout(r, 1200));
+        els.btnBioUnlock.classList.remove("is-error", "is-cooldown");
+        if (els.bioMsg) els.bioMsg.textContent = "اضغط الأيقونة للفتح";
       } finally {
+        verifying = false;
         els.btnBioUnlock.disabled = false;
         els.btnBioUnlock.removeAttribute("aria-busy");
         els.btnBioUnlock.classList.remove("is-verifying");
