@@ -3946,6 +3946,14 @@
     "audio_novel_term": "رواية صوتية",
     "audio_books_term": "كتب مسموعة",
     "sub_expiring_soon_renew": "اشتراكك يقترب من الانتهاء — جدّده حتى لا ينقطع وصولك.",
-    "sub_expiring_soon": "اشتراكك يقترب من الانتهاء"
+    "sub_expiring_soon": "اشتراكك يقترب من الانتهاء",
+    "my_package": "باقتي",
+    "days_remaining": "يوم متبقٍ",
+    "full_access_house": "وصول كامل — إدارة الدار",
+    "no_expiry": "بلا تاريخ انتهاء",
+    "tap_package_details": "اضغط لعرض كل بيانات الباقة",
+    "subscribed_on": "اشتركت في",
+    "package_duration": "مدة الباقة",
+    "full_access_no_package": "وصول كامل بحكم إدارة الدار، بلا باقة ولا تاريخ انتهاء."
   }
 }

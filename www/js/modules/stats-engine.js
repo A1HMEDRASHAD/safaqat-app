@@ -511,11 +511,11 @@ function ensureFlameStyle() {
      never pale grey or blue. */
   st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1,1) rotate(-1.6deg)}30%{transform:scale(1.04,1.09) rotate(1.2deg)}55%{transform:scale(.98,1.03) rotate(-.6deg)}78%{transform:scale(1.05,1.11) rotate(1.8deg)}}
   @keyframes saadFlameGlow{0%,100%{filter:drop-shadow(0 0 5px rgba(236,107,126,.75)) drop-shadow(0 5px 12px rgba(196,50,75,.55))}50%{filter:drop-shadow(0 0 10px rgba(236,107,126,.95)) drop-shadow(0 7px 18px rgba(158,27,50,.7))}}
-  @keyframes saadEmberGlow{0%,100%{transform:scale(1,1);filter:drop-shadow(0 0 3px rgba(196,50,75,.45))}50%{transform:scale(1.02,1.04);filter:drop-shadow(0 0 7px rgba(196,50,75,.7))}}
+  @keyframes saadEmberGlow{0%,100%{transform:scale(1,1);filter:drop-shadow(0 0 5px rgba(236,107,126,.8)) drop-shadow(0 4px 10px rgba(196,50,75,.55))}50%{transform:scale(1.03,1.06);filter:drop-shadow(0 0 9px rgba(236,107,126,.95)) drop-shadow(0 6px 14px rgba(158,27,50,.65))}}
   .saad-flame-lit svg{animation:saadFlameFlicker 1.45s ease-in-out infinite,saadFlameGlow 1.45s ease-in-out infinite;transform-origin:50% 88%;will-change:transform,filter}
-  .saad-flame-ember svg{animation:saadEmberGlow 3.2s ease-in-out infinite;transform-origin:50% 88%;opacity:.82}
-  .saad-flame-frozen svg{animation:saadEmberGlow 4s ease-in-out infinite;transform-origin:50% 88%;opacity:.72}
-  .saad-flame-dim svg{animation:saadEmberGlow 3.6s ease-in-out infinite;transform-origin:50% 88%;opacity:.66}
+  .saad-flame-ember svg{animation:saadEmberGlow 3.2s ease-in-out infinite;transform-origin:50% 88%;opacity:.96}
+  .saad-flame-frozen svg{animation:saadEmberGlow 4s ease-in-out infinite;transform-origin:50% 88%;opacity:.92}
+  .saad-flame-dim svg{animation:saadEmberGlow 3.6s ease-in-out infinite;transform-origin:50% 88%;opacity:.94}
   @media (prefers-reduced-motion:reduce){.saad-flame-lit svg,.saad-flame-ember svg,.saad-flame-frozen svg,.saad-flame-dim svg{animation:none}}`;
   document.head.appendChild(st);
 }

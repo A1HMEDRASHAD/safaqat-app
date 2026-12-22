@@ -3946,6 +3946,14 @@
     "audio_novel_term": "Audio novel",
     "audio_books_term": "Audiobooks",
     "sub_expiring_soon_renew": "Your subscription is expiring soon — renew it so your access is not interrupted.",
-    "sub_expiring_soon": "Your subscription is expiring soon"
+    "sub_expiring_soon": "Your subscription is expiring soon",
+    "my_package": "My package",
+    "days_remaining": "days left",
+    "full_access_house": "Full access — house management",
+    "no_expiry": "No expiry date",
+    "tap_package_details": "Tap to see all package details",
+    "subscribed_on": "Subscribed on",
+    "package_duration": "Package duration",
+    "full_access_no_package": "Full access as house management, with no package or expiry date."
   }
 }

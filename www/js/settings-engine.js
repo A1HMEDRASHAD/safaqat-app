@@ -885,9 +885,6 @@ function organizeSettingsCategories(container, activeProfile) {
   const rowByPage = (pg) => rows.find((r) => r.dataset.setPage === pg);
   const slot = (id) => { const d = document.createElement("div"); d.id = id; return d; };
   const cats = [
-    ...(container.dataset.me === "1"
-      ? [["stats", "flame", "إحصائياتي وشعلتي", "تقدمك وهدفك اليومي وسلسلة قراءتك", [rowById("btn-me-stats")]]]
-      : []),
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
@@ -974,6 +971,11 @@ export async function renderSettings(container, ctx, params, opts = {}) {
   const subExpMs = subscriptionExpiresAtMs();
   const subDaysLeft = subExpMs ? Math.max(0, Math.ceil((subExpMs - Date.now()) / 86400000)) : null;
   const subExpiringSoon = subDaysLeft !== null && subDaysLeft <= 7;
+  const subDoc = Store.subscription || null;
+  const pkgDoc = Store.packageLimits || null;
+  const privilegedAccess = Boolean(Store.roles.isDeveloper || Store.roles.isAdmin || Store.roles.isStaff);
+  const packageDisplayName = pkgDoc?.name || subDoc?.packageName || (privilegedAccess ? "وصول كامل — إدارة الدار" : "عضوية مجانية");
+  const packageStartedTxt = subDoc ? formatExpiryArabic(subDoc.createdAt || subDoc.activatedAt || subDoc.purchasedAt || "") : "";
 
   const refreshSettings = () => renderSettings(container, ctx, params, opts);
 
@@ -1085,6 +1087,24 @@ export async function renderSettings(container, ctx, params, opts = {}) {
           `
           }
         </div>
+      </section>
+
+      <!-- بطاقة باقتي البارزة: الاسم من الكنترول وعدّاد الأيام -->
+      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div class="section-title-group">
+            <i data-lucide="crown" class="section-title-icon"></i>
+            <h2 class="section-title">باقتي</h2>
+          </div>
+        </div>
+        <button type="button" id="btn-me-package" style="display:flex;align-items:center;gap:16px;width:100%;text-align:start;background:linear-gradient(150deg,rgba(196,50,75,.14),rgba(196,50,75,.04));border:1px solid rgba(196,50,75,.35);border-radius:18px;padding:16px;cursor:pointer;font:inherit;color:inherit;">
+          <span style="flex:1;min-width:0;">
+            <strong style="display:block;font-size:1.08rem;">${ctx.escapeHtml(packageDisplayName)}</strong>
+            <small style="display:block;color:var(--text-secondary);margin-top:4px;line-height:1.7;">${subExpiryTxt ? `ينتهي في ${ctx.escapeHtml(subExpiryTxt)}` : privilegedAccess && !subDoc ? "بلا تاريخ انتهاء" : "اضغط لعرض كل بيانات الباقة"}${subExpiringSoon ? ` • <span style="color:var(--danger,#B3261E);font-weight:700;">اشتراكك يقترب من الانتهاء</span>` : ""}</small>
+          </span>
+          ${subDaysLeft !== null ? `<span style="text-align:center;flex:0 0 auto;"><strong style="display:block;font-size:1.9rem;line-height:1;color:${subExpiringSoon ? "var(--danger,#B3261E)" : "var(--sfq-brand,#C4324B)"};">${subDaysLeft}</strong><small style="color:var(--text-secondary);">يوم متبقٍ</small></span>` : ""}
+          <i data-lucide="chevron-left" style="color:var(--text-muted);flex:0 0 auto;"></i>
+        </button>
       </section>
 
       ${
@@ -1487,7 +1507,7 @@ export async function renderSettings(container, ctx, params, opts = {}) {
     openEditAccountSheet(ctx, refreshSettings);
   });
   container.querySelector("#btn-set-author-portal")?.addEventListener("click", () => ctx.navigate("my-works"));
-  container.querySelector("#btn-acct-subscription")?.addEventListener("click", () => {
+  container.querySelectorAll("#btn-acct-subscription, #btn-me-package").forEach((b) => b.addEventListener("click", () => {
     const sub = Store.subscription || {};
     const expMs = subscriptionExpiresAtMs();
     const daysLeft = expMs ? Math.max(0, Math.ceil((expMs - Date.now()) / 86400000)) : null;
@@ -1496,7 +1516,12 @@ export async function renderSettings(container, ctx, params, opts = {}) {
       icon: "crown",
       bodyHtml: `
         <div style="display:flex;flex-direction:column;gap:10px;font-size:0.9rem;line-height:1.8;">
-          <p style="margin:0;"><strong>الباقة:</strong> ${ctx.escapeHtml(sub.packageName || "الاشتراك المميز")}</p>
+          <p style="margin:0;"><strong>الباقة:</strong> ${ctx.escapeHtml(packageDisplayName)}</p>
+          ${packageStartedTxt ? `<p style="margin:0;"><strong>اشتركت في:</strong> ${ctx.escapeHtml(packageStartedTxt)}</p>` : ""}
+          ${pkgDoc?.durationDays ? `<p style="margin:0;"><strong>مدة الباقة:</strong> ${ctx.escapeHtml(String(pkgDoc.durationDays))} يوم</p>` : ""}
+          ${pkgDoc?.price ? `<p style="margin:0;"><strong>السعر:</strong> ${ctx.escapeHtml(String(pkgDoc.price))}${pkgDoc.currency ? ` ${ctx.escapeHtml(String(pkgDoc.currency))}` : ""}</p>` : ""}
+          ${(sub.maxDevicesOverride || sub.maxDevices || pkgDoc?.maxDevices) ? `<p style="margin:0;"><strong>الأجهزة:</strong> ${ctx.escapeHtml(String(sub.maxDevicesOverride || sub.maxDevices || pkgDoc.maxDevices))}</p>` : ""}
+          ${privilegedAccess && !subDoc ? `<p style="margin:0;">وصول كامل بحكم إدارة الدار، بلا باقة ولا تاريخ انتهاء.</p>` : ""}
           ${subExpiryTxt ? `<p style="margin:0;"><strong>ينتهي في:</strong> ${ctx.escapeHtml(subExpiryTxt)}${daysLeft !== null ? ` — باقي لك <strong>${daysLeft}</strong> يوم` : ""}</p>` : ""}
           ${daysLeft !== null && daysLeft <= 7 ? `<p style="margin:0;color:var(--danger,#B3261E);font-weight:700;">اشتراكك يقترب من الانتهاء — جدّده حتى لا ينقطع وصولك.</p>` : ""}
           <p style="margin:0;"><strong>مزايا اشتراكك:</strong></p>
@@ -1508,7 +1533,7 @@ export async function renderSettings(container, ctx, params, opts = {}) {
           </ul>
         </div>`
     });
-  });
+  }));
 
   // التبديل بين الملفات العائلية مع التحقق من PIN
   container.querySelectorAll("[data-switch-profile]").forEach((tile) => {
