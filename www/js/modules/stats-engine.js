@@ -14,7 +14,12 @@ export const STATS_MSG = {
   last7: "آخر ٧ أيام", addWidget: "أضف الويدجت للشاشة الرئيسية",
   widgetReading: "أكمل القراءة", widgetPodcast: "مشغل البودكاست",
   widgetStats: "إحصائياتي في صفقات", totalReading: "إجمالي القراءة",
-  totalListening: "إجمالي الاستماع"
+  totalListening: "إجمالي الاستماع",
+  flameStreak: "شعلة الاستمرارية", totalDays: "يوم نشاط إجمالاً",
+  points: "نقطة", freezes: "تجميد متاح", frozenUsed: "حمت التجميدة سلسلتك",
+  todayDone: "أنجزت اليوم، الشعلة مشتعلة", todayPending: "اقرأ أو استمع اليوم لتشعل الشعلة",
+  flexibleGoal: "حدّ اليوم المرن", buyFreeze: "تجميدة بـ100 نقطة",
+  freezeHint: "التجميدة تحمي سلسلتك إن فاتك يوم، وتُكتسب كل 7 أيام متتالية"
 };
 const LABELS = {
   ar: STATS_MSG,
@@ -24,14 +29,24 @@ const LABELS = {
     last7: "Last 7 days", addWidget: "Add widget to home screen",
     widgetReading: "Continue reading", widgetPodcast: "Podcast player",
     widgetStats: "My SAAD stats", totalReading: "Total reading",
-    totalListening: "Total listening" },
+    totalListening: "Total listening",
+    flameStreak: "Streak flame", totalDays: "total active days",
+    points: "points", freezes: "freezes ready", frozenUsed: "A freeze saved your streak",
+    todayDone: "Done today, flame is lit", todayPending: "Read or listen today to light the flame",
+    flexibleGoal: "Flexible daily minimum", buyFreeze: "Freeze for 100 points",
+    freezeHint: "A freeze protects your streak if you miss a day; earn one every 7-day streak" },
   tr: { today: "Bugünkü istatistiklerim", goal: "Günlük hedef", minutes: "dk",
     readingToday: "Bugün okuma", podcastToday: "Bugün podcast",
     pagesToday: "Bugün sayfa", streak: "gün üst üste", bestStreak: "En iyi seri",
     last7: "Son 7 gün", addWidget: "Ana ekrana widget ekle",
     widgetReading: "Okumaya devam et", widgetPodcast: "Podcast oynatıcı",
     widgetStats: "SAAD istatistiklerim", totalReading: "Toplam okuma",
-    totalListening: "Toplam dinleme" }
+    totalListening: "Toplam dinleme",
+    flameStreak: "Seri alevi", totalDays: "toplam aktif gün",
+    points: "puan", freezes: "dondurma hazır", frozenUsed: "Dondurma serini korudu",
+    todayDone: "Bugün tamam, alev yanıyor", todayPending: "Alevi yakmak için bugün oku veya dinle",
+    flexibleGoal: "Esnek günlük alt sınır", buyFreeze: "100 puana dondurma",
+    freezeHint: "Dondurma bir gün kaçırırsan serini korur; her 7 günlük seride kazanılır" }
 };
 const KEY = "saad_stats_engine_v1";
 const GOALS = [10, 15, 20, 30, 45, 60];
@@ -152,6 +167,11 @@ export function migrateStats(existing, legacy = {}) {
     totalPages: num(s.totalPages),
     episodesCompleted: num(s.episodesCompleted),
     bestStreakDays: Math.max(num(s.bestStreakDays), num(legacy.streakDays)),
+    streakThresholdMin: [3, 5, 10, 20].includes(Number(s.streakThresholdMin)) ? Number(s.streakThresholdMin) : 3,
+    freezesAvailable: s.freezesAvailable == null ? 1 : Math.min(3, num(s.freezesAvailable)),
+    frozenDays: Array.isArray(s.frozenDays) ? s.frozenDays.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-60) : [],
+    freezeMilestones: Array.isArray(s.freezeMilestones) ? s.freezeMilestones.map(num) : [],
+    pointsSpent: num(s.pointsSpent),
     lastNativeSeq: num(s.lastNativeSeq),
     migratedAt: s.migratedAt || Date.now()
   };
@@ -166,13 +186,15 @@ export function computeSummary(s, today = dayKey()) {
   const podcastToday = Math.floor(num(t.podcastSec) / 60);
   const totalToday = readingToday + podcastToday;
   const goal = Number(s.dailyGoalMinutes) || 20;
+  const thresholdSec = ([3, 5, 10, 20].includes(Number(s.streakThresholdMin)) ? Number(s.streakThresholdMin) : 3) * 60;
   const active = (key) => {
     const d = s.days[key];
-    return d && (num(d.readingSec) + num(d.podcastSec)) >= 180;
+    return d && ((num(d.readingSec) + num(d.podcastSec)) >= thresholdSec || num(d.pages) >= 5);
   };
+  const frozen = new Set(Array.isArray(s.frozenDays) ? s.frozenDays : []);
   let current = 0;
-  let cursor = active(today) ? today : shiftDay(today, -1);
-  while (active(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
+  let cursor = (active(today) || frozen.has(today)) ? today : shiftDay(today, -1);
+  while (active(cursor) || frozen.has(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
   if (!current && s.legacy.lastActiveDate >= shiftDay(today, -1)) {
     current = num(s.legacy.streakDays);
   }
@@ -201,7 +223,18 @@ export function computeSummary(s, today = dayKey()) {
     totalListeningMinutes: num(s.legacy.listeningMinutes) + sumMin("podcastSec"),
     totalPages: num(s.totalPages),
     booksCompleted: num(s.legacy.booksCompleted),
-    episodesCompleted: num(s.episodesCompleted)
+    episodesCompleted: num(s.episodesCompleted),
+    streakThresholdMin: thresholdSec / 60,
+    todayActive: Boolean(active(today)),
+    totalActiveDays: Object.keys(s.days).filter((k) => active(k)).length,
+    freezesAvailable: Math.min(3, num(s.freezesAvailable)),
+    frozenDays: [...frozen],
+    points: Math.max(0, Object.entries(s.days).reduce((sum, [key, d]) => {
+      const mins = Math.floor((num(d.readingSec) + num(d.podcastSec)) / 60);
+      return sum + (active(key) ? 10 : 0) + Math.min(mins, 60) + Math.min(num(d.pages) * 2, 40) + (mins >= goal ? 20 : 0);
+    }, 0) - num(s.pointsSpent)),
+    pointsToday: (active(today) ? 10 : 0) + Math.min(totalToday, 60)
+      + Math.min(num(t.pages) * 2, 40) + (totalToday >= goal ? 20 : 0)
   };
 }
 function load() {
@@ -214,7 +247,33 @@ function load() {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
 }
+/* Duolingo-style freeze: a missed yesterday is auto-frozen (once) when a
+   freeze is available and a live streak would otherwise break; a new
+   freeze is earned at each 7-day milestone (max 3 held). */
+export function reconcileStreak(s, today = dayKey()) {
+  if (!s || typeof s !== "object") return s;
+  s.frozenDays = Array.isArray(s.frozenDays) ? s.frozenDays : [];
+  s.freezeMilestones = Array.isArray(s.freezeMilestones) ? s.freezeMilestones : [];
+  if (s.freezesAvailable == null) s.freezesAvailable = 1;
+  const thresholdSec = ([3, 5, 10, 20].includes(Number(s.streakThresholdMin)) ? Number(s.streakThresholdMin) : 3) * 60;
+  const active = (key) => { const d = s.days?.[key]; return d && ((num(d.readingSec) + num(d.podcastSec)) >= thresholdSec || num(d.pages) >= 5); };
+  const yesterday = shiftDay(today, -1);
+  if (!active(yesterday) && !s.frozenDays.includes(yesterday)
+      && (active(shiftDay(today, -2)) || s.frozenDays.includes(shiftDay(today, -2)))
+      && num(s.freezesAvailable) > 0) {
+    s.frozenDays.push(yesterday);
+    s.freezesAvailable = num(s.freezesAvailable) - 1;
+  }
+  const summary = computeSummary(s, today);
+  const milestone = Math.floor(summary.currentStreakDays / 7) * 7;
+  if (milestone >= 7 && !s.freezeMilestones.includes(milestone)) {
+    s.freezeMilestones.push(milestone);
+    s.freezesAvailable = Math.min(3, num(s.freezesAvailable) + 1);
+  }
+  return s;
+}
 function publish() {
+  reconcileStreak(state);
   const summary = computeSummary(state);
   state.bestStreakDays = summary.bestStreakDays;
   // Keep the legacy Store.stats in step (totals only grow, never reset).
@@ -229,6 +288,7 @@ function publish() {
   AppEventBus.emit(APP_EVENTS.STATS_UPDATED, summary);
   scheduleWidgetSync(summary);
   renderIntoSettings(summary);
+  renderHomeFlame(summary);
   return summary;
 }
 function scheduleWidgetSync(summary) {
@@ -368,6 +428,72 @@ function renderIntoSettings(summary) {
       NativeAndroidBridge.widgetsRequestPin(b.dataset.pinWidget).catch(() => {})));
 }
 
+const FLAME_SVG = `<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><defs><linearGradient id="saadFlameG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#C4324B"/><stop offset=".55" stop-color="#F97316"/><stop offset="1" stop-color="#FBBF24"/></linearGradient></defs><path fill="url(#saadFlameG)" d="M12 2.5c.6 3.2-.7 4.9-2 6.6C8.7 10.8 7.5 12.3 7.5 14.6a4.6 4.6 0 0 0 9.2 0c0-1.5-.7-2.7-1.5-3.9-.3 1-.9 1.7-1.8 2.1.4-2.9-.2-6.8-1.4-10.3zM12 21.5a6.9 6.9 0 0 1-6.9-6.9c0-2.9 1.6-5 3-6.9C9.7 5.6 11 3.9 11 1.6c2.9 1.9 4.4 4.4 4.7 7 .8-.5 1.4-1.2 1.9-2.2 1.2 1.9 1.9 4 1.9 6.2A7.5 7.5 0 0 1 12 21.5z" opacity=".96"/></svg>`;
+function ensureFlameStyle() {
+  if (document.getElementById("saad-flame-style")) return;
+  const st = document.createElement("style");
+  st.id = "saad-flame-style";
+  st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1) rotate(-1.5deg)}50%{transform:scale(1.07) rotate(1.5deg)}}
+  .saad-flame-lit svg{animation:saadFlameFlicker 1.6s ease-in-out infinite;transform-origin:50% 85%;filter:drop-shadow(0 6px 14px rgba(249,115,22,.45))}
+  .saad-flame-dim svg{filter:grayscale(.85);opacity:.45}
+  @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
+  document.head.appendChild(st);
+}
+function renderHomeFlame(summary) {
+  const greet = document.querySelector(".greeting-strip");
+  if (!greet) return;
+  ensureFlameStyle();
+  let host = document.querySelector(".saad-flame-card");
+  if (!host) {
+    host = document.createElement("section");
+    host.className = "saad-flame-card glass-card";
+    greet.insertAdjacentElement("afterend", host);
+  }
+  const m = LABELS[locale()];
+  const lit = summary.todayActive || summary.currentStreakDays > 0;
+  const week = summary.last7Days.map((d) => {
+    const frozenDay = summary.frozenDays.includes(d.date);
+    const on = d.totalMinutes >= summary.streakThresholdMin || frozenDay;
+    return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#F97316,#C4324B)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? "✓" : "·"}</span>`;
+  }).join("");
+  const chips = [3, 5, 10, 20].map((g) =>
+    `<button type="button" data-flame-threshold="${g}" style="min-height:40px;padding:5px 13px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid ${g === summary.streakThresholdMin ? "transparent" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.streakThresholdMin ? "linear-gradient(150deg,#F97316,#C4324B)" : "var(--glass-bg,transparent)"};color:${g === summary.streakThresholdMin ? "#FFF8F4" : "inherit"}">${g} ${m.minutes}</button>`).join(" ");
+  host.setAttribute("style", "margin:0 0 14px;padding:18px;border-radius:26px;background:var(--glass-bg,rgba(255,255,255,.55));backdrop-filter:blur(20px) saturate(1.45);-webkit-backdrop-filter:blur(20px) saturate(1.45);border:1px solid var(--glass-border,rgba(249,115,22,.30));box-shadow:0 16px 38px rgba(33,20,23,.12),inset 0 1px 0 rgba(255,255,255,.5)");
+  host.innerHTML = `
+    <div style="display:flex;align-items:center;gap:16px">
+      <div class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="flex:0 0 auto;text-align:center">${FLAME_SVG}
+        <div style="font-size:26px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</div></div>
+      <div style="flex:1;min-width:0">
+        <strong style="font-size:18px;font-family:var(--sfq-font-heading,inherit)">${m.flameStreak}</strong>
+        <div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${summary.todayActive ? m.todayDone : m.todayPending}</div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${week}</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-weight:700">
+      <span>${summary.totalActiveDays} ${m.totalDays}</span>
+      <span>${summary.points} ${m.points}</span>
+      <span>${summary.freezesAvailable} ${m.freezes}</span>
+      <span>${m.bestStreak}: ${summary.bestStreakDays}</span>
+    </div>
+    <div style="height:8px;border-radius:99px;background:rgba(249,115,22,.18);overflow:hidden;margin:12px 0 6px">
+      <div style="height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B)"></div></div>
+    <div style="color:var(--sfq-text-secondary,#5E4A4F);font-size:13.5px">${m.today}: ${summary.totalMinutesToday} / ${summary.dailyGoalMinutes} ${m.minutes} · +${summary.pointsToday} ${m.points}</div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span style="font-weight:700">${m.flexibleGoal}:</span>${chips}
+      <button type="button" data-flame-buy-freeze ${summary.points >= 100 && summary.freezesAvailable < 3 ? "" : "disabled"} style="min-height:40px;padding:5px 14px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid rgba(56,189,248,.5);background:rgba(56,189,248,.14);color:inherit;opacity:${summary.points >= 100 && summary.freezesAvailable < 3 ? 1 : .45}">${m.buyFreeze}</button>
+    </div>
+    <div style="margin-top:8px;color:var(--sfq-text-muted,#7A6268);font-size:13px;line-height:1.7">${m.freezeHint}</div>`;
+  host.querySelectorAll("[data-flame-threshold]").forEach((b) =>
+    b.addEventListener("click", () => { state.streakThresholdMin = Number(b.dataset.flameThreshold); publish(); }));
+  host.querySelector("[data-flame-buy-freeze]")?.addEventListener("click", () => {
+    const cur = computeSummary(state);
+    if (cur.points < 100 || num(state.freezesAvailable) >= 3) return;
+    state.pointsSpent = num(state.pointsSpent) + 100;
+    state.freezesAvailable = Math.min(3, num(state.freezesAvailable) + 1);
+    publish();
+  });
+}
+
 export const StatsEngine = {
   init(ctx) {
     ctxRef = ctx || ctxRef;
@@ -439,9 +565,13 @@ export const StatsEngine = {
             !viewHost.querySelector(".saad-stats-engine")) {
           renderIntoSettings(computeSummary(state));
         }
+        if (viewHost.querySelector(".greeting-strip") &&
+            !viewHost.querySelector(".saad-flame-card")) {
+          renderHomeFlame(computeSummary(state));
+        }
       }).observe(viewHost, { childList: true });
     }
   },
   summary: () => computeSummary(state || load()),
-  migrateStats, computeSummary, buildContinueReadingList
+  migrateStats, computeSummary, buildContinueReadingList, reconcileStreak
 };
