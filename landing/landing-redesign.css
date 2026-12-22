@@ -836,3 +836,26 @@ html[data-sfq-surface="landing"]:not([data-sfq-theme="light"]) .btn-crimson:hove
 /* تكيّف بنيوي 2 هبوط: كتالوج تابلت واسع، لا شريط سفلي مكرر مع تنقل المكتب */
 @media (min-width:768px) and (max-width:1023px){.books-live-grid,.catalog-skeleton-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))!important}}
 @media (min-width:1024px){body.sa-landing-mode .mobile-action-dock{display:none!important}body.sa-landing-mode{padding-bottom:0!important}}
+
+/* أزرار إجراء نحيفة أنيقة 2026-12-23: كبسولتان بقدر ما تستحقان فقط */
+.hero-cta-row{flex-direction:row!important;flex-wrap:nowrap;gap:10px;align-items:center}
+.hero-cta-row .btn-xl{flex:1 1 0!important;width:auto!important;min-width:0!important;min-height:52px!important;height:52px;padding:6px 14px!important;border-radius:9999px!important;gap:9px;justify-content:center;position:relative;overflow:hidden;transition:transform .25s cubic-bezier(.34,1.56,.64,1),box-shadow .25s ease}
+.hero-cta-row .btn-xl::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);transform:translateX(120%);transition:transform .6s ease;pointer-events:none}
+.hero-cta-row .btn-xl:hover::after{transform:translateX(-120%)}
+.hero-cta-row .btn-xl:hover{transform:translateY(-2px)}
+.hero-cta-row .btn-xl:active{transform:scale(.97)}
+.hero-cta-row .btn-icon-circle{width:34px;height:34px}
+.hero-cta-row .btn-icon-circle svg{width:17px;height:17px}
+.hero-cta-row .btn-label-stack strong{font-size:.92rem;line-height:1.15;white-space:nowrap}
+.hero-cta-row .btn-label-stack small{font-size:.66rem;line-height:1.15;white-space:nowrap}
+.hero-cta-row .btn-trail-icon{display:none}
+.final-cta-buttons{display:flex;gap:10px;flex-wrap:wrap}
+.final-cta-buttons .btn{min-height:48px;height:48px;padding:6px 20px;border-radius:9999px;transition:transform .25s cubic-bezier(.34,1.56,.64,1),box-shadow .25s ease}
+.final-cta-buttons .btn:hover{transform:translateY(-2px)}
+.final-cta-buttons .btn:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){.hero-cta-row .btn-xl,.hero-cta-row .btn-xl::after,.final-cta-buttons .btn{transition:none}}
+.hero-cta-row .btn-label-stack{min-width:0}
+.hero-cta-row .btn-label-stack strong,.hero-cta-row .btn-label-stack small{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@media (max-width:480px){.hero-cta-row .btn-xl{padding:6px 10px!important;gap:7px}.hero-cta-row .btn-icon-circle{width:30px;height:30px}.hero-cta-row .btn-label-stack strong{font-size:.85rem}.hero-cta-row .btn-label-stack small{display:none}}
+.hero-cta-row .btn-label-stack{flex:1 1 auto;align-items:center;text-align:center}
+@media (max-width:480px){.hero-cta-row .btn-label-stack strong{font-size:.8rem}}

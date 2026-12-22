@@ -80,7 +80,7 @@ function apply(){
     var l=lang();
     document.documentElement.lang=l;
     document.documentElement.dir=l==="ar"?"rtl":"ltr";
-    translate(document.body);injectSwitcher();
+    translate(document.body);/* منتقي اللغات أُزيل من الصفحة التعريفية بأمر أحمد 2026-12-23 */
   }finally{applying=false}
 }
 function setLang(l){
