@@ -28,6 +28,8 @@ import { saadShareUrl } from "./deep-link-url.js";
 import { openCastPicker, revealCastButton } from "./modules/auto-cast.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
 import { distributionLinks, copyRssLink } from "./modules/podcast-distribution.js";
+import { parseOpmlXml, generateOpmlXml, planOpmlImport, isSafeFeedUrl } from "./modules/opml-manager.js";
+import { searchGlobalViaBridge, trendingViaBridge } from "./modules/global-podcasts.js";
 import { rankSearchItems } from "./search-engine.js";
 import {
   PodcastPlayer,
@@ -284,6 +286,12 @@ async function fetchItunesEndpoint(endpoint, paramsObj) {
 async function searchPodcastsLive(term, { country = "SA", limit = 20 } = {}) {
   const clean = String(term || "").trim();
   if (!clean) return [];
+  // Ext-02: Podcast Index via bridge first; 503/not-configured -> iTunes below.
+  try {
+    const lang = /[\u0600-\u06FF]/.test(clean) ? "ar" : "all";
+    const global = await searchGlobalViaBridge(BRIDGE_ORIGIN, clean, { lang, max: limit });
+    if (global.length) { global.forEach((g) => showCache.set(g.id, g)); return global; }
+  } catch (_) {}
   const data = await fetchItunesEndpoint("search", {
     media: "podcast",
     entity: "podcast",
@@ -1396,7 +1404,9 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
     btn.disabled = true;
 
     try {
+      if (!isSafeFeedUrl(urlVal)) throw new Error("رابط غير آمن، أضف رابط بودكاست https صالحاً.");
       const feed = await fetchShowFeed({ id: stableHashId("rss", urlVal), feedUrl: urlVal }, { forceRefresh: true });
+      if (!feed.episodes?.length) throw new Error("هذا الرابط ليس بودكاستاً صوتياً.");
       const already = Store.podcastSubscriptions.some((p) => String(p.id) === String(feed.show.id));
       if (!already) {
         await togglePodcastSubscription(feed.show);
@@ -1418,66 +1428,53 @@ function openAddRssAndOpmlSheet(ctx, onChanged) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { ctx.showToast("ملف OPML أكبر من 5MB.", "danger"); return; }
     try {
-      const text = await file.text();
-      const doc = new DOMParser().parseFromString(text, "application/xml");
-      const outlines = Array.from(doc.querySelectorAll("outline[xmlUrl], outline[xmlurl]"));
-      let addedCount = 0;
-
-      for (const el of outlines) {
-        const feedUrl = (el.getAttribute("xmlUrl") || el.getAttribute("xmlurl") || "").trim();
-        if (!feedUrl) continue;
-        const title = (el.getAttribute("text") || el.getAttribute("title") || "بودكاست مستورد").trim();
-        const id = stableHashId("rss", feedUrl);
-        if (!Store.podcastSubscriptions.some((p) => String(p.id) === id || p.feedUrl === feedUrl)) {
-          await togglePodcastSubscription({ id, title, author: "", artwork: "", feedUrl, genre: "مستورد" });
-          addedCount += 1;
+      const parsed = parseOpmlXml(await file.text());
+      if (!parsed.ok) { ctx.showToast("تعذر قراءة ملف OPML، تأكد من سلامة صيغته.", "danger"); return; }
+      const plan = planOpmlImport(parsed, Store.podcastSubscriptions);
+      const preview = ctx.openSheet({
+        title: "استيراد OPML", icon: "upload",
+        bodyHtml: `<p style="font-size:0.88rem;">وُجد ${plan.total} برنامجاً — منها ${plan.fresh.length} جديد و${plan.already.length} مشترك به مسبقاً${plan.rejected ? `، ورُفض ${plan.rejected} رابط غير صالح` : ""}.</p>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;">
+          ${plan.fresh.map((f, i) => `<label class="reader-control-row" style="background:var(--bg-paper);cursor:pointer;"><span class="dir-auto" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${ctx.escapeHtml(f.title)}${f.folderCategory ? ` <small style="color:var(--text-muted);">${ctx.escapeHtml(f.folderCategory)}</small>` : ""}</span><input type="checkbox" data-opml-pick="${i}" checked /></label>`).join("") || `<p style="text-align:center;color:var(--text-muted);">جميع البرامج في الملف مضافة مسبقاً.</p>`}
+          </div>
+          ${plan.fresh.length ? `<button type="button" class="btn btn-primary btn-block" id="btn-opml-confirm">استيراد المحدد</button>` : ""}`
+      });
+      preview?.querySelector("#btn-opml-confirm")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget; btn.disabled = true;
+        const picks = [...preview.querySelectorAll("[data-opml-pick]:checked")].map((c) => plan.fresh[Number(c.getAttribute("data-opml-pick"))]);
+        for (const f of picks) {
+          await togglePodcastSubscription({ id: stableHashId("rss", f.feedUrl), title: f.title, author: "", artwork: "", feedUrl: f.feedUrl, genre: f.folderCategory || "مستورد", origin: "external" });
         }
-      }
-
-      if (outlines.length === 0) {
-        ctx.showToast("الملف لا يحتوي برامج بودكاست صالحة.", "warning");
-        return;
-      }
-      ctx.closeSheet();
-      ctx.showToast(
-        addedCount > 0 ? `تم استيراد ${addedCount} برنامج بودكاست بنجاح.` : "جميع البرامج في الملف مضافة مسبقاً.",
-        "success"
-      );
-      onChanged?.();
+        haptic("success"); ctx.closeSheet();
+        ctx.showToast(`تم استيراد ${picks.length} برنامج بودكاست بنجاح.`, "success");
+        onChanged?.();
+      });
     } catch (_) {
       ctx.showToast("تعذر قراءة ملف OPML، تأكد من سلامة صيغته.", "danger");
     }
   });
 
-  slot.querySelector("#btn-export-opml")?.addEventListener("click", () => {
-    if (Store.podcastSubscriptions.length === 0) {
+  slot.querySelector("#btn-export-opml")?.addEventListener("click", async () => {
+    if (!Store.podcastSubscriptions.some((p) => p.feedUrl)) {
       ctx.showToast("لا توجد اشتراكات بودكاست لتصديرها بعد.", "warning");
       return;
     }
-    const escXml = (s) =>
-      String(s || "")
-        .replace(/&/g, "&amp;")
-        .replace(/"/g, "&quot;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-
-    const outlines = Store.podcastSubscriptions
-      .filter((p) => p.feedUrl)
-      .map(
-        (p) =>
-          `    <outline type="rss" text="${escXml(p.title)}" title="${escXml(p.title)}" xmlUrl="${escXml(p.feedUrl)}" />`
-      )
-      .join("\n");
-
-    const opml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head>\n    <title>اشتراكات بودكاست SAAD</title>\n  </head>\n  <body>\n${outlines}\n  </body>\n</opml>`;
-    const blob = new Blob([opml], { type: "text/x-opml+xml;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `saad_podcasts_${new Date().toISOString().slice(0, 10)}.opml`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    ctx.showToast("تم تصدير اشتراكاتك بصيغة OPML.", "success");
+    const opml = generateOpmlXml(Store.podcastSubscriptions);
+    const name = `saad-podcasts-${new Date().toISOString().slice(0, 10)}.opml`;
+    const file = new File([opml], name, { type: "text/x-opml+xml;charset=utf-8" });
+    try {
+      const { shareContent } = await import("./modules/file-gateways.js");
+      const out = await shareContent({ type: "opml_export", origin: "external", title: name }, { file, title: name });
+      if (out?.ok) { ctx.showToast("تم تصدير اشتراكاتك بصيغة OPML.", "success"); return; }
+      throw new Error("share_unavailable");
+    } catch (_) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      ctx.showToast("تم تصدير اشتراكاتك بصيغة OPML.", "success");
+    }
   });
 }
 
@@ -2624,6 +2621,7 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
 
   bodySlot.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px;">
+      <div id="pod-trending"></div>
       <div class="chips-scroll" style="padding:0;">
         ${PODCAST_CATEGORIES.map(
           (cat) => `
@@ -2647,6 +2645,15 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
     });
   });
 
+  // Ext-02 trending via bridge (hidden quietly until keys configured)
+  trendingViaBridge(BRIDGE_ORIGIN, { lang: (window.SaadI18n?.lang?.() || "ar"), max: 12 }).then((shows) => {
+    const slot = bodySlot.querySelector("#pod-trending");
+    if (!slot?.isConnected || !shows.length) return;
+    shows.forEach((g) => showCache.set(g.id, g));
+    slot.innerHTML = `<div class="section-head" style="margin-bottom:8px;"><div class="section-title-group"><i data-lucide="flame" class="section-title-icon"></i><h2 class="section-title">الرائج الآن</h2></div></div><div class="podcasts-grid">${shows.map((g) => renderPodcastCardHtml(g, ctx)).join("")}</div>`;
+    ctx.refreshIcons(slot);
+    bindShowCardDelegates(slot, shows, ctx, () => renderPodcastHome(appView, ctx));
+  }).catch(() => {});
   const catObj = PODCAST_CATEGORIES.find((c) => c.id === podState.activeCat) || PODCAST_CATEGORIES[0];
   const gridSlot = bodySlot.querySelector("#pod-cat-results");
 

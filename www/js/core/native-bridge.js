@@ -225,6 +225,7 @@ export const NativeAndroidBridge = {
       security: (typeof window !== "undefined" && window.__SAAD_SECURITY__) || null,
       systemTouches: (typeof window !== "undefined" && window.__SAAD_SYSTEM_TOUCHES__) || null,
       readShield: (typeof window !== "undefined" && window.__SAAD_READ_SHIELD__) || null,
+      globalPodcasts: (typeof window !== "undefined" && window.__SAAD_GLOBAL_PODCASTS__) || { podcastIndexBridgeReady: null, opmlEngineReady: true },
       completedNativeTasks: "12/12",
       podcast: (typeof window !== "undefined" && window.__SAAD_PODCAST_ENGINE__) || { podcastEngine: state.isNative ? "media3_native" : "web_audio", state: null },
       activeFlags: activeFlags(),

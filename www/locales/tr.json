@@ -3785,6 +3785,26 @@
     "تأكيد الهوية لتجديد الأكواد": "Kodları yenilemek için kimliği doğrulayın",
     "تحقق ببصمتك أو وجهك قبل تجديد أكواد الاستعادة": "Kurtarma kodlarını yenilemeden önce parmak izi veya yüzünüzle doğrulayın",
     "تأكيد الهوية لتعطيل المصادقة": "İki adımlı doğrulamayı kapatmak için kimliği doğrulayın",
-    "تحقق ببصمتك أو وجهك قبل تعطيل تطبيق المصادقة": "Kimlik doğrulama uygulamasını kapatmadan önce parmak izi veya yüzünüzle doğrulayın"
+    "تحقق ببصمتك أو وجهك قبل تعطيل تطبيق المصادقة": "Kimlik doğrulama uygulamasını kapatmadan önce parmak izi veya yüzünüzle doğrulayın",
+    "الرائج الآن": "Şimdi popüler",
+    "استيراد المحدد": "Seçilenleri içe aktar",
+    "هذا الرابط ليس بودكاستاً صوتياً.": "Bu bağlantı sesli bir podcast değil.",
+    "رابط غير آمن، أضف رابط بودكاست https صالحاً.": "Güvensiz bağlantı, geçerli bir https podcast bağlantısı ekleyin.",
+    "ملف OPML أكبر من 5MB.": "OPML dosyası 5MB'dan büyük.",
+    "جميع البرامج في الملف مضافة مسبقاً.": "Dosyadaki tüm programlar zaten ekli.",
+    "وُجد": "Bulundu",
+    "برنامجاً — منها": "program —",
+    "جديد و": "yeni ve",
+    "مشترك به مسبقاً": "zaten abone",
+    "، ورُفض": ", reddedildi",
+    "رابط غير صالح": "geçersiz bağlantı",
+    "تم استيراد": "İçe aktarıldı",
+    "برنامج بودكاست بنجاح.": "podcast programı başarıyla.",
+    "أكبر من 5": "5'ten büyük",
+    "رابط غير آمن، أضف رابط بودكاست": "Güvensiz bağlantı, podcast bağlantısı ekleyin",
+    "صالحاً": "geçerli",
+    "هذا الرابط ليس بودكاستاً صوتياً": "Bu bağlantı sesli bir podcast değil",
+    "ملف OPML": "OPML dosyası",
+    "https صالحاً": "geçerli https"
   }
 }

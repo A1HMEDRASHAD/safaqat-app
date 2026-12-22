@@ -3785,6 +3785,26 @@
     "تأكيد الهوية لتجديد الأكواد": "Confirm identity to regenerate codes",
     "تحقق ببصمتك أو وجهك قبل تجديد أكواد الاستعادة": "Verify with your fingerprint or face before regenerating recovery codes",
     "تأكيد الهوية لتعطيل المصادقة": "Confirm identity to disable 2FA",
-    "تحقق ببصمتك أو وجهك قبل تعطيل تطبيق المصادقة": "Verify with your fingerprint or face before disabling the authenticator app"
+    "تحقق ببصمتك أو وجهك قبل تعطيل تطبيق المصادقة": "Verify with your fingerprint or face before disabling the authenticator app",
+    "الرائج الآن": "Trending now",
+    "استيراد المحدد": "Import selected",
+    "هذا الرابط ليس بودكاستاً صوتياً.": "This link is not an audio podcast.",
+    "رابط غير آمن، أضف رابط بودكاست https صالحاً.": "Unsafe link, add a valid https podcast link.",
+    "ملف OPML أكبر من 5MB.": "OPML file is larger than 5MB.",
+    "جميع البرامج في الملف مضافة مسبقاً.": "All shows in the file are already added.",
+    "وُجد": "Found",
+    "برنامجاً — منها": "shows —",
+    "جديد و": "new and",
+    "مشترك به مسبقاً": "already subscribed",
+    "، ورُفض": ", and rejected",
+    "رابط غير صالح": "invalid links",
+    "تم استيراد": "Imported",
+    "برنامج بودكاست بنجاح.": "podcast shows successfully.",
+    "أكبر من 5": "larger than 5",
+    "رابط غير آمن، أضف رابط بودكاست": "Unsafe link, add a podcast link",
+    "صالحاً": "valid",
+    "هذا الرابط ليس بودكاستاً صوتياً": "This link is not an audio podcast",
+    "ملف OPML": "OPML file",
+    "https صالحاً": "valid https"
   }
 }
