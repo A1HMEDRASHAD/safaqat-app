@@ -3,17 +3,30 @@
 
 export const FEATURE_FLAGS = Object.freeze({
   task01CoreBridge: true,
-  task02: false,
-  task03: false,
-  task04: false,
-  task05: false,
-  task06: false,
-  task07: false,
-  task08: false,
-  task09: false,
-  task10: false,
-  task11: false,
-  task12: false
+  task02: true,
+  FEATURE_NATIVE_FEEL: true,
+  task03: true,
+  task04: true,
+  FEATURE_READER_ERGONOMICS: true,
+  task05: true,
+  FEATURE_FILE_GATEWAYS: true,
+  task06: true,
+  FEATURE_APP_LINKS_SHORTCUTS: true,
+  task07: true,
+  FEATURE_NATIVE_PODCAST: true,
+  task08: true,
+  FEATURE_ANDROID_AUTO_CAST: true,
+  task09: true,
+  FEATURE_WORKMANAGER_STORAGE: true,
+  task10: true,
+  FEATURE_STATS_AND_WIDGETS: true,
+  task11: true,
+  FEATURE_BIOMETRIC_PRIVACY: true,
+  task12: true,
+  FEATURE_SYSTEM_TOUCHES: true,
+  FEATURE_OPTIONAL_PREFS: true,
+  FEATURE_CLOUDFLARE_SHIELD_RSS: true,
+  FEATURE_PODCAST_INDEX_OPML: true
 });
 
 const OVERRIDE_KEY = "saad_feature_flag_overrides_v1";

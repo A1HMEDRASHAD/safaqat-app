@@ -21,6 +21,8 @@ import {
   markBookFinished
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
+import { shareContent, sha256Hex, validateBookMagic, MSG as GATEWAY_MSG } from "./modules/file-gateways.js";
+import { NativeAndroidBridge } from "./core/native-bridge.js";
 
 const PDFJS_VERSION = "4.4.168";
 const PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
@@ -271,6 +273,14 @@ async function importLocalFilesToVault(fileList, ctx, onDone) {
       continue;
     }
 
+    if (!(await validateBookMagic(file, fmt))) {
+      ctx.showToast(GATEWAY_MSG.corrupt, "warning"); continue;
+    }
+    const sha256 = await sha256Hex(file);
+    const existingBooks = await LocalVault.listLocalBooks().catch(() => []);
+    if (sha256 && existingBooks.some((b) => b.sha256 === sha256)) {
+      ctx.showToast(GATEWAY_MSG.already, "default"); continue;
+    }
     ctx.showToast(`جاري استيراد «${cleanFileTitle(file.name)}» وتجهيز غلافه...`, "default", 2200);
 
     let extracted = { coverDataUrl: "", totalPages: 0, title: "", authorName: "" };
@@ -294,6 +304,7 @@ async function importLocalFilesToVault(fileList, ctx, onDone) {
       series: "",
       notes: "",
       coverDataUrl: extracted.coverDataUrl || "",
+      origin: "local_device", sha256,
       totalPages: extracted.totalPages || 0,
       lastPage: 1,
       progressPercent: 0
@@ -1448,11 +1459,10 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     ].filter(Boolean);
 
     try {
-      const res = await ShareBridge.shareFile({
-        file: fileToShare,
-        title: latest.title,
-        text: summaryLines.join("\n")
-      });
+      const res = await shareContent(
+        { ...latest, origin: "local_device", type: "book" },
+        { file: fileToShare, title: latest.title, text: summaryLines.join("\n") }
+      );
       if (res?.method === "download") {
         ctx.showToast("تم تجهيز وتصدير الملف بالبيانات المحدّثة.", "success");
       }
@@ -1473,6 +1483,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     if (!ok) return;
 
     await LocalVault.deleteLocalBook(lb.id);
+    if (lb.nativeLocalFileName) await NativeAndroidBridge.deleteLocalImportedFile(lb.nativeLocalFileName).catch(() => {});
     if (Store.favorites.includes(lb.id)) await toggleFavoriteBook(lb.id).catch(() => {});
     if (Store.readLater.includes(lb.id)) await toggleReadLaterBook(lb.id).catch(() => {});
     for (const s of Store.shelves) {

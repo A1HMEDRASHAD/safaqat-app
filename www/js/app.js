@@ -1,5 +1,15 @@
 import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
+import { ContentShield } from "./modules/content-shield.js";
+import { FileGateways } from "./modules/file-gateways.js";
+import { DeepLinksShortcuts } from "./modules/deep-links-shortcuts.js";
+import { DownloadsRemindersStorage } from "./modules/downloads-reminders-storage.js";
+import { StatsEngine } from "./modules/stats-engine.js";
+import { BiometricPrivacy } from "./modules/biometric-privacy.js";
+import { BIOMETRIC_SYNC_EVENT, syncBiometricCredentialMarker } from "./fateful-gate.js";
+import { SystemTouches } from "./modules/system-touches.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
+import { initNavigationBack } from "./core/navigation-back.js";
 import { I18nEngine } from "./core/i18n-engine.js";
 import {
   auth,
@@ -43,6 +53,7 @@ import {
   revalidateAllOfflineEntitlements,
   updatePreferences
 } from "./core-sync.js";
+import { saadShareUrl } from "./deep-link-url.js";
 import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
 import {
   haptic,
@@ -53,12 +64,12 @@ import {
   DeepLinksBridge,
   getNativeBridge
 } from "./native-bridge.js";
-import { DiscoveryEngine } from "./discovery-engine.js?v=20261221dl1";
-import { ReaderEngine } from "./reader-engine.js?v=20261221reader2";
-import { PodcastEngine } from "./podcast-engine.js?v=20261221podsearch1";
+import { DiscoveryEngine } from "./discovery-engine.js";
+import { ReaderEngine } from "./reader-engine.js";
+import { PodcastEngine } from "./podcast-engine.js";
 import { LibraryEngine } from "./library-engine.js";
-import { AuthorPortal } from "./author-portal.js?v=20261221r2";
-import { SettingsEngine } from "./settings-engine.js?v=20261221delacct1";
+import { AuthorPortal } from "./author-portal.js";
+import { SettingsEngine } from "./settings-engine.js";
 import { renderBundleView, renderPackagesView } from "./deeplink-views.js";
 
 /* انعكاس ضغطة فوري لكل زر في التطبيق */
@@ -81,7 +92,6 @@ const els = {
   btnCloseAnnouncement: document.getElementById("btn-close-announcement"),
   bannerLogoLink: document.getElementById("banner-logo-link"),
   bannerLogoImg: document.getElementById("banner-logo-img"),
-  bannerLogoFallback: document.getElementById("banner-logo-fallback"),
   btnTheme: document.getElementById("btn-saad-theme"),
   btnOpenSearch: document.getElementById("btn-open-smart-search"),
   btnAccountHub: document.getElementById("btn-account-hub"),
@@ -847,7 +857,8 @@ function initAppTheme() {
   let theme = "dark";
   try {
     const saved = localStorage.getItem("saad_theme_v1");
-    if (saved === "light" || saved === "dark") theme = saved;
+    if (saved === "auto") theme = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+    else if (saved === "light" || saved === "dark") theme = saved;
     else if (Store.prefs?.appTheme === "light") theme = "light";
   } catch (_) {}
   document.documentElement.dataset.sfqSurface = "saad";
@@ -874,7 +885,7 @@ function initReaderSecurityGuard() {
       requestAnimationFrame(() => {
         if (els.readerRoot.classList.contains("hidden") && !ReaderEngine.isOpen()) {
           ScreenControl.setScreenshotProtection(false).catch(() => {});
-          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: false }).catch(() => {});
+          ScreenControl.configureStatusBar({ color: getCurrentThemeColor(), darkIcons: document.documentElement.dataset.sfqTheme === "light" }).catch(() => {});
         }
       });
     }
@@ -991,10 +1002,16 @@ function applyAppChrome() {
   const siteName = Store.labels?.siteName || "دار صفقات كتابية للنشر والتوزيع";
   const year = new Date().getFullYear();
 
-  const logoSrc = getBrandLogoUrl();
+  const OFFICIAL_LOGO = "https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png";
   if (els.bannerLogoImg) {
     els.bannerLogoImg.alt = siteName;
-    bindImageWithFallback(els.bannerLogoImg, els.bannerLogoFallback, logoSrc);
+    els.bannerLogoImg.classList.remove("hidden");
+    els.bannerLogoImg.onerror = () => {
+      if (els.bannerLogoImg.getAttribute("src") !== OFFICIAL_LOGO) els.bannerLogoImg.src = OFFICIAL_LOGO;
+      els.bannerLogoImg.classList.remove("hidden");
+    };
+    const logoSrc = getBrandLogoUrl() || OFFICIAL_LOGO;
+    if (els.bannerLogoImg.getAttribute("src") !== logoSrc) els.bannerLogoImg.src = logoSrc;
   }
 
   const avatarSrc = getUserAvatarUrl();
@@ -1404,7 +1421,6 @@ function buildSearchPool() {
     ["اكتشف", "discover", "الرئيسية تصفح كتب مختارات توصيات جديد الدار", "قسم في التطبيق"],
     ["مكتبتي", "library", "قراءاتي محفوظاتي مفضلة تنزيلات أوفلاين ملفاتي المحلية سجل القراءة", "قسم في التطبيق"],
     ["البودكاست", "podcast", "حلقات اشتراكات استماع برامج صوتية بودكاست عالمي", "قسم في التطبيق"],
-    ["المساعد", "assistant", "ذكاء اصطناعي محادثة مساعدة توصيات", "قسم في التطبيق"],
     ["أعمالي", "my-works", "مؤلف نشر كتبي مسودات إحصائيات مبيعات", "قسم في التطبيق"],
     ["الحساب والإعدادات", "settings", "حسابي ملفي الشخصي تفضيلات", "قسم في التطبيق"],
     ["الإعدادات والأمان", "security", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
@@ -1415,7 +1431,7 @@ function buildSearchPool() {
     ["عروض وباكجات الدار", "bundle", "باكج عرض خصم مجموعة كتب", "صفقات كتابية"]
   ];
   for (const [title, route, keywords, subtitle] of pageEntries) {
-    if (isKidsModeActive() && ["podcast", "assistant", "my-works"].includes(route)) continue;
+    if (isKidsModeActive() && ["podcast", "my-works"].includes(route)) continue;
     push({ type: "page", route, title, subtitle, keywords, dateMs: 0, thumb: "", suggestions: [title], round: true, popularity: 2 });
   }
   const seenCats = new Set();
@@ -1460,7 +1476,7 @@ function buildSearchPool() {
   return pool;
 }
 
-/* بحث التطبيق الشامل ومساعدات التكامل الآمنة المتاحة للمساعد */
+/* بحث التطبيق الشامل */
 window.SaadAppSearch = function (query, limit) {
   try { return rankSearchItems(buildSearchPool(), String(query || ""), { limit: limit || 5 }); }
   catch (_) { return []; }
@@ -1469,17 +1485,6 @@ window.SaadNavigate = function (route) { navigate(route); };
 window.SaadGetAuthToken = async function () {
   try { return auth.currentUser ? await auth.currentUser.getIdToken(false) : ""; }
   catch (_) { return ""; }
-};
-window.SaadSetProfilePersona = async function (persona) {
-  try {
-    const clean = persona === "rawi" ? "rawi" : "mai";
-    const active = getActiveProfile();
-    if (!active || !active.id) return false;
-    await saveFamilyProfile({ id: active.id, name: active.name, assistantPersona: clean });
-    return true;
-  } catch (_) {
-    return false;
-  }
 };
 
 
@@ -2167,7 +2172,6 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
 
   const container = els.appView;
   document.body.classList.toggle("is-search-page", page === "search");
-  document.body.classList.toggle("sa-assistant-route", page === "assistant");
   const showFooter = page === "discover" || page === "home";
   els.appFooter?.classList.toggle("hidden", !showFooter); // التذييلة للرئيسية فقط
   document.body.classList.toggle("has-footer", showFooter);
@@ -2208,18 +2212,6 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   } else if (page === "episode" && id) {
     currentRouteKey = "podcast";
     await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
-  } else if (page === "assistant") {
-    currentRouteKey = "assistant";
-    els.appFooter?.classList.add("hidden");
-    document.body.classList.remove("has-footer");
-    setContextualDock([
-      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") },
-      { id: "assistant-new", icon: "message-square-plus", label: "جديدة", showLabel: true,
-        onClick: () => window.dispatchEvent(new CustomEvent("saad:assistant-new")) },
-      { id: "assistant-settings", icon: "settings-2", label: "إعداداته", showLabel: true, onClick: () => navigate("settings") }
-    ]);
-    container.innerHTML = '<div id="sa-assistant-page" class="sa-assistant-page-host"></div>';
-    window.dispatchEvent(new CustomEvent("saad:assistant-page"));
   } else if (page === "my-works") {
     currentRouteKey = "settings";
     await Engines.author.renderAuthorPortal(container, ctx);
@@ -2239,6 +2231,15 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
       { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("settings") }
     ]);
     if (window.SaadSecurityPage) await window.SaadSecurityPage(container);
+    else container.innerHTML = '<p style="padding:24px">جارٍ التحميل...</p>';
+  } else if (page === "stats") {
+    currentRouteKey = "discover";
+    setContextualDock([
+      { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
+      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
+    ]);
+    if (window.SaadStatsPage) window.SaadStatsPage(container);
     else container.innerHTML = '<p style="padding:24px">جارٍ التحميل...</p>';
   } else if (page === "settings") {
     currentRouteKey = "settings";
@@ -2287,6 +2288,24 @@ function unlockAppUi() {
 
 async function enforceBiometricLockIfNeeded() {
   if (appUnlocked) return true;
+  const nb = getNativeBridge();
+  if (nb?.isNative && nb.SaadNative?.securityGetStatus) {
+    const sec = await nb.SaadNative.securityGetStatus().catch(() => null);
+    if (sec && typeof sec.biometricLockEnabled === "boolean") {
+      if (sec.biometricLockEnabled) {
+        syncBiometricCredentialMarker(true, { isNative: true });
+        if (!Store.prefs.appBiometricLock) {
+          updatePreferences({ appBiometricLock: true }).catch(() => {});
+        }
+      } else if (Store.prefs.appBiometricLock) {
+        syncBiometricCredentialMarker(false, { isNative: true });
+        updatePreferences({ appBiometricLock: false }).catch(() => {});
+      }
+      // Native Task 11 veil already guards Android launch/relock; avoid double prompt.
+      unlockAppUi();
+      return true;
+    }
+  }
   if (!Store.prefs.appBiometricLock || !Biometrics.hasCredential("app")) {
     unlockAppUi();
     return true;
@@ -2321,6 +2340,9 @@ async function enforceBiometricLockIfNeeded() {
 }
 
 function initBiometricRelockListeners() {
+  const nb = getNativeBridge();
+  // On native Android, SaadBiometricLockManager handles pause/resume relock natively.
+  if (nb?.isNative && nb.SaadNative?.securityGetStatus) return;
   const onBackground = () => {
     if (Store.prefs.appBiometricLock && Biometrics.hasCredential("app")) {
       lastBackgroundAtMs = Date.now();
@@ -2340,7 +2362,6 @@ function initBiometricRelockListeners() {
     if (document.hidden) onBackground();
     else onForeground();
   });
-  const nb = getNativeBridge();
   nb?.App?.addListener?.("appStateChange", ({ isActive }) => {
     if (isActive) onForeground();
     else onBackground();
@@ -2843,7 +2864,7 @@ function bindGlobalEvents() {
   });
   document.getElementById("btn-search-share")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
-    const url = `${location.origin}${location.pathname}#${buildSaadSearchHash()}`;
+    const url = saadShareUrl(buildSaadSearchHash());
     runButtonAction(btn, async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -2914,6 +2935,7 @@ function bindGlobalEvents() {
   });
 
   subscribeStore((_, reason) => {
+    if (reason === "auth_signed_out") DeepLinksShortcuts.clearCloudShortcut();
     if (
       reason === "core_loaded" ||
       reason === "auth_synced" ||
@@ -2958,12 +2980,25 @@ async function bootstrap() {
   bindGlobalEvents();
   initBiometricRelockListeners();
   initReaderSecurityGuard();
+  ContentShield.init();
+  FileGateways.init(getAppContext());
+  DeepLinksShortcuts.init(getAppContext());
+  DownloadsRemindersStorage.init(getAppContext());
+  StatsEngine.init(getAppContext());
+  BiometricPrivacy.init(getAppContext());
+  window.addEventListener(BIOMETRIC_SYNC_EVENT, (ev) => {
+    if (typeof ev?.detail?.enabled === "boolean") {
+      Store.prefs = { ...Store.prefs, appBiometricLock: ev.detail.enabled };
+    }
+  });
+  SystemTouches.init(getAppContext());
+  PreferencesEngine.init(Store, isKidsModeActive);
   applyAppChrome();
   refreshIcons(document.body);
 
   // الوضع الافتراضي خارج القارئ السحابي: التصوير متاح للتسويق والكتب المحلية
   ScreenControl.setScreenshotProtection(false).catch(() => {});
-  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: false }).catch(() => {});
+  ScreenControl.configureStatusBar({ color: statusColor, darkIcons: document.documentElement.dataset.sfqTheme === "light" }).catch(() => {});
 
   Engines.podcast?.player?.bindContext?.(getAppContext());
 
@@ -2975,15 +3010,22 @@ async function bootstrap() {
 
   await renderCurrentRoute({ restoreScroll: false });
 
+  // ضمان تحديث حالة القفل الأصلي قبل استهلاك روابط/إشعارات البدء البارد
+  await BiometricPrivacy.refreshStatus?.().catch(() => {});
+
   // تهيئة الروابط العميقة وفتح الملفات من الهاتف والواتساب وإشعارات النظام وFCM
+  const routeFromBridge = async (targetRoute) => {
+    if (!(await DeepLinksShortcuts.handleRoute(targetRoute))) navigate(targetRoute);
+  };
   DeepLinksBridge.init({
-    onRoute: (targetRoute) => navigate(targetRoute),
+    onRoute: routeFromBridge,
     onIncomingFile: (fileObj) => handleIncomingExternalFile(fileObj)
   }).catch(() => {});
 
   NotificationsBridge.init({
     topic: "saad_all", topics: ["new_books", "app_updates"],
-    onNavigateRoute: (targetRoute) => navigate(targetRoute)
+    onNavigateRoute: routeFromBridge,
+    onToast: (msg, variant) => showToast(msg, variant)
   }).catch(() => {});
 
   consumePendingRedirectAuth().catch(() => {});
@@ -3000,4 +3042,12 @@ async function bootstrap() {
 }
 
 NativeAndroidBridge.init().then(() => I18nEngine.init()).catch(() => {});
-bootstrap().then(() => AppEventBus.emit(APP_EVENTS.APP_READY, {})).catch(() => {});
+initNavigationBack({ navigate, goBack, parseRoute, showToast, closeSheet, exitApp: () => NativeAndroidBridge.exitApp() });
+AppEventBus.on(APP_EVENTS.SYSTEM_THEME_CHANGED, ({ isDark }) => {
+  try { if (localStorage.getItem("saad_theme_v1") !== "auto") return; } catch (_) { return; }
+  const next = isDark ? "dark" : "light";
+  document.documentElement.dataset.sfqTheme = next;
+  syncSaadThemeButton(next);
+  NativeAndroidBridge.setSystemBarsAppearance(isDark);
+});
+bootstrap().then(() => { AppEventBus.emit(APP_EVENTS.APP_READY, {}); NativeAndroidBridge.notifyAppReady(); NativeAndroidBridge.setSystemBarsAppearance(document.documentElement.dataset.sfqTheme !== "light"); }).catch(() => NativeAndroidBridge.notifyAppReady());

@@ -7,6 +7,9 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
   getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
   GoogleAuthProvider,
   signInWithCredential,
   signInWithPopup,
@@ -74,7 +77,15 @@ export const firebaseConfig = {
 };
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+/* Persist the signed-in account locally (IndexedDB) so reopening the app
+   offline never drops the user to guest; explicit logout still signs out. */
+export const auth = (() => {
+  try {
+    return initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+  } catch (_) {
+    return getAuth(app);
+  }
+})();
 
 let firestoreInstance;
 try {
@@ -194,6 +205,7 @@ export async function resetPassword(email) {
 }
 
 export async function logoutUser() {
+  try{localStorage.removeItem("sfq_totp_session");sessionStorage.removeItem("sfq_totp_session");localStorage.removeItem("saad_account_cache_v1");localStorage.setItem("saad_explicit_logout_v1","1");}catch{}
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
     await nb.FirebaseAuthentication.signOut().catch(() => {});
@@ -263,7 +275,7 @@ export async function reauthenticateAccountOwner({ password = "" } = {}) {
   return true;
 }
 
-export async function deleteCurrentAccount({ password = "" } = {}) {
+export async function deleteCurrentAccount({ password = "", alreadyReauthenticated = false } = {}) {
   const user = auth.currentUser;
   if (!user) {
     const err = new Error("لا يوجد حساب مسجّل الدخول لحذفه.");
@@ -272,7 +284,9 @@ export async function deleteCurrentAccount({ password = "" } = {}) {
   }
   // إعادة المصادقة أولاً: لا حذف قبل تأكد حديث من الهوية
   // (كلمة المرور أو Google)، والجسر يتحقق من حداثتها خادمياً.
-  await reauthenticateCurrentUser(user, password);
+  if (!alreadyReauthenticated) {
+    await reauthenticateCurrentUser(user, password);
+  }
 
   // الحذف خادمياً عبر الجسر بحساب الخدمة: قواعد Firestore تمنع العميل
   // من حذف اشتراكه وتذاكره وأجهزته وتحديث مجاميع تقييم الكتب، فكان

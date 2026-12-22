@@ -285,6 +285,7 @@
   align-items: center;
   justify-content: center;
   backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
 
 .pod-recent-info {
@@ -403,7 +404,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  background: linear-gradient(145deg, #FDF2F2, #EFE5DC);
+  background: linear-gradient(145deg, var(--sfq-brand-soft, #FDF2F2), var(--sfq-surface-raised, #EFE5DC));
   overflow: hidden;
 }
 
@@ -420,8 +421,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--crimson-primary);
-  background: linear-gradient(145deg, #FDF2F2, #EFE5DC);
+  color: var(--sfq-brand, var(--crimson-primary));
+  background: linear-gradient(145deg, var(--sfq-brand-soft, #FDF2F2), var(--sfq-surface-raised, #EFE5DC));
 }
 
 .podcast-art-fallback svg {
@@ -1074,6 +1075,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .pod-dismiss-zone.is-armed .pod-dismiss-label {
@@ -1940,28 +1942,33 @@ html[data-sfq-theme="light"] .pod-float-stop-btn {
   position: absolute;
   top: -7px;
   inset-inline-end: -7px;
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  min-height: 20px;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
   border-radius: 50%;
   border: 1px solid var(--glass-border, rgba(245, 236, 230, 0.22));
   background: var(--glass-dock, rgba(28, 20, 23, 0.92));
-  color: var(--sfq-text-muted, #B09AA0);
+  color: var(--sfq-text-muted, #C9B3B8);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  opacity: 0.82;
+  opacity: 0.9;
   transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.pod-float-close-btn::after {
+  content: "";
+  position: absolute;
+  inset: -11px;
 }
 .pod-float-close-btn:hover, .pod-float-close-btn:active { opacity: 1; transform: scale(0.92); }
 .pod-float-close-btn svg { width: 11px; height: 11px; }
 html[data-sfq-theme="light"] .pod-float-close-btn {
-  background: rgba(251, 247, 242, 0.96);
+  background: rgba(251, 247, 242, 0.92);
   border-color: rgba(33, 20, 23, 0.16);
-  color: #7A6D66;
+  color: #5E4A4F;
 }
 
 /* فقاعة CD مصغرة قابلة للسحب لأعلى/أسفل */

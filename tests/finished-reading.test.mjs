@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const read=(p)=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
 test("finished reading: confirm, cloud stats, local+cloud, no delete",()=>{
- const core=read("www/js/core-sync.js"), disc=read("www/js/discovery-engine.js"), lib=read("www/js/library-engine.js"), set=read("www/js/settings-engine.js");
+ const core=read("www/js/core-sync.js"), disc=read("www/js/discovery-engine.js"), lib=read("www/js/library-engine.js"), set=read("www/js/modules/stats-engine.js");
  assert.ok(core.includes("export async function markBookFinished"));
  assert.ok(core.includes("finished: true")&&core.includes("percent: 100"));
  assert.ok(core.includes("Store.stats.booksCompleted = finishedBooksCount()"));

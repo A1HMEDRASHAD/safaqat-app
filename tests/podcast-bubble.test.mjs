@@ -8,7 +8,7 @@ const css = readFileSync(new URL("../www/css/saad-podcast.css", import.meta.url)
 assert.doesNotMatch(player, /id="pod-float-stop"/);
 assert.match(player, /id="pod-float-minimize"[\s\S]*?data-lucide="minimize-2"/);
 assert.match(player, /id="pod-float-close"[\s\S]*?data-lucide="x"/);
-assert.match(css, /\.pod-float-close-btn \{[^}]*width: 20px;/);
+assert.match(css, /\.pod-float-close-btn \{[^}]*width: 22px;/);
 
 // تصغير إلى فقاعة CD دوّارة قابلة للسحب، وحذف بالسحب لمنطقة سفلية
 assert.match(player, /setBubbleCollapsed\(true\)/);

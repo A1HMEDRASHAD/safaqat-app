@@ -1245,7 +1245,7 @@ function incomingDeepRoute(){
   const path=location.pathname.replace(/^\/+|\/+$/g,"");
   const q=new URLSearchParams(location.search); const p=(q.get("p")||"").toLowerCase(); const id=q.get("id")||"";
   const route=hash||path||(p?(id?`${p}/${encodeURIComponent(id)}`:p):"");
-  return /^(book|author|podcast|episode|bundle|package|subscriptions|packages|discover|library|settings|my-works|assistant)(\/|$|\?)/i.test(route)?route+location.search:"";
+  return /^(book|author|podcast|episode|bundle|package|subscriptions|packages|discover|library|settings|my-works)(\/|$|\?)/i.test(route)?route+location.search:"";
 }
 async function initLanding() {
   refreshIcons(document);

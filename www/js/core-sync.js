@@ -39,12 +39,15 @@ import {
 } from "./sync-merge.js";
 import { addRecentSearch, normalizeRecentSearches, normalizeSearchText } from "./search-engine.js";
 import { withRetry } from "./net-perf.js";
+import { shieldFetchJson } from "./modules/cloudflare-read-shield.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
 const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
 const DEVICE_ID_KEY = "saad_device_id_v3";
 const ACTIVE_PROFILE_KEY = "saad_active_profile_v3";
 const GUEST_STATE_KEY = "saad_guest_state_v3";
+const ACCOUNT_CACHE_KEY = "saad_account_cache_v1";
+const EXPLICIT_LOGOUT_KEY = "saad_explicit_logout_v1";
 
 const PRIMARY_DEV_EMAIL = "rawialshamal@gmail.com";
 const PRIMARY_ADMIN_EMAIL = "safaqatkitabiya@gmail.com";
@@ -228,7 +231,7 @@ function applyRemoteProfileDoc(data) {
   }
   const entry = Store.profiles.find((pr) => pr.id === Store.activeProfileId);
   if (entry) {
-    for (const k of ["name", "avatar", "isKids", "assistantPersona"]) {
+    for (const k of ["name", "avatar", "isKids"]) {
       if (k in data && entry[k] !== data[k]) { entry[k] = data[k]; changed = true; }
     }
   }
@@ -768,7 +771,7 @@ export function getBrandLogoUrl() {
     const resolved = resolveMediaAssetUrl(urlCandidate, keyCandidate);
     if (resolved) return resolved;
   }
-  return "";
+  return "https://api.safaqatkitabiya.com/public/brand/1797766143408_ad3f2a06_251.png"; // شعار الكنترول الرسمي، لا أيقونة التطبيق
 }
 
 export function getUserDisplayName() {
@@ -782,26 +785,6 @@ export function getUserDisplayName() {
   );
 }
 
-/* سياق آمن للمساعد: اسم الملف الإضافي الحالي وسلوكه فقط، بلا أي معلومة حساسة */
-if (typeof window !== "undefined") {
-  window.SaadAssistantContext = function () {
-    const profile = getActiveProfile() || {};
-    return {
-      profileId: Store.activeProfileId || "main",
-      profileName: getUserDisplayName(),
-      isKids: Boolean(profile.isKids),
-      assistantPersona: profile.assistantPersona || "",
-      profileCount: Store.profiles.length,
-      profileNames: Store.profiles.map((p) => p.name).filter(Boolean),
-      favoriteIds: Array.isArray(Store.favorites) ? Store.favorites.slice(0, 60) : [],
-      favoritesCount: Array.isArray(Store.favorites) ? Store.favorites.length : 0,
-      readingCount: Object.keys(Store.readingProgress || {}).length,
-      readingProgress: Store.readingProgress || {},
-      recentSearches: (Store.recentSearches || []).map((r) => r.query || r).filter(Boolean).slice(0, 8),
-      stats: Store.stats || {}
-    };
-  };
-}
 
 export function getUserAvatarUrl() {
   const profile = getActiveProfile();
@@ -932,7 +915,7 @@ export function hydrateFromCache() {
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
 
-    loadGuestStateIntoStore();
+    if (!loadCachedAccountIntoStore()) loadGuestStateIntoStore();
   } catch (_) {}
 
   Store.hydrated = true;
@@ -1045,20 +1028,7 @@ export async function loadInitialCoreData({ force = false } = {}) {
      * كان كل تشغيل يقرأ books+authors+categories كاملة (~300 قراءة/مستخدم).
      * Firestore يبقى للحساب والمزامنة الشخصية والإعدادات الصغيرة فقط. */
     const bridgeJson = (path) =>
-      withRetry(
-        async () => {
-          const r = await fetch(`${BridgeClient.baseUrl}${path}`, {
-            headers: { Accept: "application/json" }
-          });
-          if (!r.ok) {
-            const err = new Error(`HTTP ${r.status}`);
-            err.status = r.status;
-            throw err;
-          }
-          return r.json();
-        },
-        { retries: 2 }
-      ).catch(() => null);
+      withRetry(async () => (await shieldFetchJson(`${BridgeClient.baseUrl}${path}`, path)).data, { retries: 2 }).catch(() => null);
     const [snapshot, catalog, quotes, update] = await Promise.all([
       bridgeJson("/catalog/public.json"),
       bridgeJson("/catalog/books.json"),
@@ -1267,8 +1237,62 @@ async function resolveCloudRoles(email) {
   return { isDeveloper, isAdmin, isStaff };
 }
 
+/* Offline account persistence: a local snapshot of the signed-in account
+   (identity, profiles, subscription, library state) so opening the app
+   without internet keeps the account instead of falling back to guest.
+   Explicit logout clears it (logoutUser); a null auth state while OFFLINE
+   restores it, a null auth state while ONLINE is a real sign-out. */
+export function saveAccountCache() {
+  if (!Store.user?.uid) return;
+  try {
+    localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      user: Store.user, userDoc: Store.userDoc, roles: Store.roles,
+      subscription: Store.subscription, isVip: Store.isVip,
+      profiles: Store.profiles, activeProfileId: Store.activeProfileId,
+      favorites: Store.favorites, readLater: Store.readLater,
+      followedAuthors: Store.followedAuthors, shelves: Store.shelves,
+      readingProgress: Store.readingProgress,
+      bookmarksAndHighlights: Store.bookmarksAndHighlights,
+      podcastSubscriptions: Store.podcastSubscriptions,
+      podcastProgress: Store.podcastProgress, podcastQueue: Store.podcastQueue,
+      recentSearches: Store.recentSearches,
+      podcastShowSettings: Store.podcastShowSettings,
+      podcastLastSeen: Store.podcastLastSeen, stats: Store.stats, prefs: Store.prefs
+    }));
+    localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+  } catch (_) {}
+}
+export function loadCachedAccountIntoStore() {
+  try {
+    if (localStorage.getItem(EXPLICIT_LOGOUT_KEY)) return false;
+    const c = JSON.parse(localStorage.getItem(ACCOUNT_CACHE_KEY) || "null");
+    if (!c?.user?.uid) return false;
+    Store.user = c.user; Store.userDoc = c.userDoc || null;
+    Store.roles = c.roles || Store.roles;
+    Store.subscription = c.subscription || null;
+    Store.isVip = Boolean(c.isVip);
+    if (Array.isArray(c.profiles) && c.profiles.length) Store.profiles = c.profiles;
+    if (c.activeProfileId) Store.activeProfileId = c.activeProfileId;
+    for (const k of ["favorites","readLater","followedAuthors","shelves","bookmarksAndHighlights","podcastSubscriptions","podcastQueue","recentSearches"])
+      if (Array.isArray(c[k])) Store[k] = c[k];
+    for (const k of ["readingProgress","podcastProgress","podcastShowSettings","podcastLastSeen","stats","prefs"])
+      if (c[k] && typeof c[k] === "object") Store[k] = k === "prefs" ? { ...DEFAULT_PREFS, ...c[k] } : c[k];
+    Store.offlineAccount = true;
+    return true;
+  } catch (_) { return false; }
+}
+let syncSessionGen=0;
 export async function syncUserSession(firebaseUser) {
+  const gen=++syncSessionGen;
   if (!firebaseUser) {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (offline && loadCachedAccountIntoStore()) {
+      emitStore("auth_offline_cached");
+      return;
+    }
+    try { localStorage.removeItem(ACCOUNT_CACHE_KEY); } catch (_) {}
+    Store.offlineAccount = false;
     stopRealtimeSync();
     Store.user = null;
     Store.userDoc = null;
@@ -1293,7 +1317,8 @@ export async function syncUserSession(firebaseUser) {
     uid,
     email,
     displayName: firebaseUser.displayName || "",
-    photoURL: firebaseUser.photoURL || ""
+    photoURL: firebaseUser.photoURL || "",
+    providerData: (firebaseUser.providerData||[]).map(p=>({providerId:p?.providerId||""}))
   };
 
   const [userSnap, subSnap, roles, profilesSnap] = await Promise.all([
@@ -1302,6 +1327,7 @@ export async function syncUserSession(firebaseUser) {
     resolveCloudRoles(email),
     getDocs(collection(db, "users", uid, "profiles")).catch(() => null)
   ]);
+  if (gen!==syncSessionGen) return; // logout/switch during sync: stale session must not resurrect
 
   if (!userSnap || !userSnap.exists()) {
     const initialUserDoc = {
@@ -1347,6 +1373,7 @@ export async function syncUserSession(firebaseUser) {
   if (Store.isVip) {
     try {
       const reg = await BridgeClient.registerDevice();
+      if (gen!==syncSessionGen) return;
       Store.deviceAccess = {
         allowed: true, code: "",
         limit: reg.maxDevices ?? null,
@@ -1387,6 +1414,8 @@ export async function syncUserSession(firebaseUser) {
   }
 
   await hydrateActiveProfileCloudData();
+  Store.offlineAccount = false;
+  saveAccountCache();
   startRealtimeSync();
   emitStore("auth_synced");
   // إعادة فحص استحقاق النسخ الأوفلاين عند كل دخول (تُحذف الملغاة)
@@ -1624,7 +1653,7 @@ export async function switchProfile(profileId) {
   return true;
 }
 
-export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null, assistantPersona = null } = {}) {
+export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null } = {}) {
   const cleanName = String(name || "").trim();
   if (!cleanName) throw new Error("يرجى كتابة اسم الملف الشخصي.");
 
@@ -1645,7 +1674,6 @@ export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = f
     name: cleanName,
     avatar: avatar || existing?.avatar || "",
     isKids: Boolean(isKids),
-    assistantPersona: assistantPersona === "rawi" || assistantPersona === "mai" ? assistantPersona : (existing?.assistantPersona || ""),
     pinHash,
     isDefault: Boolean(existing?.isDefault),
     createdAt: existing?.createdAt || Date.now(),

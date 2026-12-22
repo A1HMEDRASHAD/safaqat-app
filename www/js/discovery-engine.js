@@ -51,6 +51,8 @@ import {
 } from "./core-sync.js";
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
+import { shareContent } from "./modules/file-gateways.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -174,35 +176,51 @@ function buildPersonalizedRows(books) {
   const rows = [];
   if (books.length === 0) return rows;
 
-  const affinity = buildUserAffinityProfile(books);
-  const hasPersonalSignals =
-    affinity.catWeights.size > 0 || affinity.authorWeights.size > 0 || affinity.tagWeights.size > 0;
+  const taste = PreferencesEngine.getActiveTasteProfile(books);
+  const activePersonal = Boolean(taste.active && taste.hasSignals);
 
-  const recommended = [...books]
-    .sort((a, b) => scoreBookForUser(b, affinity) - scoreBookForUser(a, affinity))
-    .slice(0, 10);
+  const ranked = PreferencesEngine.rankBooksWithDiversity(books, taste, {
+    readingProgress: Store.readingProgress,
+    limit: 10,
+    exploreEvery: 5
+  });
 
-  if (recommended.length > 0) {
+  if (ranked.length > 0) {
     rows.push({
       id: "for_you",
-      title: hasPersonalSignals ? "مختارات على ذوقك" : "مختارات SAAD",
+      title: activePersonal ? PreferencesEngine.tr("prefs.for_you") : PreferencesEngine.tr("prefs.saad_picks"),
       icon: "sparkles",
-      books: recommended
+      subtitle: taste.active ? "" : (taste.isKids ? "" : PreferencesEngine.tr("prefs.off_badge")),
+      books: ranked.map((x) => x.book),
+      reasons: new Map(ranked.map((x) => [x.book.id, x.reason]))
     });
   }
 
-  const activeIds = getReadOrActiveBookIds();
-  const anchorId = activeIds[0] || Store.favorites[0] || "";
-  const anchorBook = anchorId ? books.find((b) => b.id === anchorId) : null;
-  if (anchorBook) {
-    const similar = getSimilarBooks(anchorBook, books, 8);
-    if (similar.length > 0) {
-      rows.push({
-        id: "because_you_read",
-        title: `لأنك تفاعلت مع «${anchorBook.title}»`,
-        icon: "compass",
-        books: similar
-      });
+  if (taste.active) {
+    if (taste.readAnchor?.book) {
+      const anchorBook = taste.readAnchor.book;
+      const similar = getSimilarBooks(anchorBook, books, 8);
+      if (similar.length > 0) {
+        rows.push({
+          id: "because_you_read",
+          title: PreferencesEngine.tr("prefs.because_read_title", { title: anchorBook.title }),
+          icon: "compass",
+          books: similar
+        });
+      }
+    } else if (taste.listenAnchor?.title) {
+      const listenMatches = ranked
+        .filter((x) => x.reason?.type === "listened")
+        .slice(0, 8)
+        .map((x) => x.book);
+      if (listenMatches.length > 0) {
+        rows.push({
+          id: "because_you_listened",
+          title: PreferencesEngine.tr("prefs.because_listened_title", { title: taste.listenAnchor.title }),
+          icon: "headphones",
+          books: listenMatches
+        });
+      }
     }
   }
 
@@ -253,7 +271,7 @@ function getDerivedCategories(books) {
 }
 
 function filterAndSortBooks(books) {
-  const affinity = buildUserAffinityProfile(books);
+  const taste = PreferencesEngine.getActiveTasteProfile(books);
 
   const filtered = books.filter((b) => {
     if (discoverState.category !== "all") {
@@ -285,18 +303,22 @@ function filterAndSortBooks(books) {
     }
   });
 
-  return filtered.sort((a, b) => {
-    if (discoverState.sortBy === "newest") return b.createdMs - a.createdMs;
-    if (discoverState.sortBy === "top_rated") {
-      return Number(b.ratingAvg || 0) - Number(a.ratingAvg || 0) || Number(b.ratingCount || 0) - Number(a.ratingCount || 0);
-    }
-    if (discoverState.sortBy === "most_active") {
+  if (discoverState.sortBy === "newest") return filtered.sort((a, b) => b.createdMs - a.createdMs);
+  if (discoverState.sortBy === "top_rated") {
+    return filtered.sort((a, b) => Number(b.ratingAvg || 0) - Number(a.ratingAvg || 0) || Number(b.ratingCount || 0) - Number(a.ratingCount || 0));
+  }
+  if (discoverState.sortBy === "most_active") {
+    return filtered.sort((a, b) => {
       const actA = Number(a.readsCount || 0) * 3 + Number(a.favoritesCount || 0) * 4 + Number(a.viewsCount || 0);
       const actB = Number(b.readsCount || 0) * 3 + Number(b.favoritesCount || 0) * 4 + Number(b.viewsCount || 0);
       return actB - actA;
-    }
-    return scoreBookForUser(b, affinity) - scoreBookForUser(a, affinity);
-  });
+    });
+  }
+  return PreferencesEngine.rankBooksWithDiversity(filtered, taste, {
+    readingProgress: Store.readingProgress,
+    limit: filtered.length,
+    exploreEvery: 6
+  }).map((x) => x.book);
 }
 
 /* ============================================================================
@@ -577,12 +599,22 @@ function resolveAuthorRouteId(authorId, authorName) {
   return byName?.id || authorId || authorName;
 }
 
-function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true } = {}) {
+function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true, reason = null } = {}) {
   const cover = getBookCoverUrl(book);
   const isFav = Store.favorites.includes(book.id);
   const prog = Store.readingProgress[book.id];
   const pct = Math.min(100, Math.max(0, Math.round(Number(prog?.percent || 0))));
   const full = canReadBookFull(book);
+  const reasonTag =
+    reason && (reason.type === "read" || reason.type === "listened" || reason.type === "explore")
+      ? `<span class="stat-pill neutral prefs-reason-pill" style="width:fit-content;font-size:0.68rem;padding:2px 8px;margin-top:2px;">${ctx.escapeHtml(
+          reason.type === "read"
+            ? PreferencesEngine.tr("prefs.because_read")
+            : reason.type === "listened"
+            ? PreferencesEngine.tr("prefs.because_listened")
+            : PreferencesEngine.tr("prefs.explore_pick")
+        )}</span>`
+      : "";
 
 
   return `
@@ -630,6 +662,7 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
               : ""
           }
         </div>
+        ${reasonTag}
       </div>
     </article>
   `;
@@ -734,16 +767,17 @@ function bindCardDelegates(container, booksPool, ctx) {
  * ========================================================================== */
 
 function renderResumeHeroHtml(books, ctx) {
-  const bookProgress = Object.values(Store.readingProgress || {})
+  const unfinished = Object.values(Store.readingProgress || {})
     .filter((p) => Number(p.percent || 0) > 0 && Number(p.percent || 0) < 100)
-    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))[0];
-
-  const book = bookProgress ? books.find((b) => b.id === bookProgress.bookId) : null;
-  if (book) {
+    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))
+    .map((prog) => ({ prog, book: books.find((b) => b.id === prog.bookId) }))
+    .filter((x) => x.book);
+  if (unfinished.length) {
+    const cards = unfinished.map(({ prog: bookProgress, book }) => {
     const pct = Math.min(100, Math.max(1, Math.round(Number(bookProgress.percent || 0))));
     const cover = getBookCoverUrl(book);
     return `
-      <section class="resume-hero-card" id="hero-resume-book" data-resume-book-id="${ctx.escapeHtml(book.id)}">
+      <section class="resume-hero-card resume-carousel-card" data-resume-book-id="${ctx.escapeHtml(book.id)}">
         <div class="resume-cover-wrap">
           ${
             cover
@@ -759,11 +793,12 @@ function renderResumeHeroHtml(books, ctx) {
           </p>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         </div>
-        <button type="button" class="icon-btn active" id="btn-hero-resume-play" aria-label="استكمال القراءة">
+        <button type="button" class="icon-btn active btn-hero-resume-play" aria-label="استكمال القراءة">
           <i data-lucide="play"></i>
         </button>
-      </section>
-    `;
+      </section>`;
+    }).join("");
+    return `<div class="resume-carousel" role="region" aria-label="أكمل القراءة">${cards}</div>`;
   }
 
   if (!isKidsModeActive()) {
@@ -1004,6 +1039,7 @@ export async function renderDiscover(container, ctx, params) {
               <div class="section-title-group">
                 <i data-lucide="${row.icon}" class="section-title-icon"></i>
                 <h2 class="section-title">${ctx.escapeHtml(row.title)}</h2>
+                ${row.subtitle ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(row.subtitle)}</span>` : ""}
               </div>
               <button type="button" class="section-action-btn" data-row-sort="${row.id}">
                 <span>عرض الكل</span>
@@ -1011,7 +1047,7 @@ export async function renderDiscover(container, ctx, params) {
               </button>
             </div>
             <div class="books-rail">
-              ${row.books.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true })).join("")}
+              ${row.books.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true, reason: row.reasons?.get(b.id) || null })).join("")}
             </div>
           </section>
         `
@@ -1085,16 +1121,16 @@ export async function renderDiscover(container, ctx, params) {
     ctx.navigate("settings");
   });
 
-  container.querySelector("#hero-resume-book")?.addEventListener("click", (e) => {
+  container.querySelectorAll("[data-resume-book-id]").forEach((card) => card.addEventListener("click", (e) => {
     const id = e.currentTarget.getAttribute("data-resume-book-id");
     const targetBook = books.find((b) => b.id === id);
     if (!targetBook) return;
-    if (e.target.closest("#btn-hero-resume-play")) {
+    if (e.target.closest(".btn-hero-resume-play")) {
       ctx.openReader({ source: "cloud", book: targetBook, previewOnly: !canReadBookFull(targetBook) });
     } else {
       ctx.navigate(`book/${encodeURIComponent(id)}`);
     }
-  });
+  }));
 
   container.querySelector("#hero-resume-podcast")?.addEventListener("click", (e) => {
     const epId = e.currentTarget.getAttribute("data-resume-ep-id");
@@ -1421,12 +1457,10 @@ export async function renderBookDetail(container, ctx, bookId) {
   };
 
   const shareCurrentBook = async () => {
-    const shareUrl = saadShareUrl(`book/${encodeURIComponent(book.id)}`);
-    const res = await ShareBridge.shareLink({
-      title: book.title,
-      text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:`,
-      url: shareUrl
-    });
+    const res = await shareContent(
+      { ...book, origin: "safaqat_cloud", type: "book" },
+      { title: book.title, text: `اقرأ «${book.title}» للكاتب ${book.authorName} عبر دار صفقات كتابية وتطبيق SAAD:` }
+    );
     if (res.method === "clipboard") ctx.showToast("تم نسخ رابط الكتاب للمشاركة.", "success");
     else if (res.method === "none") ctx.showToast("تعذرت المشاركة على هذا الجهاز حالياً.", "danger");
   };
@@ -1685,12 +1719,21 @@ export async function renderBookDetail(container, ctx, bookId) {
 
   container.querySelector("#btn-detail-fav")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
+    const prev = btn.classList.contains("active");
     haptic("light");
-    btn.classList.toggle("active"); btn.setAttribute("aria-pressed", btn.classList.contains("active"));
-    const added = await toggleFavoriteBook(book.id);
-    btn.classList.toggle("active", added); btn.setAttribute("aria-pressed", added);
-    syncContextualDock(added);
-    ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
+    btn.classList.toggle("active", !prev);
+    btn.setAttribute("aria-pressed", String(!prev));
+    try {
+      const added = await toggleFavoriteBook(book.id);
+      btn.classList.toggle("active", added);
+      btn.setAttribute("aria-pressed", String(added));
+      syncContextualDock(added);
+      ctx.showToast(added ? "أُضيف الكتاب إلى المفضلة." : "أُزيل الكتاب من المفضلة.", "success", 1800);
+    } catch (err) {
+      btn.classList.toggle("active", prev);
+      btn.setAttribute("aria-pressed", String(prev));
+      ctx.showToast(err?.message || "تعذر تحديث المفضلة حالياً.", "danger");
+    }
   });
 
   container.querySelector("#btn-detail-later")?.addEventListener("click", async (e) => {
@@ -1731,17 +1774,19 @@ export async function renderBookDetail(container, ctx, bookId) {
       try {
         await LocalVault.deleteOfflineCloudBook(book.id);
         currentOfflineRecord = null;
-        offlineBtn.className = "btn btn-ghost";
-        offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
-        const sizeNoteDel = container.querySelector("#offline-size-note");
+        const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+        liveBtn.className = "btn btn-ghost";
+        liveBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">حفظ للقراءة بدون إنترنت</span>`;
+        const sizeNoteDel = document.querySelector("#offline-size-note") || container.querySelector("#offline-size-note");
         if (sizeNoteDel) { sizeNoteDel.hidden = true; sizeNoteDel.textContent = ""; }
-        ctx.refreshIcons(offlineBtn);
+        ctx.refreshIcons(liveBtn);
         ctx.showToast("تمت إزالة النسخة المحفوظة من جهازك.", "default");
       } catch (err) {
         ctx.showToast(err?.message || "تعذر حذف النسخة المحفوظة حالياً.", "danger");
       } finally {
-        offlineBtn.disabled = false;
-        offlineBtn.removeAttribute("aria-busy");
+        const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+        liveBtn.disabled = false;
+        liveBtn.removeAttribute("aria-busy");
       }
       return;
     }
@@ -1781,10 +1826,12 @@ export async function renderBookDetail(container, ctx, bookId) {
           clear: () => LocalVault.deleteBookDownload(freshBook.id)
         },
         onProgress: (pct, loaded, total) => {
-          const labelNode = (document.querySelector("#btn-detail-offline") || offlineBtn).querySelector("span");
+          const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+          liveBtn.classList.add("is-downloading");
+          const labelNode = liveBtn.querySelector("span");
           if (labelNode) labelNode.textContent = `جاري التحميل ${pct}%`;
-          offlineBtn.style.setProperty("--dl-pct", pct + "%");
-          const sizeNoteDl = container.querySelector("#offline-size-note");
+          liveBtn.style.setProperty("--dl-pct", pct + "%");
+          const sizeNoteDl = document.querySelector("#offline-size-note") || container.querySelector("#offline-size-note");
           if (sizeNoteDl && total > 0) { sizeNoteDl.hidden = false; sizeNoteDl.textContent = `الحجم: ${formatBytes(loaded)} من ${formatBytes(total)}`; }
         }
       });
@@ -1819,12 +1866,14 @@ export async function renderBookDetail(container, ctx, bookId) {
       const kept = await LocalVault.getBookDownloadMeta(book.id).catch(() => null);
       const keptPct = kept?.total > 0 ? Math.min(99, Math.round((kept.downloadedBytes / kept.total) * 100)) : 0;
       ctx.showToast(keptPct > 0 ? `انقطع التحميل عند ${keptPct}% — الجزء المحمّل محفوظ، اضغط استكمال عند عودة الإنترنت.` : (err?.message || "تعذر تحميل الكتاب حالياً."), "danger");
-      offlineBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">${keptPct > 0 ? `استكمال التحميل (${keptPct}%)` : "حفظ للقراءة بدون إنترنت"}</span>`;
-      ctx.refreshIcons(offlineBtn);
+      const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+      liveBtn.innerHTML = `<i data-lucide="download"></i><span id="offline-btn-label">${keptPct > 0 ? `استكمال التحميل (${keptPct}%)` : "حفظ للقراءة بدون إنترنت"}</span>`;
+      ctx.refreshIcons(liveBtn);
     } finally {
-      offlineBtn.disabled = false;
-      offlineBtn.classList.remove("is-downloading");
-      offlineBtn.removeAttribute("aria-busy");
+      const liveBtn = document.querySelector("#btn-detail-offline") || offlineBtn;
+      liveBtn.disabled = false;
+      liveBtn.classList.remove("is-downloading");
+      liveBtn.removeAttribute("aria-busy");
     }
   });
 

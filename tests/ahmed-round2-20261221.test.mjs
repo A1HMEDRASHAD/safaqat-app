@@ -23,5 +23,5 @@ assert.match(css, /\.acct-pills \.stat-pill\{width:100%/);
 assert.match(app, /openVerifiedInfoSheet/);
 assert.match(app, /closest\("\.verified-crimson, \[data-verified-info\]"\)/);
 // 4) التحية أكبر قليلاً
-assert.match(css, /\.greeting-title\{font-size:\.67rem!important\}/);
+assert.match(css, /\.greeting-title\{font-size:clamp\(\.86rem,3\.3vw,1\.06rem\)!important\}/);
 console.log("ahmed-round2 ok");

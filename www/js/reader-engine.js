@@ -6,6 +6,7 @@
 
 import { AppEventBus, APP_EVENTS } from "./core/event-bus.js";
 import { normalizeContentItem } from "./core/content-model.js";
+import { ReaderErgonomics } from "./modules/reader-ergonomics.js";
 import {
   BridgeClient,
   extractBookStorageKey
@@ -54,6 +55,11 @@ import {
   buildWelcomeBackData
 } from "./reader-tools.js";
 
+ReaderErgonomics.init({
+  turnPage: (delta) => { if (session.isOpen) setCurrentPage(session.currentPage + delta, { scrollToPage: true }); },
+  getKeepAwake: () => Store.prefs.readerKeepAwake !== false,
+  haptic: (style) => haptic(style)
+});
 const PDFJS_VERSION = "4.4.168";
 const PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
 const JSZIP_ESM_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
@@ -866,6 +872,7 @@ function setZoomScale(nextScale, { persist = false } = {}) {
 function setBarsVisible(visible) {
   session.barsVisible = Boolean(visible);
   session.rootEl?.classList.toggle("bars-hidden", !session.barsVisible);
+  ReaderErgonomics.setBarsVisible(session.barsVisible);
   clearTimeout(session.barsAutoHideTimerId);
 
   if (session.barsVisible && Store.prefs.readerAutoHideBars !== false && !session.activeDrawer) {
@@ -873,6 +880,7 @@ function setBarsVisible(visible) {
       if (session.isOpen && !session.activeDrawer) {
         session.barsVisible = false;
         session.rootEl?.classList.add("bars-hidden");
+        ReaderErgonomics.setBarsVisible(false);
       }
     }, 5200);
   }
@@ -1880,10 +1888,7 @@ function openToolsDrawer() {
         </div>
       </div>
 
-      <div class="reader-control-row">
-        <span class="reader-control-label">إبقاء الشاشة مضاءة أثناء القراءة</span>
-        <button type="button" class="saad-switch ${Store.prefs.readerKeepAwake !== false ? "on" : ""}" id="sw-keep-awake" aria-label="إبقاء الشاشة مضاءة"></button>
-      </div>
+      ${ReaderErgonomics.sectionHtml(Store.prefs.readerKeepAwake !== false)}
     `
   });
 
@@ -1951,12 +1956,13 @@ function openToolsDrawer() {
     openToolsDrawer();
   });
 
-  body.querySelector("#sw-keep-awake")?.addEventListener("click", async (e) => {
+  ReaderErgonomics.bindSection(body, async (e) => {
     const btn = e.currentTarget;
     const next = Store.prefs.readerKeepAwake === false;
     btn.classList.toggle("on", next);
     await updatePreferences({ readerKeepAwake: next });
     ScreenControl.keepAwake(next).catch(() => {});
+    ReaderErgonomics.refreshKeep();
   });
 }
 

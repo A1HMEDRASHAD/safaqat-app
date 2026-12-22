@@ -3,7 +3,7 @@
 "use strict";
 var header=document.querySelector(".site-banner,.saad-header,.app-banner,.site-header");
 if(!header)return;
-var compact=false,ticking=false;
+var compact=false,ticking=false,tucked=false,scrollStopTimer=null,lastY=0;
 function route(){
  var q=new URLSearchParams(location.search),p=q.get("p")||"",id=q.get("id")||"";
  var h=(location.hash||"").replace(/^#\/?/,"").split("?")[0];
@@ -16,6 +16,7 @@ function mode(){
  if(b.classList.contains("is-search-page")||r.page==="search")return"focus";
  if(r.page==="account"&&(r.id==="cart"||r.id==="checkout"))return"focus";
  if(/checkout|login|auth/.test(r.page))return"focus";
+ if(tucked)return"tucked";
  if(compact)return"compact";
  if(/^(book|author|catalog|authors|offers|events|account|subscriptions|contract|bundle|distribution|library|podcast|settings|discover)$/.test(r.page)&&r.page!=="home")return"compact-route";
  return"full";
@@ -27,10 +28,14 @@ function apply(){
  header.setAttribute("aria-hidden",m==="hidden"?"true":"false");
 }
 function onScroll(){
+ if(scrollStopTimer)clearTimeout(scrollStopTimer);
+ scrollStopTimer=setTimeout(function(){tucked=false;apply();},180);
  if(ticking)return;ticking=true;
  requestAnimationFrame(function(){
   ticking=false;var y=window.scrollY||0;
-  if(!compact&&y>=48)compact=true;else if(compact&&y<=16)compact=false;else return;
+  if(y>16&&y!==lastY)tucked=true;else if(y<=16)tucked=false;
+  lastY=y;
+  if(!compact&&y>=48)compact=true;else if(compact&&y<=16)compact=false;
   apply();
  });
 }

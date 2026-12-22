@@ -36,8 +36,9 @@
     wrap.style.cssText =
       'position:fixed;inset-inline:14px;bottom:calc(96px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));' +
       'z-index:350;max-width:520px;margin-inline:auto;' +
-      'background:var(--sfq-surface-raised,#1F1619);' +
-      'border:1px solid var(--sfq-border,rgba(245,236,230,.14));border-radius:var(--sfq-radius-sheet,16px);' +
+      'background:var(--glass-bg,var(--sfq-surface-raised,#1F1619));' +
+      'backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);' +
+      'border:1px solid var(--glass-border,var(--sfq-border,rgba(245,236,230,.18)));border-radius:var(--sfq-radius-sheet,20px);' +
       'box-shadow:0 18px 44px rgba(0,0,0,.32);padding:18px 18px 14px;' +
       'font-family:inherit;color:var(--sfq-ink,#F5ECE6);text-align:start;' +
       'opacity:0;transform:translateY(14px);transition:opacity .3s ease,transform .3s ease;';
@@ -59,7 +60,7 @@
       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">' +
         '<button type="button" data-safety="scan" style="flex:1;min-height:44px;border:0;cursor:pointer;' +
           'border-radius:8px;padding:10px 14px;font-family:inherit;font-weight:700;font-size:13.5px;' +
-          'background:var(--sfq-brand-strong,#9E1B32);color:#FFF8F4">افحص الآن بـ Play Protect</button>' +
+          'background:var(--sfq-brand-strong,#A3243A);color:#FFF8F4">افحص الآن بـ Play Protect</button>' +
         '<button type="button" data-safety="done" style="flex:0 0 auto;min-height:44px;cursor:pointer;' +
           'border-radius:8px;padding:10px 14px;font-family:inherit;font-weight:600;font-size:13.5px;' +
           'background:transparent;border:1px solid var(--sfq-border,rgba(245,236,230,.22));color:var(--sfq-ink,#F5ECE6)">فهمت</button>' +
@@ -89,8 +90,9 @@
     t.style.cssText =
       'position:fixed;inset-inline:14px;bottom:calc(96px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));' +
       'z-index:350;max-width:520px;margin-inline:auto;border-radius:16px;' +
-      'background:var(--sfq-surface-raised,#2B1E24);color:var(--sfq-ink,#F5ECE6);' +
-      'border:1px solid var(--sfq-border,rgba(245,236,230,.14));padding:14px 18px;font-family:inherit;' +
+      'background:var(--glass-bg,var(--sfq-surface-raised,#2B1E24));color:var(--sfq-ink,#F5ECE6);' +
+      'backdrop-filter:blur(20px) saturate(1.35);-webkit-backdrop-filter:blur(20px) saturate(1.35);' +
+      'border:1px solid var(--glass-border,var(--sfq-border,rgba(245,236,230,.18)));padding:14px 18px;font-family:inherit;' +
       'font-size:13.5px;line-height:1.85;text-align:start;' +
       'box-shadow:0 14px 36px rgba(0,0,0,.32)';
     t.textContent = 'افتح متجر Play ثم صورتك ثم «Play Protect» ثم «فحص»، ' +

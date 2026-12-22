@@ -11,7 +11,6 @@ const podcast = read("www/js/podcast-engine.js");
 const player = read("www/js/podcast-player.js");
 const settings = read("www/js/settings-engine.js");
 const bridge = read("www/js/native-bridge.js");
-const assistant = read("www/js/assistant.js");
 const totp = read("www/js/totp-ui.js");
 const deeplink = read("www/js/deeplink-views.js");
 
@@ -49,12 +48,6 @@ test("podcast stale listeners guard by route and queue skips current", () => {
 
 test("kids profile cannot escape to adult profile unguarded", () => {
   assert.match(settings, /activeProfile\?\.isKids && !target\.isKids/);
-});
-
-test("assistant quick chips render and maintenance repaints at expiry", () => {
-  assert.match(assistant, /function quickChipsHtml\(\)/);
-  assert.ok((assistant.match(/quickChipsHtml\(\)/g) || []).length >= 3);
-  assert.match(assistant, /else paint\(\); \}, 1000\)/);
 });
 
 test("totp gate retries and clears overlay on sign-out", () => {

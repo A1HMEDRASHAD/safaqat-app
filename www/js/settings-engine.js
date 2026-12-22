@@ -42,6 +42,7 @@ import {
   checkUpdateAvailable,
   submitSupportTicket,
   loadInitialCoreData,
+  isStrictlyVerifiedAuthor,
   verifiedBadgeHtml,
   subscriptionExpiresAtMs
 } from "./core-sync.js";
@@ -56,6 +57,12 @@ import {
   ShareBridge,
   ScreenControl
 } from "./native-bridge.js";
+import {
+  isBiometricLockEnabled,
+  requireFatefulActionGate
+} from "./fateful-gate.js";
+import { isFeatureEnabled } from "./core/feature-flags.js";
+import { PreferencesEngine } from "./modules/preferences-engine.js";
 
 const BRIDGE_ORIGIN = String(
   BridgeClient?.baseUrl || "https://api.safaqatkitabiya.com"
@@ -92,22 +99,23 @@ function clearPinLockState(profileId) {
 function getCurrentAppTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "auto" || saved === "light" || saved === "dark") return saved;
   } catch (_) {}
   return Store.prefs.appTheme === "light" ? "light" : "dark";
 }
 
 function applyAppThemeNow(theme) {
-  const next = theme === "light" ? "light" : "dark";
+  const mode = theme === "auto" ? "auto" : theme === "light" ? "light" : "dark";
+  const next = mode === "auto" ? (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light") : mode;
   document.documentElement.dataset.sfqSurface = "saad";
   document.documentElement.dataset.sfqTheme = next;
-  try { localStorage.setItem(THEME_STORAGE_KEY, next); } catch (_) {}
+  try { localStorage.setItem(THEME_STORAGE_KEY, mode); } catch (_) {}
   const meta = document.querySelector('meta[name="theme-color"]');
   const color = next === "dark" ? "#140E10" : "#C4324B";
   if (meta) meta.setAttribute("content", color);
   ScreenControl.configureStatusBar({ color, darkIcons: false }).catch(() => {});
-  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next } }));
-  return next;
+  window.dispatchEvent(new CustomEvent("saad:theme-changed", { detail: { theme: next, mode } }));
+  return mode;
 }
 
 /* ============================================================================
@@ -388,16 +396,18 @@ function openPinRecoverySheet(targetProfile, ctx, onVerified) {
     ctx.refreshIcons?.(slot);
   };
   slot.querySelector("#btn-pin-recovery-bio")?.addEventListener("click", async(e)=>{
-    e.currentTarget.disabled=true;
+    const btn = e.currentTarget;
+    btn.disabled=true;
     try { await Biometrics.authenticate("app","تأكيد مالك الحساب لاستعادة رمز الملف"); showReset(); }
-    catch(_) { ctx.showToast("لم يكتمل تأكيد البصمة، لم يتغير الرمز.","danger"); e.currentTarget.disabled=false; }
+    catch(_) { ctx.showToast("لم يكتمل تأكيد البصمة، لم يتغير الرمز.","danger"); btn.disabled=false; }
   });
   slot.querySelector("#btn-pin-recovery-auth")?.addEventListener("click", async(e)=>{
-    e.currentTarget.disabled=true;
+    const btn = e.currentTarget;
+    btn.disabled=true;
     try {
       await reauthenticateAccountOwner({password: slot.querySelector("#input-pin-recovery-password")?.value || ""});
       showReset();
-    } catch(err) { ctx.showToast(err?.message || "تعذر تأكيد هوية مالك الحساب.","danger"); e.currentTarget.disabled=false; }
+    } catch(err) { ctx.showToast(err?.message || "تعذر تأكيد هوية مالك الحساب.","danger"); btn.disabled=false; }
   });
   slot.querySelector("#form-pin-reset")?.addEventListener("submit", async(e)=>{
     e.preventDefault();
@@ -527,7 +537,7 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
             <button type="button" class="btn btn-sm btn-soft" id="btn-fp-avatar"><i data-lucide="image"></i><span>${profileAvatar ? "تغيير الصورة" : "إضافة صورة"}</span></button>
             <input type="file" id="input-fp-avatar" accept="image/*" class="hidden" />
           </div>
-          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته وذاكرته وذوقه، ويمكن اختيار مساعد الملف (مي/راوي) من بطاقة «إعدادات المساعد» في هذه الصفحة.</small>
+          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته وذاكرته وذوقه.</small>
         </div>
 
         <div class="field-group">
@@ -738,11 +748,11 @@ function openDeleteAccountSheet(ctx) {
           دون تثبيت التطبيق.
         </p>
         <form id="form-delete-account" style="display:flex;flex-direction:column;gap:12px;">
-          ${
+          <p id="delete-gate-hint">${
             bioEnabled
-              ? `<p>لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.</p>`
-              : ""
-          }
+              ? `لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.`
+              : `لحمايتك سنطلب تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"} أو رمز التحقق بخطوتين قبل الحذف.`
+          }</p>
           ${
             needsPassword
               ? `
@@ -751,9 +761,7 @@ function openDeleteAccountSheet(ctx) {
             <input type="password" id="input-delete-password" class="field-input" dir="ltr"
               autocomplete="current-password" required />
           </div>`
-              : bioEnabled
-              ? ""
-              : `<p>سنطلب منك تأكيد هويتك عبر Google قبل الحذف.</p>`
+              : ""
           }
           <div class="field-group">
             <label class="field-label" for="input-delete-confirm">اكتب «حذف» للتأكيد</label>
@@ -773,6 +781,16 @@ function openDeleteAccountSheet(ctx) {
   if (!slot) return;
   ctx.refreshIcons?.(slot);
 
+  isBiometricLockEnabled({ prefs: Store.prefs, hasCredential: (sc) => Biometrics.hasCredential(sc) })
+    .then((enabled) => {
+      const hint = slot.querySelector("#delete-gate-hint");
+      if (!hint || !hint.isConnected) return;
+      hint.textContent = enabled
+        ? `لحمايتك سنطلب بصمتك أو وجهك أولاً، ثم تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"}، قبل الحذف.`
+        : `لحمايتك سنطلب تأكيد هويتك ${needsPassword ? "بكلمة المرور" : "عبر Google"} أو رمز التحقق بخطوتين قبل الحذف.`;
+    })
+    .catch(() => {});
+
   const confirmInput = slot.querySelector("#input-delete-confirm");
   const submitBtn = slot.querySelector("#btn-delete-account-confirm");
   confirmInput?.addEventListener("input", () => {
@@ -785,11 +803,25 @@ function openDeleteAccountSheet(ctx) {
     if (confirmInput.value.trim() !== "حذف") return;
     submitBtn.disabled = true;
     try {
-      if (bioEnabled) {
-        await Biometrics.authenticate("app", "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً");
+      const enteredPassword = slot.querySelector("#input-delete-password")?.value || "";
+      const gateRes = await requireFatefulActionGate({
+        action: "delete_account",
+        title: "تأكيد الهوية لحذف الحساب",
+        reason: "تحقق من هويتك قبل حذف حسابك نهائياً.",
+        biometricReason: "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً",
+        authenticateBiometric: () => Biometrics.authenticate("app", "تحقق ببصمتك أو وجهك لتأكيد حذف حسابك نهائياً"),
+        user: auth.currentUser,
+        reauthenticate: (opts) => reauthenticateAccountOwner(opts),
+        presetPassword: enteredPassword
+      });
+      if (!gateRes?.ok) {
+        ctx.showToast(gateRes?.message || "أُلغي تأكيد الهوية، لم يُحذف الحساب.", "danger", 4400);
+        submitBtn.disabled = confirmInput.value.trim() !== "حذف";
+        return;
       }
       await deleteCurrentAccount({
-        password: slot.querySelector("#input-delete-password")?.value || ""
+        password: enteredPassword,
+        alreadyReauthenticated: gateRes.method === "reauth" && gateRes.reauthenticated === true
       });
       // تنظيف آثار الحساب المحلية وخزنة الكتب/الحلقات السحابية (لا يمس ملفات المستخدم المحلية).
       await LocalVault.clearCloudVaultData().catch(() => {});
@@ -846,18 +878,19 @@ function organizeSettingsCategories(container, activeProfile) {
   stack.dataset.categorized = "1";
   const byTitle = (t) => [...stack.querySelectorAll(":scope > section")].find((el) => el.querySelector(".section-title")?.textContent.includes(t));
   const account = stack.querySelector(":scope > section.glass-card");
-  const stats = stack.querySelector(":scope > .reading-streak-banner");
-  if (account && stats) account.after(stats); // الإحصائيات فوق
+  // الإحصائيات والشعلة والأهداف في صفحتها الخاصة (#stats) لا في الحساب — قرار أحمد
   const list = stack.querySelector(":scope > .settings-list");
   const rows = list ? [...list.querySelectorAll(":scope > .settings-row")] : [];
   const rowById = (id) => rows.find((r) => r.id === id);
   const rowByPage = (pg) => rows.find((r) => r.dataset.setPage === pg);
   const slot = (id) => { const d = document.createElement("div"); d.id = id; return d; };
   const cats = [
-    ["assistant", "bot", "إعدادات المساعد", "الشخصية مي/راوي والإظهار", [slot("set-assistant-slot")]],
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
+    ...(isFeatureEnabled("FEATURE_OPTIONAL_PREFS")
+      ? [["recommendations", "sparkles", PreferencesEngine.tr("prefs.section"), PreferencesEngine.tr("prefs.section_sub"), [slot("set-prefs-slot")]]]
+      : []),
     ["addresses", "map-pin", "عناوين الشحن", "عناوينك المحفوظة وموقعك", [container.querySelector("#set-addresses-section")]],
     ["storage", "hard-drive", "مساحة الجهاز والتنزيلات", "الكتب والحلقات المحفوظة دون إنترنت", [byTitle("مساحة جهازك")]],
     ["support", "message-square-heart", "الدعم والتحديثات والمشاركة", "تواصل، تحديثات، مشاركة التطبيق", [rowById("btn-set-support"), rowById("btn-set-check-update"), rowById("btn-set-share-app")]],
@@ -867,7 +900,7 @@ function organizeSettingsCategories(container, activeProfile) {
   catList.className = "settings-list set-cat-list";
   catList.setAttribute("aria-label", "فئات الإعدادات");
   const panels = [];
-  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["assistant", "profiles", "appearance", "about"]);
+  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["profiles", "appearance", "recommendations", "about"]);
   for (const [id, icon, title, sub, nodes] of cats) {
     if (allowed && !allowed.has(id)) { nodes.forEach((n) => n?.remove?.()); continue; }
     const items = nodes.filter(Boolean);
@@ -935,20 +968,6 @@ export async function renderSettings(container, ctx) {
 
   const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
 
-  /* بطاقة إحصائيات جاهزة بصرياً كودجت: كل رسم مشتق من الرقم الحقيقي فقط */
-  const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0));
-  const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0));
-  const statListening = Math.max(0, Number(Store.stats?.listeningMinutes || 0));
-  const statBooks = Math.max(
-    Number(Store.stats?.booksCompleted || 0),
-    Object.values(Store.readingProgress || {}).filter((x) => x && (x.finished === true || Number(x.percent || 0) >= 100)).length
-  );
-  const statTimeMax = Math.max(statReading, statListening);
-  const statReadingPct = statTimeMax ? Math.round((statReading / statTimeMax) * 100) : 0;
-  const statListeningPct = statTimeMax ? Math.round((statListening / statTimeMax) * 100) : 0;
-  const statStreakDots = Array.from({ length: 7 }, (_, i) =>
-    `<span class="stats-dot${i < Math.min(statStreak, 7) ? " is-on" : ""}"></span>`).join("");
-
   const refreshSettings = () => renderSettings(container, ctx);
 
   container.innerHTML = `
@@ -1008,7 +1027,7 @@ export async function renderSettings(container, ctx) {
             ${avatar ? `<img src="${ctx.escapeHtml(avatar)}" alt="" />` : `<i data-lucide="user-round"></i>`}
           </div>
           <div style="flex:1;min-width:0;">
-            <h2 style="font-size:1.1rem;display:flex;align-items:center;gap:6px;" class="dir-auto"><span>${ctx.escapeHtml(getUserDisplayName())}</span>${Store.roles.isAuthor ? verifiedBadgeHtml() : ""}</h2>
+            <h2 style="font-size:1.1rem;display:flex;align-items:center;gap:6px;" class="dir-auto"><span>${ctx.escapeHtml(getUserDisplayName())}</span>${isStrictlyVerifiedAuthor(Store.roles.authorProfile) ? verifiedBadgeHtml() : ""}</h2>
             <p style="font-size:0.82rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;">
               ${user ? ctx.escapeHtml(user.email) : "تتصفح حالياً كضيف (البيانات محلية على هذا الجهاز)"}
             </p>
@@ -1019,7 +1038,7 @@ export async function renderSettings(container, ctx) {
                   : `<span class="stat-pill neutral">عضوية مجانية</span>`
               }
               ${
-                Store.roles.isAuthor
+                isStrictlyVerifiedAuthor(Store.roles.authorProfile)
                   ? `<button type="button" class="stat-pill" data-verified-info><i data-lucide="feather" style="width:14px;height:14px;"></i><span>مؤلف موثّق</span></button>`
                   : ""
               }
@@ -1086,38 +1105,6 @@ export async function renderSettings(container, ctx) {
           </div>
         </div>
         <p style="font-size:0.82rem;color:var(--text-secondary);">جارٍ تحميل عناوينك المحفوظة…</p>
-      </section>
-
-      <!-- بطاقة إحصائيات الملف النشط: تصميم ودجت، رسوم من الأرقام الحقيقية فقط -->
-      <section class="reading-streak-banner stats-widget" aria-label="إحصائياتي">
-        <header class="stats-widget-head">
-          <span class="stats-widget-title"><i data-lucide="bar-chart-3"></i><span>إحصائياتي</span></span>
-          <span class="stats-streak-dots" aria-hidden="true">${statStreakDots}</span>
-        </header>
-        <div class="stats-widget-grid">
-          <div class="streak-metric stats-tile is-streak">
-            <span class="stats-tile-icon"><i data-lucide="flame"></i></span>
-            <strong>${statStreak}</strong>
-            <small>أيام الاستمرارية</small>
-          </div>
-          <div class="streak-metric stats-tile is-books">
-            <span class="stats-tile-icon"><i data-lucide="book-open-check"></i></span>
-            <strong>${statBooks}</strong>
-            <small>كتب أتممت قراءتها</small>
-          </div>
-          <div class="streak-metric stats-tile is-reading">
-            <span class="stats-tile-icon"><i data-lucide="book-open"></i></span>
-            <strong>${statReading} د</strong>
-            <small>وقت القراءة</small>
-            <span class="stats-bar" aria-hidden="true"><span style="width:${statReadingPct}%"></span></span>
-          </div>
-          <div class="streak-metric stats-tile is-listening">
-            <span class="stats-tile-icon"><i data-lucide="podcast"></i></span>
-            <strong>${statListening} د</strong>
-            <small>وقت البودكاست</small>
-            <span class="stats-bar" aria-hidden="true"><span style="width:${statListeningPct}%"></span></span>
-          </div>
-        </div>
       </section>
 
       <!-- قسم الملفات العائلية المعزولة (أسلوب نتفليكس) -->
@@ -1197,16 +1184,24 @@ export async function renderSettings(container, ctx) {
           </div>
         </div>
         <div class="sfq-theme-switcher" role="radiogroup" aria-label="مظهر التطبيق">
+          <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "auto" ? "active" : ""}" data-app-theme="auto" role="radio" aria-checked="${getCurrentAppTheme() === "auto"}">
+            <i data-lucide="contrast"></i>
+            <span>تلقائي (حسب النظام)</span>
+          </button>
           <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "dark" ? "active" : ""}" data-app-theme="dark" role="radio" aria-checked="${getCurrentAppTheme() === "dark"}">
             <i data-lucide="moon"></i>
-            <span>داكن دافئ</span>
+            <span>ليلي دافئ</span>
           </button>
           <button type="button" class="sfq-theme-option ${getCurrentAppTheme() === "light" ? "active" : ""}" data-app-theme="light" role="radio" aria-checked="${getCurrentAppTheme() === "light"}">
             <i data-lucide="sun"></i>
-            <span>ورقي فاتح</span>
+            <span>نهاري دافئ</span>
           </button>
         </div>
         <small style="font-size:0.76rem;color:var(--text-muted);">الوضع الداكن الدافئ هو الافتراضي لراحة العين، ويمكنك التبديل للورق الفاتح في أي وقت.</small>
+        <div class="reader-control-row" style="background:var(--bg-paper);">
+          <div><div class="reader-control-label">الاهتزاز اللمسي</div></div>
+          <button type="button" class="saad-switch ${(() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })() ? "on" : ""}" id="sw-set-haptics" role="switch" aria-checked="${(() => { try { return localStorage.getItem("saad_haptics_v1") !== "off"; } catch (_) { return true; } })()}"></button>
+        </div>
       </section>
 
       <!-- الأمان وتجربة الاستخدام -->
@@ -1444,6 +1439,7 @@ export async function renderSettings(container, ctx) {
   `;
 
   organizeSettingsCategories(container, activeProfile);
+  PreferencesEngine.mountSettingsCard(container, ctx);
   ctx.refreshIcons(container);
   loadSubscriptionDevices(container, ctx);
   loadSavedAddresses(container, ctx);
@@ -1460,6 +1456,12 @@ export async function renderSettings(container, ctx) {
       await updatePreferences({ appTheme: nextTheme }).catch(() => {});
       haptic("light");
     });
+  });
+  container.querySelector("#sw-set-haptics")?.addEventListener("click", (e) => {
+    const on = e.currentTarget.classList.toggle("on");
+    e.currentTarget.setAttribute("aria-checked", String(on));
+    try { localStorage.setItem("saad_haptics_v1", on ? "on" : "off"); } catch (_) {}
+    if (on) haptic("selection");
   });
   container.querySelector("#btn-set-login")?.addEventListener("click", () => ctx.promptLogin());
   container.querySelector("#btn-set-edit-account")?.addEventListener("click", () => {
@@ -1511,7 +1513,7 @@ export async function renderSettings(container, ctx) {
         else if (Biometrics?.hasCredential?.("app")) {
           try { await Biometrics.authenticate("app", "تأكيد مالك الحساب"); await doSwitch(); }
           catch { ctx.showToast("يلزم تأكيد مالك الحساب للخروج من ملف الأطفال.", "error"); }
-        } else ctx.showToast("ملف الأطفال محمي: على المالك تعيين رمز PIN أو بصمة أولاً.", "error");
+        } else { await doSwitch(); ctx.showToast("عيّن رمز PIN أو بصمة لحماية الخروج من ملف الأطفال.", "default"); }
       } else if (target.pinHash) {
         openPinVerifySheet(target, ctx, doSwitch);
       } else if (isMainProfile(target) && !isMainProfile(activeProfile)) {
@@ -1519,7 +1521,7 @@ export async function renderSettings(container, ctx) {
         if (Biometrics?.hasCredential?.("app")) {
           try { await Biometrics.authenticate("app", "تأكيد مالك الحساب"); await doSwitch(); }
           catch { ctx.showToast("يلزم تأكيد مالك الحساب للتبديل إلى الملف الرئيسي.", "error"); }
-        } else ctx.showToast("الملف الرئيسي محمي: على المالك تعيين رمز PIN أو بصمة أولاً.", "error");
+        } else { await doSwitch(); ctx.showToast("عيّن رمز PIN أو بصمة لحماية الملف الرئيسي.", "default"); }
       } else {
         await doSwitch();
       }
@@ -1765,6 +1767,18 @@ async function loadSubscriptionDevices(container, ctx) {
       if (!ok) return;
       btn.disabled = true;
       try {
+        const gateRes = await requireFatefulActionGate({
+          action: "revoke_device",
+          title: "تأكيد الهوية لإلغاء الجهاز",
+          reason: "تحقق من هويتك قبل إلغاء الجهاز من اشتراكك.",
+          user: auth.currentUser,
+          reauthenticate: (opts) => reauthenticateAccountOwner(opts)
+        });
+        if (!gateRes?.ok) {
+          btn.disabled = false;
+          ctx.showToast(gateRes?.message || "أُلغي تأكيد الهوية، لم يُلغَ الجهاز.", "danger", 4200);
+          return;
+        }
         await BridgeClient.revokeDevice(deviceId);
         ctx.showToast("تم إلغاء الجهاز وتحرير مقعده.", "success");
         if (Store.deviceAccess?.allowed === false) {
@@ -1949,16 +1963,13 @@ async function loadSavedAddresses(container, ctx) {
     const span = btn.querySelector("span");
     if (span && text) span.textContent = text;
   };
-  section.querySelector("#btn-set-addr-add")?.addEventListener("click", (e) => {
-    const btn = e.currentTarget;
-    busy(btn, "جارٍ الفتح...");
+  section.querySelector("#btn-set-addr-add")?.addEventListener("click", () => {
     openSavedAddressSheet(container, ctx, null, () => loadSavedAddresses(container, ctx));
   });
   section.querySelectorAll("[data-addr-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const addr = savedAddressesCache.find((a) => a.id === btn.getAttribute("data-addr-edit"));
       if (!addr) return ctx.showToast("تعذر العثور على هذا العنوان، حدّث الصفحة.", "warning");
-      busy(btn, "جارٍ الفتح...");
       openSavedAddressSheet(container, ctx, addr, () => loadSavedAddresses(container, ctx));
     });
   });

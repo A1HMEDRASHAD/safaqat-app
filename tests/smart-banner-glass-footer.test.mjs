@@ -10,7 +10,7 @@ test("glass smart banner + footer home only", () => {
   const html = read("../www/index.html");
   // يختفي عند التمرير لأسفل ويعود عند الصعود
   assert(js.includes('"tucked"') && js.includes("d>8&&y>140") && js.includes("d<-8"), "tuck on scroll down, return on up");
-  assert(js.includes('r.page==="search"||r.page==="assistant"'), "hidden on search/assistant");
+  assert(js.includes('r.page==="search"'), "hidden on search");
   assert(js.includes("reader-root"), "hidden in reader");
   // البانر نفسه زجاجي ولا جدار خلفه
   assert(css.includes(".saad-header{background:transparent!important"), "no wall behind banner");
