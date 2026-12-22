@@ -878,8 +878,7 @@ function organizeSettingsCategories(container, activeProfile) {
   stack.dataset.categorized = "1";
   const byTitle = (t) => [...stack.querySelectorAll(":scope > section")].find((el) => el.querySelector(".section-title")?.textContent.includes(t));
   const account = stack.querySelector(":scope > section.glass-card");
-  const stats = stack.querySelector(":scope > .reading-streak-banner");
-  if (account && stats) account.after(stats); // الإحصائيات فوق
+  // الإحصائيات والشعلة والأهداف في صفحتها الخاصة (#stats) لا في الحساب — قرار أحمد
   const list = stack.querySelector(":scope > .settings-list");
   const rows = list ? [...list.querySelectorAll(":scope > .settings-row")] : [];
   const rowById = (id) => rows.find((r) => r.id === id);
@@ -968,20 +967,6 @@ export async function renderSettings(container, ctx) {
   const pctPod = Math.max(0, 100 - pctLocal - pctCloud);
 
   const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
-
-  /* بطاقة إحصائيات جاهزة بصرياً كودجت: كل رسم مشتق من الرقم الحقيقي فقط */
-  const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0));
-  const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0));
-  const statListening = Math.max(0, Number(Store.stats?.listeningMinutes || 0));
-  const statBooks = Math.max(
-    Number(Store.stats?.booksCompleted || 0),
-    Object.values(Store.readingProgress || {}).filter((x) => x && (x.finished === true || Number(x.percent || 0) >= 100)).length
-  );
-  const statTimeMax = Math.max(statReading, statListening);
-  const statReadingPct = statTimeMax ? Math.round((statReading / statTimeMax) * 100) : 0;
-  const statListeningPct = statTimeMax ? Math.round((statListening / statTimeMax) * 100) : 0;
-  const statStreakDots = Array.from({ length: 7 }, (_, i) =>
-    `<span class="stats-dot${i < Math.min(statStreak, 7) ? " is-on" : ""}"></span>`).join("");
 
   const refreshSettings = () => renderSettings(container, ctx);
 
@@ -1120,38 +1105,6 @@ export async function renderSettings(container, ctx) {
           </div>
         </div>
         <p style="font-size:0.82rem;color:var(--text-secondary);">جارٍ تحميل عناوينك المحفوظة…</p>
-      </section>
-
-      <!-- بطاقة إحصائيات الملف النشط: تصميم ودجت، رسوم من الأرقام الحقيقية فقط -->
-      <section class="reading-streak-banner stats-widget" aria-label="إحصائياتي">
-        <header class="stats-widget-head">
-          <span class="stats-widget-title"><i data-lucide="bar-chart-3"></i><span>إحصائياتي</span></span>
-          <span class="stats-streak-dots" aria-hidden="true">${statStreakDots}</span>
-        </header>
-        <div class="stats-widget-grid">
-          <div class="streak-metric stats-tile is-streak">
-            <span class="stats-tile-icon"><i data-lucide="flame"></i></span>
-            <strong>${statStreak}</strong>
-            <small>أيام الاستمرارية</small>
-          </div>
-          <div class="streak-metric stats-tile is-books">
-            <span class="stats-tile-icon"><i data-lucide="book-open-check"></i></span>
-            <strong>${statBooks}</strong>
-            <small>كتب أتممت قراءتها</small>
-          </div>
-          <div class="streak-metric stats-tile is-reading">
-            <span class="stats-tile-icon"><i data-lucide="book-open"></i></span>
-            <strong>${statReading} د</strong>
-            <small>وقت القراءة</small>
-            <span class="stats-bar" aria-hidden="true"><span style="width:${statReadingPct}%"></span></span>
-          </div>
-          <div class="streak-metric stats-tile is-listening">
-            <span class="stats-tile-icon"><i data-lucide="podcast"></i></span>
-            <strong>${statListening} د</strong>
-            <small>وقت البودكاست</small>
-            <span class="stats-bar" aria-hidden="true"><span style="width:${statListeningPct}%"></span></span>
-          </div>
-        </div>
       </section>
 
       <!-- قسم الملفات العائلية المعزولة (أسلوب نتفليكس) -->

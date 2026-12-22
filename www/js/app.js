@@ -2232,6 +2232,15 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     ]);
     if (window.SaadSecurityPage) await window.SaadSecurityPage(container);
     else container.innerHTML = '<p style="padding:24px">جارٍ التحميل...</p>';
+  } else if (page === "stats") {
+    currentRouteKey = "discover";
+    setContextualDock([
+      { id: "discover", icon: "compass", label: "اكتشف", onClick: () => navigate("discover") },
+      { id: "library", icon: "book-open", label: "مكتبتي", onClick: () => navigate("library") },
+      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") }
+    ]);
+    if (window.SaadStatsPage) window.SaadStatsPage(container);
+    else container.innerHTML = '<p style="padding:24px">جارٍ التحميل...</p>';
   } else if (page === "settings") {
     currentRouteKey = "settings";
     setContextualDock([

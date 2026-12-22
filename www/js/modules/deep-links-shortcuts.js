@@ -131,9 +131,7 @@ export async function handleRoute(route) {
   const clean = String(route || "").replace(/^#?\//, "");
   if (!clean) return false;
   if (clean === "stats") {
-    ctxRef?.navigate?.("settings");
-    setTimeout(() => document.querySelector(".stats-widget")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" }), 500);
+    ctxRef?.navigate?.("stats");
     haptic("light"); return true;
   }
   if (clean === "system-shortcuts") {

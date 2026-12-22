@@ -19,7 +19,10 @@ export const STATS_MSG = {
   points: "نقطة", freezes: "تجميد متاح", frozenUsed: "حمت التجميدة سلسلتك",
   todayDone: "أنجزت اليوم، الشعلة مشتعلة", todayPending: "اقرأ أو استمع اليوم لتشعل الشعلة",
   flexibleGoal: "حدّ اليوم المرن", buyFreeze: "تجميدة بـ100 نقطة",
-  freezeHint: "التجميدة تحمي سلسلتك إن فاتك يوم، وتُكتسب كل 7 أيام متتالية"
+  freezeHint: "التجميدة تحمي سلسلتك إن فاتك يوم، وتُكتسب كل 7 أيام متتالية",
+  pageTitle: "إحصائياتي والشعلة والأهداف", myStats: "إحصائياتي",
+  streakDays: "أيام الاستمرارية", booksDone: "كتب أتممت قراءتها",
+  readingTime: "وقت القراءة", listeningTime: "وقت البودكاست", back: "رجوع"
 };
 const LABELS = {
   ar: STATS_MSG,
@@ -34,7 +37,10 @@ const LABELS = {
     points: "points", freezes: "freezes ready", frozenUsed: "A freeze saved your streak",
     todayDone: "Done today, flame is lit", todayPending: "Read or listen today to light the flame",
     flexibleGoal: "Flexible daily minimum", buyFreeze: "Freeze for 100 points",
-    freezeHint: "A freeze protects your streak if you miss a day; earn one every 7-day streak" },
+    freezeHint: "A freeze protects your streak if you miss a day; earn one every 7-day streak",
+    pageTitle: "My stats, flame & goals", myStats: "My stats",
+    streakDays: "Streak days", booksDone: "Books finished",
+    readingTime: "Reading time", listeningTime: "Podcast time", back: "Back" },
   tr: { today: "Bugünkü istatistiklerim", goal: "Günlük hedef", minutes: "dk",
     readingToday: "Bugün okuma", podcastToday: "Bugün podcast",
     pagesToday: "Bugün sayfa", streak: "gün üst üste", bestStreak: "En iyi seri",
@@ -46,7 +52,10 @@ const LABELS = {
     points: "puan", freezes: "dondurma hazır", frozenUsed: "Dondurma serini korudu",
     todayDone: "Bugün tamam, alev yanıyor", todayPending: "Alevi yakmak için bugün oku veya dinle",
     flexibleGoal: "Esnek günlük alt sınır", buyFreeze: "100 puana dondurma",
-    freezeHint: "Dondurma bir gün kaçırırsan serini korur; her 7 günlük seride kazanılır" }
+    freezeHint: "Dondurma bir gün kaçırırsan serini korur; her 7 günlük seride kazanılır",
+    pageTitle: "İstatistiklerim, alev ve hedefler", myStats: "İstatistiklerim",
+    streakDays: "Seri günleri", booksDone: "Bitirdiğim kitaplar",
+    readingTime: "Okuma süresi", listeningTime: "Podcast süresi", back: "Geri" }
 };
 const KEY = "saad_stats_engine_v1";
 const GOALS = [10, 15, 20, 30, 45, 60];
@@ -287,7 +296,7 @@ function publish() {
   if (typeof window !== "undefined") window.__SAAD_STATS__ = summary;
   AppEventBus.emit(APP_EVENTS.STATS_UPDATED, summary);
   scheduleWidgetSync(summary);
-  renderIntoSettings(summary);
+  renderStatsPageBody(summary);
   renderHomeFlame(summary);
   return summary;
 }
@@ -386,8 +395,8 @@ function tick() {
     publish();
   }
 }
-function renderIntoSettings(summary) {
-  const host = document.querySelector(".stats-widget");
+function renderStatsPageBody(summary) {
+  const host = document.querySelector(".saad-stats-page .stats-widget");
   if (!host) return;
   const m = LABELS[locale()];
   let box = host.querySelector(".saad-stats-engine");
@@ -442,8 +451,9 @@ function ensureFlameStyle() {
   @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
   document.head.appendChild(st);
 }
-/* Full flame system lives INSIDE the stats card (merged, nothing lost);
-   home shows only a small flame+streak+progress chip beside the greeting. */
+/* Ahmed 2026-12-22: flame+stats+goals live on their OWN page (#stats),
+   never in settings/account. Home shows only the animated flame chip with
+   its number beside the greeting; tapping it opens that page. */
 function flameSectionHtml(summary, m) {
   const lit = summary.todayActive || summary.currentStreakDays > 0;
   const week = summary.last7Days.map((d) => {
@@ -487,6 +497,74 @@ function bindFlameControls(root) {
     publish();
   });
 }
+
+/* Dedicated stats/flame/goals page (#stats) — totals tiles moved here
+   from settings intact, flame system + goals + widget pin below them. */
+function renderStatsPage(container) {
+  if (!container) return;
+  if (!state) load();
+  const summary = computeSummary(state);
+  const m = LABELS[locale()];
+  const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0), summary.currentStreakDays);
+  const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0), summary.totalReadingMinutes);
+  const statListening = Math.max(0, Number(Store.stats?.listeningMinutes || 0), summary.totalListeningMinutes);
+  const statBooks = Math.max(
+    Number(Store.stats?.booksCompleted || 0),
+    Object.values(Store.readingProgress || {}).filter((x) => x && (x.finished === true || Number(x.percent || 0) >= 100)).length
+  );
+  const statTimeMax = Math.max(statReading, statListening);
+  const statReadingPct = statTimeMax ? Math.round((statReading / statTimeMax) * 100) : 0;
+  const statListeningPct = statTimeMax ? Math.round((statListening / statTimeMax) * 100) : 0;
+  const statStreakDots = Array.from({ length: 7 }, (_, i) =>
+    `<span class="stats-dot${i < Math.min(statStreak, 7) ? " is-on" : ""}"></span>`).join("");
+  ensureFlameStyle();
+  const lit = summary.todayActive || summary.currentStreakDays > 0;
+  container.innerHTML = `
+    <div class="page-stack saad-stats-page">
+      <div class="section-head" style="margin-bottom:0;">
+        <div class="section-title-group">
+          <span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="30" height="30"')}</span>
+          <h1 class="section-title">${m.pageTitle}</h1>
+          <strong style="font-size:20px;font-weight:900;color:#EA580C">${summary.currentStreakDays}</strong>
+        </div>
+        <button type="button" class="icon-btn" data-stats-back aria-label="${m.back}">
+          <i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+      <section class="reading-streak-banner stats-widget" aria-label="${m.myStats}">
+        <header class="stats-widget-head">
+          <span class="stats-widget-title"><i data-lucide="bar-chart-3"></i><span>${m.myStats}</span></span>
+          <span class="stats-streak-dots" aria-hidden="true">${statStreakDots}</span>
+        </header>
+        <div class="stats-widget-grid">
+          <div class="streak-metric stats-tile is-streak">
+            <span class="stats-tile-icon"><i data-lucide="flame"></i></span>
+            <strong>${statStreak}</strong><small>${m.streakDays}</small>
+          </div>
+          <div class="streak-metric stats-tile is-books">
+            <span class="stats-tile-icon"><i data-lucide="book-open-check"></i></span>
+            <strong>${statBooks}</strong><small>${m.booksDone}</small>
+          </div>
+          <div class="streak-metric stats-tile is-reading">
+            <span class="stats-tile-icon"><i data-lucide="book-open"></i></span>
+            <strong>${statReading} ${m.minutes}</strong><small>${m.readingTime}</small>
+            <span class="stats-bar" aria-hidden="true"><span style="width:${statReadingPct}%"></span></span>
+          </div>
+          <div class="streak-metric stats-tile is-listening">
+            <span class="stats-tile-icon"><i data-lucide="podcast"></i></span>
+            <strong>${statListening} ${m.minutes}</strong><small>${m.listeningTime}</small>
+            <span class="stats-bar" aria-hidden="true"><span style="width:${statListeningPct}%"></span></span>
+          </div>
+        </div>
+      </section>
+    </div>`;
+  container.querySelector("[data-stats-back]")?.addEventListener("click", () => {
+    if (window.history.length > 1) window.history.back();
+    else window.SaadNavigate?.("discover");
+  });
+  renderStatsPageBody(summary);
+  try { window.lucide?.createIcons?.(); } catch (_) {}
+}
 function renderHomeFlame(summary) {
   document.querySelector(".saad-flame-card")?.remove();
   const top = document.querySelector(".greeting-strip .greeting-top")
@@ -500,14 +578,14 @@ function renderHomeFlame(summary) {
     chip = document.createElement("button");
     chip.type = "button";
     chip.className = "saad-flame-chip";
-    chip.addEventListener("click", () => window.SaadNavigate?.("settings"));
+    chip.addEventListener("click", () => window.SaadNavigate?.("stats"));
     const title = top.querySelector(".greeting-title");
     if (title) title.insertAdjacentElement("afterend", chip);
     else top.appendChild(chip);
   }
   chip.setAttribute("aria-label", `${m.flameStreak}: ${summary.currentStreakDays}`);
   chip.title = `${m.flameStreak} · ${summary.totalMinutesToday}/${summary.dailyGoalMinutes} ${m.minutes}`;
-  chip.setAttribute("style", "display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:4px 10px;border:0;background:transparent;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto");
+  chip.setAttribute("style", "display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:4px 12px;border:1px solid rgba(249,115,22,.35);border-radius:999px;background:linear-gradient(150deg,rgba(251,191,36,.16),rgba(196,50,75,.14));backdrop-filter:blur(10px);box-shadow:0 4px 14px rgba(249,115,22,.18);cursor:pointer;font:inherit;color:inherit;flex:0 0 auto");
   chip.innerHTML = `<span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="22" height="22"')}</span>
     <strong style="font-size:16px;font-weight:900;color:#EA580C">${summary.currentStreakDays}</strong>
     <span aria-hidden="true" style="width:34px;height:5px;border-radius:99px;background:rgba(249,115,22,.22);overflow:hidden;display:inline-block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B)"></span></span>`;
@@ -518,6 +596,7 @@ export const StatsEngine = {
     ctxRef = ctx || ctxRef;
     if (started || !isFeatureEnabled("task10")) return;
     started = true;
+    if (typeof window !== "undefined") window.SaadStatsPage = renderStatsPage;
     load();
     publish();
     lastTickMs = Date.now();
@@ -580,9 +659,9 @@ export const StatsEngine = {
     const viewHost = document.getElementById("app-view");
     if (viewHost && typeof MutationObserver !== "undefined") {
       new MutationObserver(() => {
-        if (viewHost.querySelector(".stats-widget") &&
+        if (viewHost.querySelector(".saad-stats-page .stats-widget") &&
             !viewHost.querySelector(".saad-stats-engine")) {
-          renderIntoSettings(computeSummary(state));
+          renderStatsPageBody(computeSummary(state));
         }
         if (viewHost.querySelector(".greeting-strip") &&
             !viewHost.querySelector(".saad-flame-chip")) {
@@ -591,6 +670,6 @@ export const StatsEngine = {
       }).observe(viewHost, { childList: true });
     }
   },
-  summary: () => computeSummary(state || load()),
+  summary: () => computeSummary(state || load()), renderStatsPage,
   migrateStats, computeSummary, buildContinueReadingList, reconcileStreak
 };
