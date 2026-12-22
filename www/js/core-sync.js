@@ -46,6 +46,8 @@ const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
 const DEVICE_ID_KEY = "saad_device_id_v3";
 const ACTIVE_PROFILE_KEY = "saad_active_profile_v3";
 const GUEST_STATE_KEY = "saad_guest_state_v3";
+const ACCOUNT_CACHE_KEY = "saad_account_cache_v1";
+const EXPLICIT_LOGOUT_KEY = "saad_explicit_logout_v1";
 
 const PRIMARY_DEV_EMAIL = "rawialshamal@gmail.com";
 const PRIMARY_ADMIN_EMAIL = "safaqatkitabiya@gmail.com";
@@ -913,7 +915,7 @@ export function hydrateFromCache() {
       if (Array.isArray(parsed.snippets)) Store.snippets = parsed.snippets;
     }
 
-    loadGuestStateIntoStore();
+    if (!loadCachedAccountIntoStore()) loadGuestStateIntoStore();
   } catch (_) {}
 
   Store.hydrated = true;
@@ -1235,10 +1237,62 @@ async function resolveCloudRoles(email) {
   return { isDeveloper, isAdmin, isStaff };
 }
 
+/* Offline account persistence: a local snapshot of the signed-in account
+   (identity, profiles, subscription, library state) so opening the app
+   without internet keeps the account instead of falling back to guest.
+   Explicit logout clears it (logoutUser); a null auth state while OFFLINE
+   restores it, a null auth state while ONLINE is a real sign-out. */
+export function saveAccountCache() {
+  if (!Store.user?.uid) return;
+  try {
+    localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      user: Store.user, userDoc: Store.userDoc, roles: Store.roles,
+      subscription: Store.subscription, isVip: Store.isVip,
+      profiles: Store.profiles, activeProfileId: Store.activeProfileId,
+      favorites: Store.favorites, readLater: Store.readLater,
+      followedAuthors: Store.followedAuthors, shelves: Store.shelves,
+      readingProgress: Store.readingProgress,
+      bookmarksAndHighlights: Store.bookmarksAndHighlights,
+      podcastSubscriptions: Store.podcastSubscriptions,
+      podcastProgress: Store.podcastProgress, podcastQueue: Store.podcastQueue,
+      recentSearches: Store.recentSearches,
+      podcastShowSettings: Store.podcastShowSettings,
+      podcastLastSeen: Store.podcastLastSeen, stats: Store.stats, prefs: Store.prefs
+    }));
+    localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+  } catch (_) {}
+}
+export function loadCachedAccountIntoStore() {
+  try {
+    if (localStorage.getItem(EXPLICIT_LOGOUT_KEY)) return false;
+    const c = JSON.parse(localStorage.getItem(ACCOUNT_CACHE_KEY) || "null");
+    if (!c?.user?.uid) return false;
+    Store.user = c.user; Store.userDoc = c.userDoc || null;
+    Store.roles = c.roles || Store.roles;
+    Store.subscription = c.subscription || null;
+    Store.isVip = Boolean(c.isVip);
+    if (Array.isArray(c.profiles) && c.profiles.length) Store.profiles = c.profiles;
+    if (c.activeProfileId) Store.activeProfileId = c.activeProfileId;
+    for (const k of ["favorites","readLater","followedAuthors","shelves","bookmarksAndHighlights","podcastSubscriptions","podcastQueue","recentSearches"])
+      if (Array.isArray(c[k])) Store[k] = c[k];
+    for (const k of ["readingProgress","podcastProgress","podcastShowSettings","podcastLastSeen","stats","prefs"])
+      if (c[k] && typeof c[k] === "object") Store[k] = k === "prefs" ? { ...DEFAULT_PREFS, ...c[k] } : c[k];
+    Store.offlineAccount = true;
+    return true;
+  } catch (_) { return false; }
+}
 let syncSessionGen=0;
 export async function syncUserSession(firebaseUser) {
   const gen=++syncSessionGen;
   if (!firebaseUser) {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (offline && loadCachedAccountIntoStore()) {
+      emitStore("auth_offline_cached");
+      return;
+    }
+    try { localStorage.removeItem(ACCOUNT_CACHE_KEY); } catch (_) {}
+    Store.offlineAccount = false;
     stopRealtimeSync();
     Store.user = null;
     Store.userDoc = null;
@@ -1360,6 +1414,8 @@ export async function syncUserSession(firebaseUser) {
   }
 
   await hydrateActiveProfileCloudData();
+  Store.offlineAccount = false;
+  saveAccountCache();
   startRealtimeSync();
   emitStore("auth_synced");
   // إعادة فحص استحقاق النسخ الأوفلاين عند كل دخول (تُحذف الملغاة)

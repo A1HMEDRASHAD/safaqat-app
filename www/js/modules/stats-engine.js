@@ -407,7 +407,9 @@ function renderIntoSettings(summary) {
         <button type="button" class="btn btn-soft btn-sm" data-pin-widget="podcast" style="min-height:44px">${m.widgetPodcast}</button>
         <button type="button" class="btn btn-soft btn-sm" data-pin-widget="stats" style="min-height:44px">${m.widgetStats}</button></div>`
     : "";
+  ensureFlameStyle();
   box.innerHTML = `
+    ${flameSectionHtml(summary, m)}
     <div style="margin-top:10px">
       <strong>${m.today}: ${summary.totalMinutesToday} / ${summary.dailyGoalMinutes} ${m.minutes} (${summary.goalPercent}%)</strong>
       <div style="height:8px;border-radius:99px;background:rgba(196,50,75,.18);overflow:hidden;margin:6px 0">
@@ -423,6 +425,7 @@ function renderIntoSettings(summary) {
       state.dailyGoalMinutes = Number(b.dataset.statsGoal);
       publish();
     }));
+  bindFlameControls(box);
   box.querySelectorAll("[data-pin-widget]").forEach((b) =>
     b.addEventListener("click", () =>
       NativeAndroidBridge.widgetsRequestPin(b.dataset.pinWidget).catch(() => {})));
@@ -439,59 +442,75 @@ function ensureFlameStyle() {
   @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
   document.head.appendChild(st);
 }
-function renderHomeFlame(summary) {
-  const greet = document.querySelector(".greeting-strip");
-  if (!greet) return;
-  ensureFlameStyle();
-  let host = document.querySelector(".saad-flame-card");
-  if (!host) {
-    host = document.createElement("section");
-    host.className = "saad-flame-card glass-card";
-    greet.insertAdjacentElement("afterend", host);
-  }
-  const m = LABELS[locale()];
+/* Full flame system lives INSIDE the stats card (merged, nothing lost);
+   home shows only a small flame+streak+progress chip beside the greeting. */
+function flameSectionHtml(summary, m) {
   const lit = summary.todayActive || summary.currentStreakDays > 0;
   const week = summary.last7Days.map((d) => {
     const frozenDay = summary.frozenDays.includes(d.date);
     const on = d.totalMinutes >= summary.streakThresholdMin || frozenDay;
-    return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#F97316,#C4324B)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? "✓" : "·"}</span>`;
+    return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#F97316,#C4324B)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? FLAME_SVG.replace('width="44" height="44"', 'width="17" height="17"') : "·"}</span>`;
   }).join("");
   const chips = [3, 5, 10, 20].map((g) =>
     `<button type="button" data-flame-threshold="${g}" style="min-height:40px;padding:5px 13px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid ${g === summary.streakThresholdMin ? "transparent" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.streakThresholdMin ? "linear-gradient(150deg,#F97316,#C4324B)" : "var(--glass-bg,transparent)"};color:${g === summary.streakThresholdMin ? "#FFF8F4" : "inherit"}">${g} ${m.minutes}</button>`).join(" ");
-  host.setAttribute("style", "margin:0 0 14px;padding:18px;border-radius:26px;background:var(--glass-bg,rgba(255,255,255,.55));backdrop-filter:blur(20px) saturate(1.45);-webkit-backdrop-filter:blur(20px) saturate(1.45);border:1px solid var(--glass-border,rgba(249,115,22,.30));box-shadow:0 16px 38px rgba(33,20,23,.12),inset 0 1px 0 rgba(255,255,255,.5)");
-  host.innerHTML = `
-    <div style="display:flex;align-items:center;gap:16px">
+  return `<div class="saad-flame-in-stats" style="margin-top:12px">
+    <div style="display:flex;align-items:center;gap:14px">
       <div class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="flex:0 0 auto;text-align:center">${FLAME_SVG}
-        <div style="font-size:26px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</div></div>
+        <div style="font-size:24px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</div></div>
       <div style="flex:1;min-width:0">
-        <strong style="font-size:18px;font-family:var(--sfq-font-heading,inherit)">${m.flameStreak}</strong>
+        <strong style="font-size:17px;font-family:var(--sfq-font-heading,inherit)">${m.flameStreak}</strong>
         <div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${summary.todayActive ? m.todayDone : m.todayPending}</div>
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${week}</div>
       </div>
     </div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-weight:700">
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-weight:700">
       <span>${summary.totalActiveDays} ${m.totalDays}</span>
       <span>${summary.points} ${m.points}</span>
       <span>${summary.freezesAvailable} ${m.freezes}</span>
       <span>${m.bestStreak}: ${summary.bestStreakDays}</span>
     </div>
-    <div style="height:8px;border-radius:99px;background:rgba(249,115,22,.18);overflow:hidden;margin:12px 0 6px">
-      <div style="height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B)"></div></div>
-    <div style="color:var(--sfq-text-secondary,#5E4A4F);font-size:13.5px">${m.today}: ${summary.totalMinutesToday} / ${summary.dailyGoalMinutes} ${m.minutes} · +${summary.pointsToday} ${m.points}</div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <span style="font-weight:700">${m.flexibleGoal}:</span>${chips}
       <button type="button" data-flame-buy-freeze ${summary.points >= 100 && summary.freezesAvailable < 3 ? "" : "disabled"} style="min-height:40px;padding:5px 14px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid rgba(56,189,248,.5);background:rgba(56,189,248,.14);color:inherit;opacity:${summary.points >= 100 && summary.freezesAvailable < 3 ? 1 : .45}">${m.buyFreeze}</button>
     </div>
-    <div style="margin-top:8px;color:var(--sfq-text-muted,#7A6268);font-size:13px;line-height:1.7">${m.freezeHint}</div>`;
-  host.querySelectorAll("[data-flame-threshold]").forEach((b) =>
+    <div style="margin-top:8px;color:var(--sfq-text-muted,#7A6268);font-size:13px;line-height:1.7">${m.freezeHint}</div>
+  </div>`;
+}
+function bindFlameControls(root) {
+  root.querySelectorAll("[data-flame-threshold]").forEach((b) =>
     b.addEventListener("click", () => { state.streakThresholdMin = Number(b.dataset.flameThreshold); publish(); }));
-  host.querySelector("[data-flame-buy-freeze]")?.addEventListener("click", () => {
+  root.querySelector("[data-flame-buy-freeze]")?.addEventListener("click", () => {
     const cur = computeSummary(state);
     if (cur.points < 100 || num(state.freezesAvailable) >= 3) return;
     state.pointsSpent = num(state.pointsSpent) + 100;
     state.freezesAvailable = Math.min(3, num(state.freezesAvailable) + 1);
     publish();
   });
+}
+function renderHomeFlame(summary) {
+  document.querySelector(".saad-flame-card")?.remove();
+  const top = document.querySelector(".greeting-strip .greeting-top")
+    || document.querySelector(".greeting-strip");
+  if (!top) return;
+  ensureFlameStyle();
+  const m = LABELS[locale()];
+  const lit = summary.todayActive || summary.currentStreakDays > 0;
+  let chip = top.querySelector(".saad-flame-chip");
+  if (!chip) {
+    chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "saad-flame-chip";
+    chip.addEventListener("click", () => window.SaadNavigate?.("settings"));
+    const title = top.querySelector(".greeting-title");
+    if (title) title.insertAdjacentElement("afterend", chip);
+    else top.appendChild(chip);
+  }
+  chip.setAttribute("aria-label", `${m.flameStreak}: ${summary.currentStreakDays}`);
+  chip.title = `${m.flameStreak} · ${summary.totalMinutesToday}/${summary.dailyGoalMinutes} ${m.minutes}`;
+  chip.setAttribute("style", "display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:4px 10px;border:0;background:transparent;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto");
+  chip.innerHTML = `<span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="22" height="22"')}</span>
+    <strong style="font-size:16px;font-weight:900;color:#EA580C">${summary.currentStreakDays}</strong>
+    <span aria-hidden="true" style="width:34px;height:5px;border-radius:99px;background:rgba(249,115,22,.22);overflow:hidden;display:inline-block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B)"></span></span>`;
 }
 
 export const StatsEngine = {
@@ -566,7 +585,7 @@ export const StatsEngine = {
           renderIntoSettings(computeSummary(state));
         }
         if (viewHost.querySelector(".greeting-strip") &&
-            !viewHost.querySelector(".saad-flame-card")) {
+            !viewHost.querySelector(".saad-flame-chip")) {
           renderHomeFlame(computeSummary(state));
         }
       }).observe(viewHost, { childList: true });

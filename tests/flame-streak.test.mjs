@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../www/js/modules/stats-engine.js", import.meta.url), "utf8");
-test("flame streak home card with total days, points, freeze, flexible threshold", () => {
+test("flame merged into stats, home icon chip only", () => {
   assert.match(src, /renderHomeFlame/);
-  assert.match(src, /saad-flame-card/);
+  assert.match(src, /saad-flame-in-stats/);
+  assert.match(src, /saad-flame-chip/);
+  assert.doesNotMatch(src, /className = "saad-flame-card/);
   assert.match(src, /totalActiveDays/);
   assert.match(src, /freezesAvailable/);
   assert.match(src, /data-flame-threshold/);

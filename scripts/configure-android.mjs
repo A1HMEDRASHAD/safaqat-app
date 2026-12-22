@@ -4251,11 +4251,11 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 </ScrollView>
 `, "utf8");
 
-  const glassCardXml = (top, bottom, border) => `<?xml version="1.0" encoding="utf-8"?>
+  const glassCardXml = (top, bottom, border, radius = "24dp") => `<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="999dp" />
+            <corners android:radius="${radius}" />
             <gradient android:angle="270"
                 android:startColor="${top}"
                 android:endColor="${bottom}" />
@@ -4264,7 +4264,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
     </item>
     <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="999dp" />
+            <corners android:radius="${radius}" />
             <gradient android:angle="270"
                 android:startColor="@color/widget_sheen"
                 android:endColor="#00FFFFFF" />
@@ -4279,7 +4279,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
   fs.writeFileSync(path.join(drawableDir2, "widget_bg_solid.xml"),
     glassCardXml("@color/widget_solid_top", "@color/widget_solid_bottom", "@color/widget_solid_border"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "widget_cfg_sheet_bg.xml"),
-    glassCardXml("@color/widget_cfg_sheet_top", "@color/widget_cfg_sheet_bottom", "@color/widget_border"), "utf8");
+    glassCardXml("@color/widget_cfg_sheet_top", "@color/widget_cfg_sheet_bottom", "@color/widget_border", "28dp"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "widget_tile_bg.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="12dp" />
@@ -4297,7 +4297,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="999dp" />
+            <corners android:radius="24dp" />
             <gradient android:angle="270"
                 android:startColor="#992A0C16"
                 android:centerColor="#BA1F0B12"
@@ -4307,7 +4307,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
     </item>
     <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="999dp" />
+            <corners android:radius="24dp" />
             <gradient android:angle="270"
                 android:startColor="#29FFFFFF"
                 android:endColor="#00FFFFFF" />
@@ -4439,8 +4439,8 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 `, "utf8");
   }
   for (const [dirName, glassTop, glassBottom, sheen, border, text, muted, accent, track, ctrlFill, shadow, clearTop, clearBottom, clearBorder, solidTop, solidBottom, solidBorder, sheetTop, sheetBottom, optFill, pillFill, divider] of [
-    ["values",       "#A6FFFBF6", "#8CFFF7F0", "#38FFFFFF", "#B3FFFFFF", "#1F1215", "#4A353A", "#8F1D31", "#261F1215", "#4DFFFFFF", "#73FFFBF6", "#59FFFBF6", "#40FFF7F0", "#99FFFFFF", "#EBFFFBF6", "#DEFFF7F0", "#D9FFFFFF", "#F2FFFBF6", "#E8F6ECE3", "#66FFFFFF", "#22C4324B", "#1F1F1215"],
-    ["values-night", "#99181014", "#80181014", "#1AFFFFFF", "#47FFF8F4", "#FFF8F4", "#E4D7D2", "#FF9AAD", "#33FFF8F4", "#26FFFFFF", "#80000000", "#59181014", "#40181014", "#40FFF8F4", "#E6181014", "#D9181014", "#5CFFF8F4", "#ED20151A", "#E6160E12", "#26FFF8F4", "#38FF9AAD", "#29FFF8F4"]
+    ["values",       "#26FFFBF6", "#1AFFF7F0", "#1AFFFFFF", "#B3FFFFFF", "#1F1215", "#4A353A", "#8F1D31", "#261F1215", "#4DFFFFFF", "#73FFFBF6", "#59FFFBF6", "#14FFF7F0", "#99FFFFFF", "#EBFFFBF6", "#DEFFF7F0", "#D9FFFFFF", "#F2FFFBF6", "#E8F6ECE3", "#66FFFFFF", "#22C4324B", "#1F1F1215"],
+    ["values-night", "#26181014", "#1A181014", "#0DFFFFFF", "#47FFF8F4", "#FFF8F4", "#E4D7D2", "#FF9AAD", "#33FFF8F4", "#26FFFFFF", "#80000000", "#59181014", "#14181014", "#40FFF8F4", "#E6181014", "#D9181014", "#5CFFF8F4", "#ED20151A", "#E6160E12", "#26FFF8F4", "#38FF9AAD", "#29FFF8F4"]
   ]) {
     const d = path.join(RES_DIR, dirName); ensureDir(d);
     fs.writeFileSync(path.join(d, "widget_colors.xml"), `<?xml version="1.0" encoding="utf-8"?>
