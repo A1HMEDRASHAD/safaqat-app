@@ -4,13 +4,15 @@ import { readFileSync } from "node:fs";
 
 const eng = readFileSync(new URL("../www/js/modules/stats-engine.js", import.meta.url), "utf8");
 
-test("flame is real: grey before today's reading, lit only by reading", () => {
+test("flame is real: red ember before today's reading, lit only by reading", () => {
   // Yesterday's streak alone must never light it.
   assert.doesNotMatch(eng, /todayActive \|\| summary\.currentStreakDays/);
   assert.match(eng, /flameState = \(flameThresholdMetToday \|\| opts\.readerActive === true\)/);
   assert.match(eng, /readingStartedToday \? "ember" : "grey"/);
-  assert.match(eng, /saad-flame-ember svg\{filter:grayscale/);
-  assert.match(eng, /saad-flame-dim svg\{filter:grayscale\(1\)/);
+  // Ahmed 2026-12-22: always red — ember/dim glow faintly, never grey.
+  assert.match(eng, /saad-flame-ember svg\{animation:saadEmberGlow/);
+  assert.match(eng, /saad-flame-dim svg\{animation:saadEmberGlow/);
+  assert.doesNotMatch(eng, /grayscale/);
   // Opening a book ignites immediately; stopping/idle/new day re-renders frozen.
   assert.match(eng, /READER_OPENED, \(\) => \{\s*readerOpen = true; activity\(\); publish\(\);/);
   assert.match(eng, /currentSummary\(\)\.flameState !== lastFlameState/);

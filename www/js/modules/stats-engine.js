@@ -481,27 +481,35 @@ function ensureFlameStyle() {
   if (document.getElementById("saad-flame-style")) return;
   const st = document.createElement("style");
   st.id = "saad-flame-style";
-  st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1) rotate(-1.5deg)}50%{transform:scale(1.07) rotate(1.5deg)}}
-  .saad-flame-lit svg{animation:saadFlameFlicker 1.6s ease-in-out infinite;transform-origin:50% 85%;filter:drop-shadow(0 6px 14px rgba(196,50,75,.5))}
-  .saad-flame-ember svg{filter:grayscale(.55) saturate(.55);opacity:.62}
-  .saad-flame-frozen svg{filter:hue-rotate(160deg) saturate(.7);opacity:.75}
-  .saad-flame-dim svg{filter:grayscale(1);opacity:.38}
-  @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
+  /* Ahmed 2026-12-22: the flame is ALWAYS red with a living glow.
+     Lit today = vivid Garnet flame, clear flicker, strong glow.
+     Not read yet / ember / frozen = faint red ember, slow calm glow,
+     never pale grey or blue. */
+  st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1,1) rotate(-1.6deg)}30%{transform:scale(1.04,1.09) rotate(1.2deg)}55%{transform:scale(.98,1.03) rotate(-.6deg)}78%{transform:scale(1.05,1.11) rotate(1.8deg)}}
+  @keyframes saadFlameGlow{0%,100%{filter:drop-shadow(0 0 5px rgba(236,107,126,.75)) drop-shadow(0 5px 12px rgba(196,50,75,.55))}50%{filter:drop-shadow(0 0 10px rgba(236,107,126,.95)) drop-shadow(0 7px 18px rgba(158,27,50,.7))}}
+  @keyframes saadEmberGlow{0%,100%{transform:scale(1,1);filter:drop-shadow(0 0 3px rgba(196,50,75,.45))}50%{transform:scale(1.02,1.04);filter:drop-shadow(0 0 7px rgba(196,50,75,.7))}}
+  .saad-flame-lit svg{animation:saadFlameFlicker 1.45s ease-in-out infinite,saadFlameGlow 1.45s ease-in-out infinite;transform-origin:50% 88%;will-change:transform,filter}
+  .saad-flame-ember svg{animation:saadEmberGlow 3.2s ease-in-out infinite;transform-origin:50% 88%;opacity:.82}
+  .saad-flame-frozen svg{animation:saadEmberGlow 4s ease-in-out infinite;transform-origin:50% 88%;opacity:.72}
+  .saad-flame-dim svg{animation:saadEmberGlow 3.6s ease-in-out infinite;transform-origin:50% 88%;opacity:.66}
+  @media (prefers-reduced-motion:reduce){.saad-flame-lit svg,.saad-flame-ember svg,.saad-flame-frozen svg,.saad-flame-dim svg{animation:none}}`;
   document.head.appendChild(st);
 }
 /* Ahmed 2026-12-22: flame+stats+goals live on their OWN page (#stats),
    never in settings/account. The banner shows only the animated flame
    with its number and goal line, no capsule; tapping opens that page. */
-const FLAME_TIER_RED = ["#8A7F83", "#EC6B7E", "#C4324B", "#9E1B32", "#7E1428"];
+const FLAME_TIER_RED = ["#C4556B", "#EC6B7E", "#C4324B", "#9E1B32", "#7E1428"];
 function flameClass(summary) {
   return summary.flameState === "lit" ? "saad-flame-lit"
     : summary.flameState === "frozen" ? "saad-flame-frozen"
     : summary.flameState === "ember" ? "saad-flame-ember" : "saad-flame-dim";
 }
 function flameNumberColor(summary) {
-  if (summary.flameState === "frozen") return "#0369A1";
-  if (summary.flameState === "ember") return "#9A6B4F";
-  if (summary.flameState === "grey") return "#8A7F83";
+  /* Always red: ember/frozen/not-yet-read are muted Garnet, lit is
+     the vivid tier red. */
+  if (summary.flameState === "frozen") return "#A94A5E";
+  if (summary.flameState === "ember") return "#B23A52";
+  if (summary.flameState === "grey") return "#B4556B";
   return FLAME_TIER_RED[summary.flameTier || 1];
 }
 function flameSectionHtml(summary, m) {
@@ -644,7 +652,7 @@ function renderHomeFlame(summary) {
   chip.setAttribute("style", "display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;min-height:56px;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto;-webkit-tap-highlight-color:transparent");
   chip.innerHTML = `<span class="${flameClass(summary)}" style="display:inline-grid;place-items:center;line-height:0">${FLAME_SVG.replace('width="44" height="44"', 'width="28" height="28"')}</span>
     <strong style="font-size:13px;font-weight:900;line-height:1;color:${flameNumberColor(summary)}">${summary.currentStreakDays}</strong>
-    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:${summary.flameState === "grey" ? "rgba(138,127,131,.28)" : "rgba(196,50,75,.22)"};overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:${summary.flameState === "lit" ? "linear-gradient(90deg,#EC6B7E,#C4324B,#7E1428)" : summary.flameState === "ember" ? "#B98A63" : "#A79CA0"};transition:width .5s ease"></span></span>`;
+    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:rgba(196,50,75,.22);overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:${summary.flameState === "lit" ? "linear-gradient(90deg,#EC6B7E,#C4324B,#7E1428)" : "linear-gradient(90deg,#C4556B,#9E1B32)"};transition:width .5s ease"></span></span>`;
 }
 
 export const StatsEngine = {

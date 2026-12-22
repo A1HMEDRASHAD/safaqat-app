@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert";
+const s = readFileSync(new URL("../www/js/modules/stats-engine.js", import.meta.url), "utf8");
+assert.ok(s.includes("saadFlameGlow"), "lit flame glow animation");
+assert.ok(s.includes("saadEmberGlow"), "ember slow glow animation");
+assert.ok(s.includes(".saad-flame-lit svg{animation:saadFlameFlicker"), "lit flicker");
+assert.ok(!s.includes("grayscale"), "never grey flame");
+assert.ok(!s.includes("hue-rotate(160deg)"), "never blue frozen flame");
+assert.ok(!s.includes("#8A7F83"), "no grey number/tier");
+assert.ok(s.includes("prefers-reduced-motion:reduce"), "reduced motion respected");
+console.log("flame-always-red-glow 1/1");
