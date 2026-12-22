@@ -2345,3 +2345,17 @@ body.is-entry-gate #offline-banner { display: none !important; }
   accent-color: var(--crimson-primary, #c4324b); cursor: pointer;
 }
 .auth-terms-link { font: inherit; font-weight: 800; color: var(--crimson-primary, #c4324b); padding: 0; }
+.auth-entry-options{display:grid;gap:12px}
+.auth-entry-option{min-height:58px;border-radius:18px;font-size:1.02rem;display:flex;align-items:center;justify-content:center;gap:10px}
+.auth-entry-signin{background:var(--sfq-surface-raised,var(--bg-surface-solid));color:var(--sfq-ink,var(--text-primary));border:1px solid var(--crimson-border,rgba(196,50,75,.4))}
+.auth-entry-option.is-chosen{outline:2px solid var(--crimson-primary,#c4324b);outline-offset:2px}
+.biometric-lock-screen{display:grid;place-items:center}
+.biometric-lock-inner{display:flex;flex-direction:column;align-items:center;gap:18px;padding:32px 24px;text-align:center}
+.biometric-lock-icon{width:128px;height:128px;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#C4324B;background:radial-gradient(circle at 50% 38%,rgba(236,107,126,.28),rgba(196,50,75,.10) 62%,transparent 72%);border:2px solid rgba(196,50,75,.55);box-shadow:0 0 0 10px rgba(196,50,75,.08),0 18px 44px rgba(126,20,40,.35);transition:transform .25s ease,box-shadow .25s ease;-webkit-tap-highlight-color:transparent}
+.biometric-lock-icon svg{width:62px;height:62px;stroke-width:1.6}
+.biometric-lock-icon:active{transform:scale(.96)}
+.biometric-lock-icon.is-verifying{animation:saadLockPulse 1.2s ease-in-out infinite}
+@keyframes saadLockPulse{0%,100%{box-shadow:0 0 0 8px rgba(196,50,75,.10),0 18px 44px rgba(126,20,40,.35)}50%{box-shadow:0 0 0 18px rgba(196,50,75,.18),0 18px 54px rgba(126,20,40,.5)}}
+.biometric-lock-term{margin:0;font-size:1.45rem;font-weight:800;color:var(--sfq-ink,var(--text-primary))}
+.biometric-lock-hint{margin:0;color:var(--text-secondary);font-size:.98rem}
+@media (prefers-reduced-motion:reduce){.biometric-lock-icon.is-verifying{animation:none}}

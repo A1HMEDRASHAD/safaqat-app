@@ -29,3 +29,16 @@ test("entry gate: account + versioned terms, no guest route", () => {
   assert.match(app, /data-open-terms="privacy"/);
   assert.doesNotMatch(app, /btn-auth-guest|دخول كضيف|continue as guest/i);
 });
+test("entry page: create-account and sign-in options are both clear", () => {
+  assert.match(app, /data-entry-mode="register"/);
+  assert.match(app, /data-entry-mode="login"/);
+});
+test("biometric lock: one tappable biometrics icon, simple term, no app logo", () => {
+  const html = readFileSync(new URL("../www/index.html", import.meta.url), "utf8");
+  const gen = readFileSync(new URL("../scripts/configure-android.mjs", import.meta.url), "utf8");
+  assert.match(html, /biometric-lock-icon/);
+  assert.match(html, /مغلق بالسمات الحيوية/);
+  assert.match(gen, /fingerprint_dialog_fp_icon/);
+  assert.match(gen, /مغلق بالسمات الحيوية/);
+  assert.doesNotMatch(gen, /ImageView logo = new ImageView/);
+});

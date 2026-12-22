@@ -54,17 +54,13 @@
   </section>
 
   <!-- شاشة قفل البصمة الحقيقية -->
-  <section id="biometric-lock-screen" class="fullscreen-gate hidden" role="dialog" aria-modal="true" aria-label="قفل الأمان">
-    <div class="gate-card glass-surface">
-      <div class="gate-icon-wrap lock-pulse">
-        <i data-lucide="fingerprint"></i>
-      </div>
-      <h1 class="gate-title">تطبيق SAAD محمي</h1>
-      <p id="biometric-lock-msg" class="gate-desc">تحقق ببصمة جهازك لفتح مكتبتك بخصوصية تامة.</p>
-      <button type="button" id="btn-biometric-unlock" class="btn btn-primary btn-lg">
+  <section id="biometric-lock-screen" class="fullscreen-gate biometric-lock-screen hidden" role="dialog" aria-modal="true" aria-label="مغلق بالسمات الحيوية">
+    <div class="biometric-lock-inner">
+      <button type="button" id="btn-biometric-unlock" class="biometric-lock-icon" aria-label="فتح بالسمات الحيوية">
         <i data-lucide="scan-face"></i>
-        <span>فتح عبر البصمة</span>
       </button>
+      <h1 class="biometric-lock-term">مغلق بالسمات الحيوية</h1>
+      <p id="biometric-lock-msg" class="biometric-lock-hint">اضغط الأيقونة للفتح</p>
     </div>
   </section>
 

@@ -637,15 +637,15 @@ const GATE_LABELS = {
   ar: { welcome: "أهلاً بك في SAAD", sub: "مكتبتك وبودكاستك في مكان واحد. ادخل بحسابك لتكمل من حيث توقفت على كل أجهزتك.",
     agree: "أوافق على", terms: "شروط الاستخدام", and: "و", privacy: "سياسة الخصوصية",
     needAgree: "وافق على شروط الاستخدام وسياسة الخصوصية أولاً.",
-    acceptContinue: "أوافق وأكمل", updated: "حدّثنا شروط الاستخدام وسياسة الخصوصية، وافق عليها لتكمل." },
+    acceptContinue: "أوافق وأكمل", create: "إنشاء حساب جديد", signin: "عندي حساب — تسجيل الدخول", updated: "حدّثنا شروط الاستخدام وسياسة الخصوصية، وافق عليها لتكمل." },
   en: { welcome: "Welcome to SAAD", sub: "Your library and podcasts in one place. Sign in to continue where you left off on all your devices.",
     agree: "I agree to the", terms: "Terms of Use", and: "and", privacy: "Privacy Policy",
     needAgree: "Please agree to the Terms of Use and Privacy Policy first.",
-    acceptContinue: "Agree and continue", updated: "We updated our Terms of Use and Privacy Policy — please agree to continue." },
+    acceptContinue: "Agree and continue", create: "Create a new account", signin: "I have an account — sign in", updated: "We updated our Terms of Use and Privacy Policy — please agree to continue." },
   tr: { welcome: "SAAD'a hoş geldiniz", sub: "Kütüphaneniz ve podcast'leriniz tek yerde. Tüm cihazlarınızda kaldığınız yerden devam etmek için giriş yapın.",
     agree: "Kabul ediyorum:", terms: "Kullanım Şartları", and: "ve", privacy: "Gizlilik Politikası",
     needAgree: "Önce Kullanım Şartları ve Gizlilik Politikasını kabul edin.",
-    acceptContinue: "Kabul et ve devam et", updated: "Kullanım Şartları ve Gizlilik Politikamızı güncelledik — devam etmek için kabul edin." }
+    acceptContinue: "Kabul et ve devam et", create: "Yeni hesap oluştur", signin: "Hesabım var — giriş yap", updated: "Kullanım Şartları ve Gizlilik Politikamızı güncelledik — devam etmek için kabul edin." }
 };
 function gateLabels() {
   let lang = "ar";
@@ -702,6 +702,14 @@ export function renderLoginPage(container) {
         <span>${escapeHtml(g.acceptContinue)}</span>
       </button>` : ""}
 
+      ${signedIn ? "" : `<div class="auth-entry-options">
+        <button type="button" class="btn btn-primary btn-lg auth-entry-option" data-entry-mode="register">
+          <i data-lucide="user-round-plus"></i><span>${escapeHtml(g.create)}</span>
+        </button>
+        <button type="button" class="btn btn-lg auth-entry-option auth-entry-signin" data-entry-mode="login">
+          <i data-lucide="log-in"></i><span>${escapeHtml(g.signin)}</span>
+        </button>
+      </div>`}
       <button type="button" id="btn-auth-google" class="btn btn-primary btn-lg btn-block auth-google-btn${signedIn ? " hidden" : ""}">
         <i data-lucide="log-in"></i>
         <span>المتابعة عبر حساب Google</span>
@@ -763,16 +771,23 @@ export function renderLoginPage(container) {
     finishLogin();
   });
 
-  container.querySelectorAll("[data-auth-mode]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      mode = chip.getAttribute("data-auth-mode");
-      container.querySelectorAll("[data-auth-mode]").forEach((c) => c.classList.toggle("active", c === chip));
-      nameWrap.classList.toggle("hidden", mode !== "register");
-      resetBtn.classList.toggle("hidden", mode === "register");
-      submitBtn.querySelector("span").textContent = mode === "register" ? "إنشاء الحساب" : "دخول بالبريد";
-      container.querySelector("#auth-pass")?.setAttribute("autocomplete", mode === "register" ? "new-password" : "current-password");
-    });
-  });
+  const setAuthMode = (next) => {
+    mode = next;
+    container.querySelectorAll("[data-auth-mode]").forEach((c) => c.classList.toggle("active", c.getAttribute("data-auth-mode") === mode));
+    container.querySelectorAll("[data-entry-mode]").forEach((c) => c.classList.toggle("is-chosen", c.getAttribute("data-entry-mode") === mode));
+    nameWrap.classList.toggle("hidden", mode !== "register");
+    resetBtn.classList.toggle("hidden", mode === "register");
+    submitBtn.querySelector("span").textContent = mode === "register" ? "إنشاء الحساب" : "دخول بالبريد";
+    container.querySelector("#auth-pass")?.setAttribute("autocomplete", mode === "register" ? "new-password" : "current-password");
+  };
+  container.querySelectorAll("[data-auth-mode]").forEach((chip) =>
+    chip.addEventListener("click", () => setAuthMode(chip.getAttribute("data-auth-mode"))));
+  container.querySelectorAll("[data-entry-mode]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      setAuthMode(btn.getAttribute("data-entry-mode"));
+      container.querySelector("#auth-email")?.focus({ preventScroll: false });
+    }));
+  setAuthMode("login");
 
   container.querySelector("#btn-auth-google")?.addEventListener("click", (e) => {
     if (!requireTerms()) return;
@@ -2418,22 +2433,21 @@ async function enforceBiometricLockIfNeeded() {
 
   return new Promise((resolve) => {
     const attemptUnlock = async () => {
-      const origHtml = els.btnBioUnlock.innerHTML;
       try {
         els.btnBioUnlock.disabled = true;
         els.btnBioUnlock.setAttribute("aria-busy", "true");
-        els.btnBioUnlock.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>جارٍ التحقق...</span>`;
-        await Biometrics.authenticate("app", "افتح SAAD ببصمة جهازك");
+        els.btnBioUnlock.classList.add("is-verifying");
+        if (els.bioMsg) els.bioMsg.textContent = "جارٍ التحقق...";
+        await Biometrics.authenticate("app", "مغلق بالسمات الحيوية");
         unlockAppUi();
         showToast("تم فتح SAAD بنجاح.", "success", 1800);
         resolve(true);
       } catch (_) {
-        els.bioMsg.textContent = "لم يكتمل التحقق بالبصمة، اضغط الزر للمحاولة مجدداً.";
+        els.bioMsg.textContent = "لم يكتمل التحقق، اضغط الأيقونة للمحاولة مجدداً.";
       } finally {
         els.btnBioUnlock.disabled = false;
         els.btnBioUnlock.removeAttribute("aria-busy");
-        els.btnBioUnlock.innerHTML = origHtml;
-        refreshIcons(els.btnBioUnlock);
+        els.btnBioUnlock.classList.remove("is-verifying");
       }
     };
 
