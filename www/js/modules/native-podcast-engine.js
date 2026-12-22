@@ -25,6 +25,7 @@ let started = false;
 let lastState = null;
 let lastPersistMs = 0;
 let endedForId = "";
+let pendingSeek = null; // {targetSec, until} — stale native ticks must not bounce a seek/resume back to 0
 
 export function isNativePodcast() {
   try {
@@ -55,7 +56,17 @@ function applyState(state, { progressOnly = false } = {}) {
   // لا دوّار عالق: إن كان الموضع يتقدم فالصوت يعمل فعلاً
   p.isBuffering = state.playbackState === "buffering" && !advancing && !state.isPlaying;
   if (Number(state.positionMs) >= 0) {
-    p.currentTime = Number(state.positionMs) / 1000;
+    const reported = Number(state.positionMs) / 1000;
+    if (pendingSeek && Date.now() < pendingSeek.until
+        && Math.abs(reported - pendingSeek.targetSec) > 2.5
+        && state.playbackState !== "ended") {
+      // Seek/resume still landing in ExoPlayer: keep the target on screen and
+      // never persist the stale (often 0) position over the saved progress.
+      p.currentTime = pendingSeek.targetSec;
+    } else {
+      if (pendingSeek && Math.abs(reported - pendingSeek.targetSec) <= 2.5) pendingSeek = null;
+      p.currentTime = reported;
+    }
     if (p.currentTime > 0.5) p.lastGoodTime = p.currentTime;
   }
   if (Number(state.durationMs) > 0) p.duration = Number(state.durationMs) / 1000;
@@ -145,6 +156,7 @@ export const NativePodcastEngine = {
       const localPath = await uploadOfflineBlob(episode.id, offlineBlob);
       if (localPath) audioUrl = localPath.startsWith("file:") ? localPath : `file://${localPath}`;
     }
+    if (resumeTime > 0) pendingSeek = { targetSec: resumeTime, until: Date.now() + 8000 };
     const state = await Promise.race([NativeAndroidBridge.podcastLoadAndPlay({
       id: String(episode.id), title: episode.title || "",
       showTitle: episode.podcastTitle || "", author: episode.author || "",
@@ -159,12 +171,16 @@ export const NativePodcastEngine = {
   async play() { const s = await NativeAndroidBridge.podcastPlay().catch(() => null); if (s) applyState(s); },
   async pause() { const s = await NativeAndroidBridge.podcastPause().catch(() => null); if (s) applyState(s); },
   async toggle() { const s = await NativeAndroidBridge.podcastTogglePlay().catch(() => null); if (s) applyState(s); },
-  async stop() { lastState = null; await NativeAndroidBridge.podcastStop().catch(() => {}); },
+  async stop() { lastState = null; pendingSeek = null; await NativeAndroidBridge.podcastStop().catch(() => {}); },
   async seekTo(seconds) {
-    const s = await NativeAndroidBridge.podcastSeekTo(Math.round(Math.max(0, seconds) * 1000)).catch(() => null);
+    const target = Math.max(0, Number(seconds) || 0);
+    pendingSeek = { targetSec: target, until: Date.now() + 8000 };
+    const s = await NativeAndroidBridge.podcastSeekTo(Math.round(target * 1000)).catch(() => null);
     if (s) applyState(s);
   },
   async skipBy(deltaSeconds) {
+    const base = playerRef ? Number(playerRef.currentTime || 0) : 0;
+    pendingSeek = { targetSec: Math.max(0, base + Number(deltaSeconds || 0)), until: Date.now() + 8000 };
     const s = await NativeAndroidBridge.podcastSkipBy(Math.round(deltaSeconds * 1000)).catch(() => null);
     if (s) applyState(s);
   },

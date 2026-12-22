@@ -6503,6 +6503,16 @@ public class SaadNativePlugin extends Plugin {
         }
         return r;
     }
+    // Capacitor JS numbers arrive as Integer/Double, never Long, so
+    // PluginCall.getLong() always returns its default (0) — that made every
+    // podcast seek/start position 0 and restarted episodes from the beginning
+    // (streaming and offline alike). Read numbers through getDouble instead.
+    private static long callLong(PluginCall call, String name, long def) {
+        Double v = call.getDouble(name, null);
+        if (v != null && !v.isNaN() && !v.isInfinite()) return Math.round(v);
+        Long l = call.getLong(name, null);
+        return l != null ? l : def;
+    }
     private void emitPodcastState() {
         JSObject d = new JSObject();
         d.put("type", "podcastStateChanged");
@@ -6564,20 +6574,19 @@ public class SaadNativePlugin extends Plugin {
             ep.put("showTitle", call.getString("showTitle", ""));
             ep.put("author", call.getString("author", ""));
             ep.put("audioUrl", url); ep.put("coverUrl", call.getString("coverUrl", ""));
-            ep.put("positionMs", call.getLong("startPositionMs", 0L));
+            ep.put("positionMs", callLong(call, "startPositionMs", 0L));
             lastEpisodeJson = ep.toString();
             if (!url.startsWith("file:")) SaadMediaSessionService.mergeAutoEpisode(getContext(), ep);
         } catch (Exception ignored) {}
         if (SaadCast.connected(getContext())
                 && SaadCast.load(getContext(), call.getString("title", ""), call.getString("showTitle", ""),
-                    url, call.getString("coverUrl", ""), call.getLong("startPositionMs", 0L),
+                    url, call.getString("coverUrl", ""), callLong(call, "startPositionMs", 0L),
                     Boolean.TRUE.equals(call.getBoolean("autoPlay", true)))) {
             if (podcastController != null) podcastController.pause();
             call.resolve(podcastStateObject());
             return;
         }
-        Long startMsObj = call.getLong("startPositionMs", 0L);
-        long startMs = startMsObj == null ? 0L : startMsObj;
+        long startMs = callLong(call, "startPositionMs", 0L);
         boolean autoPlay = Boolean.TRUE.equals(call.getBoolean("autoPlay", true));
         Double speedObj = call.getDouble("playbackSpeed", 1.0);
         double speed = speedObj == null ? 1.0 : speedObj;
@@ -6612,12 +6621,11 @@ public class SaadNativePlugin extends Plugin {
     @PluginMethod public void podcastPause(PluginCall call) { if (SaadCast.connected(getContext())) { SaadCast.pause(getContext()); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.pause(); emitPodcastState(); }); }
     @PluginMethod public void podcastTogglePlay(PluginCall call) { withPodcastController(call, c -> { if (c.isPlaying()) c.pause(); else c.play(); emitPodcastState(); }); }
     @PluginMethod public void podcastStop(PluginCall call) { withPodcastController(call, c -> { c.stop(); c.clearMediaItems(); SaadMediaSessionService.applySleepTimer(0, false); emitPodcastState(); }); }
-    @PluginMethod public void podcastSeekTo(PluginCall call) { Long msObj = call.getLong("positionMs", 0L); long ms = msObj == null ? 0L : msObj; if (SaadCast.connected(getContext())) { SaadCast.seekTo(getContext(), ms); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
-    @PluginMethod public void podcastSkipBy(PluginCall call) { Long msObj = call.getLong("deltaMs", 0L); long ms = msObj == null ? 0L : msObj; withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSeekTo(PluginCall call) { long ms = callLong(call, "positionMs", 0L); if (SaadCast.connected(getContext())) { SaadCast.seekTo(getContext(), ms); emitPodcastState(); call.resolve(podcastStateObject()); return; } withPodcastController(call, c -> { c.seekTo(Math.max(0L, ms)); emitPodcastState(); }); }
+    @PluginMethod public void podcastSkipBy(PluginCall call) { long ms = callLong(call, "deltaMs", 0L); withPodcastController(call, c -> { c.seekTo(Math.max(0L, c.getCurrentPosition() + ms)); emitPodcastState(); }); }
     @PluginMethod public void podcastSetSpeed(PluginCall call) { Double spObj = call.getDouble("speed", 1.0); double sp = spObj == null ? 1.0 : spObj; withPodcastController(call, c -> c.setPlaybackSpeed((float) Math.max(0.5, Math.min(3.0, sp)))); }
     @PluginMethod public void podcastSetSleepTimer(PluginCall call) {
-        Long minsObj = call.getLong("minutes", 0L);
-        long mins = minsObj == null ? 0L : minsObj;
+        long mins = callLong(call, "minutes", 0L);
         boolean end = Boolean.TRUE.equals(call.getBoolean("endOfEpisode", false));
         SaadMediaSessionService.applySleepTimer(mins, end);
         JSObject r = podcastStateObject(); call.resolve(r);
