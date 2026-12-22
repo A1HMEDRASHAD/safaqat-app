@@ -626,6 +626,7 @@ import android.os.Looper;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -657,6 +658,37 @@ import java.util.concurrent.Executors;
 import java.util.Map;
 
 public class SaadMediaSessionService extends MediaLibraryService {
+    /* The app carries its own full media player: every system surface
+       (Samsung media widget/panel, lock screen, notification, Bluetooth,
+       Android Auto) must see ALL podcast controls even with a single
+       episode loaded. ExoPlayer alone hides next/previous for a
+       one-item timeline, so next = +15s and previous = -15s, the
+       podcast convention, and all commands are always advertised. */
+    static final class PodcastControlsPlayer extends ForwardingPlayer {
+        PodcastControlsPlayer(Player player) { super(player); }
+        @Override public Commands getAvailableCommands() {
+            return new Commands.Builder().addAll(super.getAvailableCommands())
+                .add(Player.COMMAND_PLAY_PAUSE)
+                .add(Player.COMMAND_SEEK_BACK)
+                .add(Player.COMMAND_SEEK_FORWARD)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_NEXT)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                .add(Player.COMMAND_SET_SPEED_AND_PITCH)
+                .build();
+        }
+        @Override public boolean isCommandAvailable(int command) {
+            return getAvailableCommands().contains(command);
+        }
+        @Override public boolean hasNextMediaItem() { return true; }
+        @Override public boolean hasPreviousMediaItem() { return true; }
+        @Override public void seekToNext() { seekForward(); }
+        @Override public void seekToNextMediaItem() { seekForward(); }
+        @Override public void seekToPrevious() { seekBack(); }
+        @Override public void seekToPreviousMediaItem() { seekBack(); }
+    }
     public static final String CHANNEL_ID = "saad_podcast_playback";
     private static final String CMD_REWIND = "saad_rewind_15";
     private static final String CMD_FORWARD = "saad_forward_15";
@@ -737,7 +769,7 @@ public class SaadMediaSessionService extends MediaLibraryService {
             saveAutoCatalog(ctx, out.toString());
         } catch (Exception ignored) {}
     }
-    private static JSONArray loadAutoCatalog(android.content.Context ctx) {
+    public static JSONArray loadAutoCatalog(android.content.Context ctx) {
         try {
             String raw = ctx.getSharedPreferences(AUTO_PREFS, android.content.Context.MODE_PRIVATE)
                 .getString("episodes", "[]");
@@ -869,7 +901,7 @@ public class SaadMediaSessionService extends MediaLibraryService {
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent sessionActivity = PendingIntent.getActivity(
             this, 7107, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        mediaSession = new MediaLibrarySession.Builder(this, player, new MediaLibrarySession.Callback() {
+        mediaSession = new MediaLibrarySession.Builder(this, new PodcastControlsPlayer(player), new MediaLibrarySession.Callback() {
                 @Override
                 public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
                         MediaLibrarySession session, MediaSession.ControllerInfo browser,
@@ -2953,14 +2985,23 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
                 v.setImageViewResource(R.id.widget_toggle, R.drawable.ic_widget_play);
                 v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, "saad://podcast",
                     widgetRequestCode(PI_BASE, appWidgetId, 0)));
+                v.setOnClickPendingIntent(R.id.widget_rewind,
+                    action(ctx, SaadWidgetActionReceiver.ACTION_REWIND,
+                        widgetRequestCode(PI_BASE, appWidgetId, 2)));
+                v.setOnClickPendingIntent(R.id.widget_toggle,
+                    action(ctx, SaadWidgetActionReceiver.ACTION_TOGGLE,
+                        widgetRequestCode(PI_BASE, appWidgetId, 3)));
+                v.setOnClickPendingIntent(R.id.widget_forward,
+                    action(ctx, SaadWidgetActionReceiver.ACTION_FORWARD,
+                        widgetRequestCode(PI_BASE, appWidgetId, 4)));
             } catch (Exception ignored) {}
             return v;
         }
     }
     @Override protected RemoteViews buildForSize(Context ctx, JSONObject snap, int appWidgetId, int sizeBucket) {
         boolean showCover = SaadWidgetPrefs.getShowCover(ctx, appWidgetId);
-        boolean showControls = SaadWidgetPrefs.getShowControls(ctx, appWidgetId);
-        if (!showCover && !showControls) showControls = true; // never an empty card
+        // All podcast controls always: never hidden by an old config choice.
+        boolean showControls = true;
         boolean wantArtworkBg = SaadWidgetPrefs.getArtworkBg(ctx, appWidgetId);
         int layoutRes = sizeBucket == SIZE_SLIM ? R.layout.widget_podcast_slim
             : sizeBucket == SIZE_LARGE ? R.layout.widget_podcast_large
@@ -3560,6 +3601,74 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
     public static final String ACTION_TOGGLE = "com.safaqatkitabiya.saad.WIDGET_TOGGLE_PLAY";
     public static final String ACTION_FORWARD = "com.safaqatkitabiya.saad.WIDGET_FORWARD_15";
 
+    /* Load the last episode straight into the in-app Media3 player so
+       every widget control works with the app fully closed: streaming
+       https, downloaded offline file, snapshot first then auto catalog. */
+    private boolean loadLastEpisode(Context ctx, MediaController c, long deltaMs, boolean play) {
+        try {
+            JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
+            JSONObject ep = snap.optJSONObject("podcast");
+            String audioUrl = ep == null ? "" : ep.optString("audioUrl", "");
+            long pos = ep == null ? 0 : Math.max(0, ep.optLong("positionMs", 0));
+            String id = ep == null ? "" : ep.optString("episodeId", "");
+            String title = ep == null ? "" : ep.optString("title", "");
+            String show = ep == null ? "" : ep.optString("showTitle", "");
+            String cover = "";
+            if (!audioUrl.startsWith("https://") && !audioUrl.startsWith("file://")) {
+                org.json.JSONArray eps = SaadMediaSessionService.loadAutoCatalog(ctx);
+                for (int i = 0; i < eps.length(); i++) {
+                    JSONObject o = eps.optJSONObject(i);
+                    if (o == null) continue;
+                    if (!id.isEmpty() && !id.equals(o.optString("id", ""))) continue;
+                    String local = o.optString("localFilePath", "");
+                    String url = o.optString("audioUrl", "");
+                    if (!local.isEmpty()) audioUrl = Uri.fromFile(new java.io.File(local)).toString();
+                    else if (url.startsWith("https://")) audioUrl = url;
+                    else continue;
+                    if (id.isEmpty()) id = o.optString("id", "");
+                    if (title.isEmpty()) title = o.optString("title", "");
+                    if (show.isEmpty()) show = o.optString("showTitle", "");
+                    cover = o.optString("coverUrl", "");
+                    if (pos <= 0) pos = Math.max(0, o.optLong("positionMs", 0));
+                    break;
+                }
+            }
+            if (!audioUrl.startsWith("https://") && !audioUrl.startsWith("file://")) return false;
+            long target = Math.max(0, pos + deltaMs);
+            MediaItem item = new MediaItem.Builder()
+                .setMediaId(id.isEmpty() ? "ep:widget" : "ep:" + id)
+                .setUri(audioUrl)
+                .setMediaMetadata(new MediaMetadata.Builder()
+                    .setTitle(title).setArtist(show).setAlbumTitle(show)
+                    .setArtworkUri(cover.isEmpty() ? null : Uri.parse(cover))
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                    .build())
+                .build();
+            c.setMediaItem(item, target);
+            c.prepare();
+            if (play) c.play(); else c.pause();
+            if (ep != null) {
+                ep.put("isPlaying", play);
+                ep.put("positionMs", target);
+                snap.put("podcast", ep);
+                SaadWidgetDataStore.saveSnapshot(ctx, snap);
+            }
+            return true;
+        } catch (Exception e) { return false; }
+    }
+    private void saveState(Context ctx, boolean playing, long pos, long dur) {
+        try {
+            JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
+            JSONObject ep = snap.optJSONObject("podcast");
+            if (ep == null) return;
+            ep.put("isPlaying", playing);
+            if (pos >= 0) ep.put("positionMs", pos);
+            if (dur > 0) ep.put("durationMs", dur);
+            snap.put("podcast", ep);
+            SaadWidgetDataStore.saveSnapshot(ctx, snap);
+        } catch (Exception ignored) {}
+    }
+
     @Override public void onReceive(Context ctx, Intent intent) {
         String action = intent == null ? "" : intent.getAction();
         if (action == null) return;
@@ -3572,67 +3681,42 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
             future.addListener(() -> {
                 try {
                     MediaController c = future.get();
+                    boolean noItem = c.getCurrentMediaItem() == null
+                        || c.getPlaybackState() == androidx.media3.common.Player.STATE_IDLE;
                     if (ACTION_TOGGLE.equals(action)) {
-                        if (c.getCurrentMediaItem() == null) {
+                        if (noItem) {
+                            if (!loadLastEpisode(ctx, c, 0, true)) {
+                                JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
+                                JSONObject ep = snap.optJSONObject("podcast");
+                                String id = ep == null ? "" : ep.optString("episodeId", "");
+                                Intent open = new Intent(ctx, MainActivity.class)
+                                    .setAction(Intent.ACTION_VIEW)
+                                    .setData(Uri.parse(id.isEmpty() ? "saad://podcast"
+                                        : "saad://continue-podcast?id=" + Uri.encode(id)))
+                                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                                ctx.startActivity(open);
+                            }
+                        } else if (c.getPlaybackState() == androidx.media3.common.Player.STATE_ENDED) {
+                            c.seekTo(0); c.play();
+                            saveState(ctx, true, 0, c.getDuration());
+                        } else {
+                            boolean nextPlaying = !c.isPlaying();
+                            if (nextPlaying) c.play(); else c.pause();
+                            saveState(ctx, nextPlaying, c.getCurrentPosition(), c.getDuration());
+                        }
+                    } else if (ACTION_REWIND.equals(action) || ACTION_FORWARD.equals(action)) {
+                        long delta = ACTION_REWIND.equals(action) ? -15000L : 15000L;
+                        if (noItem) {
                             JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
                             JSONObject ep = snap.optJSONObject("podcast");
-                            String audioUrl = ep == null ? "" : ep.optString("audioUrl", "");
-                            if (audioUrl.startsWith("https://")) {
-                                // Widget works app-closed: load episode straight into Media3.
-                                MediaItem item = new MediaItem.Builder()
-                                    .setMediaId("ep:" + ep.optString("episodeId", ""))
-                                    .setUri(audioUrl)
-                                    .setMediaMetadata(new MediaMetadata.Builder()
-                                        .setTitle(ep.optString("title", ""))
-                                        .setArtist(ep.optString("showTitle", ""))
-                                        .build())
-                                    .build();
-                                c.setMediaItem(item, Math.max(0, ep.optLong("positionMs", 0)));
-                                c.prepare(); c.play();
-                                ep.put("isPlaying", true); snap.put("podcast", ep);
-                                SaadWidgetDataStore.saveSnapshot(ctx, snap);
-                                return;
-                            }
-                            String id = ep == null ? "" : ep.optString("episodeId", "");
-                            Intent open = new Intent(ctx, MainActivity.class)
-                                .setAction(Intent.ACTION_VIEW)
-                                .setData(Uri.parse(id.isEmpty() ? "saad://podcast"
-                                    : "saad://continue-podcast?id=" + Uri.encode(id)))
-                                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                            ctx.startActivity(open);
-                            return;
-                        }
-                        boolean nextPlaying = !c.isPlaying();
-                        if (nextPlaying) c.play(); else c.pause();
-                        JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
-                        JSONObject ep = snap.optJSONObject("podcast");
-                        if (ep != null) {
-                            ep.put("isPlaying", nextPlaying);
-                            snap.put("podcast", ep);
-                            SaadWidgetDataStore.saveSnapshot(ctx, snap);
-                        }
-                    } else if (ACTION_REWIND.equals(action)) {
-                        long target = Math.max(0, c.getCurrentPosition() - 15000);
-                        c.seekTo(target);
-                        JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
-                        JSONObject ep = snap.optJSONObject("podcast");
-                        if (ep != null) {
-                            ep.put("positionMs", target);
-                            snap.put("podcast", ep);
-                            SaadWidgetDataStore.saveSnapshot(ctx, snap);
-                        }
-                    } else if (ACTION_FORWARD.equals(action)) {
-                        long dur = c.getDuration();
-                        long rawTarget = c.getCurrentPosition() + 15000;
-                        long target = dur > 0 ? Math.min(dur, rawTarget) : rawTarget;
-                        c.seekTo(target);
-                        JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
-                        JSONObject ep = snap.optJSONObject("podcast");
-                        if (ep != null) {
-                            ep.put("positionMs", target);
-                            if (dur > 0) ep.put("durationMs", dur);
-                            snap.put("podcast", ep);
-                            SaadWidgetDataStore.saveSnapshot(ctx, snap);
+                            boolean wasPlaying = ep != null && ep.optBoolean("isPlaying", false);
+                            loadLastEpisode(ctx, c, delta, wasPlaying);
+                        } else {
+                            long dur = c.getDuration();
+                            long target = Math.max(0, c.getCurrentPosition() + delta);
+                            if (dur > 0) target = Math.min(dur, target);
+                            c.seekTo(target);
+                            saveState(ctx, c.isPlaying(), target, dur);
                         }
                     }
                 } catch (Exception ignored) {
@@ -4858,9 +4942,11 @@ public class SaadQuickSettingsTileService extends TileService {
                 try {
                     MediaController c = future.get();
                     if (c.getCurrentMediaItem() == null) {
-                        String id = ep == null ? "" : ep.optString("episodeId", "");
-                        openApp(id.isEmpty() ? "saad://podcast"
-                            : "saad://continue-podcast?id=" + Uri.encode(id));
+                        // Same in-app player load as the widget buttons.
+                        sendBroadcast(new Intent(this,
+                            com.safaqatkitabiya.saad.widgets.SaadWidgetActionReceiver.class)
+                            .setAction(com.safaqatkitabiya.saad.widgets
+                                .SaadWidgetActionReceiver.ACTION_TOGGLE));
                         return;
                     }
                     boolean nextPlaying = !c.isPlaying();
@@ -7428,7 +7514,11 @@ public class SaadNativePlugin extends Plugin {
                     ep.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
                         getContext(), "ep_" + eid, inEp.optString("coverUrl")));
                     String audioUrl = inEp.optString("audioUrl", "");
-                    if (audioUrl.startsWith("https://")) ep.put("audioUrl", audioUrl);
+                    if (audioUrl.startsWith("https://")
+                            || (audioUrl.startsWith("file://")
+                                && audioUrl.contains("saad_podcast_offline"))) {
+                        ep.put("audioUrl", audioUrl);
+                    }
                     snap.put("podcast", ep);
                 }
                 org.json.JSONObject inStats = incoming.optJSONObject("stats");
