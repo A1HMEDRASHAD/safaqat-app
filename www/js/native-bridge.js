@@ -748,6 +748,29 @@ export const NotificationsBridge = {
     return false;
   },
 
+  /* توكن FCM لهذا الجهاز وحده (لموافقة الجهاز الموثوق على دخول جديد) */
+  async getPushToken() {
+    const nb = getNativeBridge();
+    if (!nb?.isNative || !nb.PushNotifications) return "";
+    try {
+      const cached = localStorage.getItem("saad_fcm_token") || "";
+      const perm = await nb.PushNotifications.checkPermissions().catch(() => null);
+      if (perm?.receive !== "granted") return cached;
+      const token = await new Promise((resolve) => {
+        let done = false;
+        const finish = (v) => { if (!done) { done = true; resolve(v || cached); } };
+        nb.PushNotifications.addListener("registration", (t) => {
+          const v = t?.value || "";
+          if (v) { try { localStorage.setItem("saad_fcm_token", v); } catch (_) {} }
+          finish(v);
+        }).catch(() => finish(cached));
+        nb.PushNotifications.register().catch(() => finish(cached));
+        setTimeout(() => finish(cached), 8000);
+      });
+      return token || cached;
+    } catch (_) { return ""; }
+  },
+
   async requestPermissions() {
     const nb = getNativeBridge();
     if (nb?.isNative) {
@@ -841,6 +864,10 @@ export const NotificationsBridge = {
           // FCM لا يعرض الإشعار والتطبيق في المقدمة؛ نعرضه محلياً مع الصورة والرابط
           const n = ev?.notification || ev || {};
           const data = n.data && typeof n.data === "object" ? n.data : {};
+          if (data.type === "login_approve") {
+            window.dispatchEvent(new CustomEvent("saad:login-approve", { detail: { requestId: data.requestId || "" } }));
+            return;
+          }
           const target = resolveNotificationTarget(data);
           const fallbackRoute = data.type === "app_update" ? "settings" : "podcast?tab=inbox";
           const route = target.kind === "internal" ? target.route : (target.kind === "external" ? "" : fallbackRoute);
@@ -856,6 +883,10 @@ export const NotificationsBridge = {
         });
         nb.PushNotifications.addListener("pushNotificationActionPerformed", (ev) => {
           const data = ev?.notification?.data || {};
+          if (data.type === "login_approve") {
+            window.dispatchEvent(new CustomEvent("saad:login-approve", { detail: { requestId: data.requestId || "" } }));
+            return;
+          }
           dispatchTarget(data);
         });
       }
