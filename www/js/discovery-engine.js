@@ -1092,11 +1092,12 @@ export async function renderDiscover(container, ctx, params) {
     : discoverState.contentType === "podcast" ? []
     : books;
   const filteredBooks = filterAndSortBooks(typeBooks);
+  /* صف كبسولات واحد على طريقة يوتيوب: الكل، كتب، بودكاست، كتب صوتية، ثم الفئات */
   const contentTypes = [
-    { id: "all", icon: "layers", label: "كل المحتوى" },
-    { id: "ebook", icon: "book-open", label: "كتب إلكترونية" },
-    { id: "audiobook", icon: "headphones", label: "كتب صوتية" },
-    ...(isKidsModeActive() ? [] : [{ id: "podcast", icon: "podcast", label: "بودكاست" }])
+    { id: "all", icon: "layers", label: "الكل" },
+    { id: "ebook", icon: "book-open", label: "كتب" },
+    ...(isKidsModeActive() ? [] : [{ id: "podcast", icon: "podcast", label: "بودكاست" }]),
+    { id: "audiobook", icon: "headphones", label: "كتب صوتية" }
   ];
   const smartRows = !isFiltered ? buildPersonalizedRows(books) : [];
 
@@ -1144,43 +1145,22 @@ export async function renderDiscover(container, ctx, params) {
 
       ${renderResumeHeroHtml(books, ctx)}
 
-      <div class="chips-scroll" role="tablist" aria-label="نوع المحتوى">
-        ${contentTypes.map((t) => `
-          <button type="button" class="filter-chip ${discoverState.contentType === t.id ? "active" : ""}" data-content-type="${t.id}">
-            <i data-lucide="${t.icon}"></i><span>${t.label}</span>
-          </button>`).join("")}
-      </div>
-
-      <section style="display:flex;flex-direction:column;gap:10px;" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
-        <div class="chips-scroll" role="tablist" aria-label="التصنيفات">
-          <button type="button" class="filter-chip ${discoverState.category === "all" ? "active" : ""}" data-cat="all">
-            <i data-lucide="layout-grid"></i>
-            <span>كل الكتب</span>
-          </button>
-          ${categories
-            .map(
-              (c) => `
+      <div class="discover-chips-bar">
+        <button type="button" class="icon-btn discover-filter-btn ${discoverState.quickFilter !== "all" ? "active" : ""}" id="btn-discover-filters" aria-label="تصفية" title="تصفية">
+          <i data-lucide="sliders-horizontal"></i>
+          ${discoverState.quickFilter !== "all" ? `<span class="discover-filter-dot" aria-hidden="true"></span>` : ""}
+        </button>
+        <div class="chips-scroll discover-chips-row" role="tablist" aria-label="نوع المحتوى والتصنيفات">
+          ${contentTypes.map((t) => `
+            <button type="button" class="filter-chip ${(t.id === "all" ? discoverState.contentType === "all" && discoverState.category === "all" : discoverState.contentType === t.id && (t.id === "podcast" || t.id === "audiobook" || discoverState.category === "all")) ? "active" : ""}" data-content-type="${t.id}">
+              <i data-lucide="${t.icon}"></i><span>${t.label}</span>
+            </button>`).join("")}
+          ${categories.map((c) => `
             <button type="button" class="filter-chip ${normalizeArabic(discoverState.category) === normalizeArabic(c) ? "active" : ""}" data-cat="${ctx.escapeHtml(c)}">
               <span>${ctx.escapeHtml(c)}</span>
-            </button>
-          `
-            )
-            .join("")}
+            </button>`).join("")}
         </div>
-
-        <div class="chips-scroll" aria-label="فلاتر سريعة">
-          ${quickFilters
-            .map(
-              (f) => `
-            <button type="button" class="filter-chip chip-compact ${discoverState.quickFilter === f.id ? "active" : ""}" data-qfilter="${f.id}">
-              <i data-lucide="${f.icon}"></i>
-              <span>${f.label}</span>
-            </button>
-          `
-            )
-            .join("")}
-        </div>
-      </section>
+      </div>
 
       ${
         !Store.coreLoaded && books.length === 0
@@ -1304,6 +1284,7 @@ export async function renderDiscover(container, ctx, params) {
     btn.addEventListener("click", () => {
       haptic("light");
       discoverState.contentType = btn.getAttribute("data-content-type");
+      if (discoverState.contentType === "all") discoverState.category = "all";
       renderDiscover(container, ctx);
     });
   });
@@ -1318,6 +1299,7 @@ export async function renderDiscover(container, ctx, params) {
     btn.addEventListener("click", () => {
       haptic("light");
       discoverState.category = btn.getAttribute("data-cat");
+      if (discoverState.contentType === "podcast") discoverState.contentType = "ebook";
       renderDiscover(container, ctx);
     });
   });
@@ -1327,6 +1309,31 @@ export async function renderDiscover(container, ctx, params) {
       haptic("light");
       discoverState.quickFilter = btn.getAttribute("data-qfilter");
       renderDiscover(container, ctx);
+    });
+  });
+
+  container.querySelector("#btn-discover-filters")?.addEventListener("click", () => {
+    haptic("light");
+    const slot = ctx.openSheet({
+      title: "تصفية",
+      icon: "sliders-horizontal",
+      bodyHtml: `
+        <div class="discover-filter-sheet-chips">
+          ${quickFilters.map((f) => `
+            <button type="button" class="filter-chip ${discoverState.quickFilter === f.id ? "active" : ""}" data-sheet-qfilter="${f.id}">
+              <i data-lucide="${f.icon}"></i><span>${f.label}</span>
+            </button>`).join("")}
+        </div>`
+    });
+    if (!slot) return;
+    ctx.refreshIcons(slot);
+    slot.querySelectorAll("[data-sheet-qfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("light");
+        discoverState.quickFilter = btn.getAttribute("data-sheet-qfilter");
+        ctx.closeSheet();
+        renderDiscover(container, ctx);
+      });
     });
   });
 
