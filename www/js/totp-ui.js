@@ -33,6 +33,12 @@ function busyBtn(b,on){if(!b)return;b.disabled=!!on;b.style.opacity=on?".6":"";}
 function saveSession(d,remember){if(!d.session)return;try{localStorage.setItem("sfq_totp_session",d.session);localStorage.setItem("sfq_totp_trusted",JSON.stringify({uid:auth.currentUser?.uid||"",trusted:!!remember,until:Date.now()+(remember?30*24:12)*3600*1000}));}catch{}try{sessionStorage.removeItem("sfq_totp_session");}catch{}}
 function clearSession(){try{localStorage.removeItem("sfq_totp_session");localStorage.removeItem("sfq_totp_trusted");}catch{}try{sessionStorage.removeItem("sfq_totp_session");}catch{}}
 function trustedInfo(){try{const t=JSON.parse(localStorage.getItem("sfq_totp_trusted")||"null");if(!t||t.uid!==(auth.currentUser?.uid||"")||!sess())return null;return t;}catch{return null}}
+/* الوضع الافتراضي (أحمد 2026-12-22): دخول سهل بلا أي تحقق إضافي.
+ * التحقق بخطوتين والبصمة اختياريان لمن فعّلهما بنفسه فقط، ويُلغيان بحرية.
+ * نحفظ آخر حالة معروفة لكل حساب: إن لم يفعّل المستخدم التحقق قط، أو لا
+ * نعرف أنه فعّله، فلا بوابة ولا حجب عند تعذر الاتصال بالخادم. */
+function known2fa(){try{return localStorage.getItem("saad_2fa_known_"+(auth.currentUser?.uid||""))==="1"}catch{return false}}
+function setKnown2fa(on){try{const k="saad_2fa_known_"+(auth.currentUser?.uid||"");if(on)localStorage.setItem(k,"1");else localStorage.removeItem(k);}catch{}}
 const deviceLabel=()=>{const ua=navigator.userAgent||"";const m=ua.match(/\(([^)]+)\)/);return (isNativeApp()?"تطبيق SAAD على أندرويد":"متصفح")+(m?` — ${m[1].slice(0,60)}`:"");};
 /* تسجيل هذا الجهاز الموثوق لاستقبال طلبات موافقة الدخول بإشعار دفع */
 async function registerTrustedDevice(){
@@ -89,7 +95,7 @@ function codesView(o,codes,title){codes=Array.isArray(codes)?codes:[];
 }
 async function gate(){
   if(!auth.currentUser)return true;
-  let s;try{s=await call("/totp/status")}catch{const o=overlay(`${hero("التحقق بخطوتين","تعذر التحقق من حالة الحماية، فلا يمكن فتح الحساب الآن.")}${glassWrap(`<button id="tr" style="${btn};margin-top:0">حاول مجدداً</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tr").onclick=()=>gate();o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});o.remove();};return false}
+  let s;try{s=await call("/totp/status");setKnown2fa(!!s.enabled)}catch{if(!known2fa())return true;const o=overlay(`${hero("التحقق بخطوتين","تعذر التحقق من حالة الحماية، فلا يمكن فتح الحساب الآن.")}${glassWrap(`<button id="tr" style="${btn};margin-top:0">حاول مجدداً</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tr").onclick=()=>gate();o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});o.remove();};return false}
   if(!s.enabled||s.verified)return true;
   const o=overlay(`${hero("التحقق بخطوتين","أدخل رمز تطبيق المصادقة أو كوداً احتياطياً أو رمز البريد.")}${glassWrap(`<input id="tc" inputmode="numeric" autocomplete="one-time-code" style="${inp}" placeholder="••••••"><label style="display:flex;gap:12px;align-items:center;background:rgba(196,50,75,.07);border:1px solid rgba(196,50,75,.20);border-radius:18px;padding:14px;cursor:pointer"><input type="checkbox" id="trem" checked style="width:24px;height:24px;flex:0 0 auto;accent-color:#A3243A"> <span><b>تذكّر هذا الجهاز 30 يوماً (جهاز موثوق)</b><br><small style="opacity:.75">لن نطلب الرمز مجدداً على هذا الجهاز طوال هذه المدة. ألغِ التحديد إن كان جهازاً مشتركاً.</small></span></label><p id="te" style="color:#B42318;text-align:center;min-height:1.2em"></p><button id="tv" style="${btn}">تحقق ومتابعة</button>${s.passkeys?`<button id="tpk" style="${ghost}">التحقق بالسمات الحيوية</button>`:""}<button id="tpa" style="${ghost}">اطلب موافقة جهازي الموثوق</button><button id="tem" style="${ghost}">أرسل رمزاً إلى بريدي</button><button id="tlo" style="${ghost}">تسجيل الخروج</button>`)}`);o.querySelector("#tlo").onclick=async()=>{clearSession();await logoutUser().catch(()=>{});o.remove();};
   const rem=()=>o.querySelector("#trem").checked;
@@ -126,7 +132,8 @@ async function panel(container){
   const bioSup=await Biometrics.isSupported().catch(()=>false);
   const native=isNativeApp();
   const o=mountPage(`${head("الإعدادات والأمان")}
-   <p style="color:var(--sfq-text-secondary,#5E4A4F);margin:4px 0 18px;line-height:1.7">كل حماية حسابك وجهازك في صفحة واحدة.</p>
+   <p style="color:var(--sfq-text-secondary,#5E4A4F);margin:4px 0 18px;line-height:1.7">الوضع الافتراضي: دخول سهل بحساب Google أو بريدك، بلا أي تحقق إضافي. الحماية الإضافية اختيارية تماماً: فعّلها إن أردت، وألغها متى شئت.</p>
+   ${(s.enabled||bioOn)?sec("إلغاء كل التحقق الإضافي","يرجع حسابك للوضع الافتراضي السهل: لا رمز مصادقة ولا قفل بصمة عند الدخول.",`<button id="se-easy" style="${btn}">إلغاء التحقق بخطوتين والبصمة</button>`):sec("الوضع الافتراضي السهل","حسابك الآن بلا تحقق إضافي، وهذا هو الافتراضي. لا حاجة لأي إجراء.","")}
    ${sec("البريد الإلكتروني",`<span dir="ltr" style="overflow-wrap:anywhere">${escT(email)}</span>`,`<button id="se-mail" style="${ghost}">تغيير البريد الإلكتروني</button>`)}
    ${sec("كلمة المرور",isGoogle?"حساب Google: تُدار كلمة المرور عند Google":"رابط إعادة تعيين إلى بريدك",`<button id="se-pass" style="${ghost}">${isGoogle?"إدارة كلمة المرور عند Google":"إعادة تعيين كلمة المرور"}</button>`)}
    ${sec("تطبيق المصادقة",s.totpEnabled?"مفعّل":"غير مفعّل",`<button id="se-totp" style="${ghost}">${s.totpEnabled?"إدارة تطبيق المصادقة":"ربط تطبيق المصادقة"}</button>`)}
@@ -138,6 +145,22 @@ async function panel(container){
    <p id="te" style="color:#B42318"></p>`);
   const err=(m,ok)=>{const e=o.querySelector("#te");e.textContent=m;e.style.color=ok?"#166534":"#B42318";};
   o.querySelector("#tx").onclick=()=>o.remove();
+  const easy=o.querySelector("#se-easy");if(easy)easy.onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);
+    try{
+      if(bioOn){const r=await setUnifiedBiometricLock(false,{updatePrefs:updatePreferences,userLabel:email||"قارئ ص"});if(!r.ok)throw new Error(r.message||"تعذر تعطيل البصمة");}
+      if(s.totpEnabled||s.enabled){
+        try{await call("/totp/disable",{code:"",confirmDisable:true});}
+        catch(ex1){
+          /* جسر قديم يشترط الرمز: اطلبه مرة أخيرة فقط، بلا بصمة فوقه */
+          busyBtn(b,false);
+          askCode("أدخل رمز المصادقة مرة أخيرة للإلغاء",async code=>{await call("/totp/disable",{code});clearSession();setKnown2fa(false);codesView(o,[],"رجع حسابك للوضع الافتراضي السهل");});
+          return;
+        }
+      }
+      clearSession();setKnown2fa(false);
+      err("تم: حسابك الآن بالوضع الافتراضي السهل، بلا تحقق إضافي.",true);setTimeout(panel,800);
+    }catch(ex){err(ex.message||String(ex));busyBtn(b,false);}
+  };
   const untrust=o.querySelector("#se-untrust");if(untrust)untrust.onclick=()=>{clearSession();err("أُلغيت ثقة هذا الجهاز؛ سيُطلب رمز التحقق بخطوتين عند فتح الحساب.",true);setTimeout(()=>gate(),600);};
   o.querySelector("#se-bio").onclick=async e=>{
     const b=e.currentTarget;
@@ -234,7 +257,7 @@ async function panel(container){
         busyBtn(tb,false);
         if(!gateRes.ok){err(gateRes.message,false);return;}
       }
-      askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});clearSession();codesView(o,[],"عُطّلت المصادقة الثنائية");});return;
+      askCode("تعطيل تطبيق المصادقة",async code=>{await call("/totp/disable",{code});clearSession();setKnown2fa(false);codesView(o,[],"عُطّلت المصادقة الثنائية");});return;
     }
     busyBtn(tb,true);
     const d=await call("/totp/enroll/start",{}).catch(ex=>({error:ex.message}));
@@ -247,21 +270,8 @@ async function panel(container){
     o.querySelector("#tv").onclick=async ev=>{const vb=ev.currentTarget;busyBtn(vb,true);try{const c=await call("/totp/enroll/confirm",{code:o.querySelector("#tc").value});saveSession(c,false);codesView(o,c.backupCodes,"تم التفعيل");}catch(ex){o.querySelector("#te").textContent=ex.message;busyBtn(vb,false);}};
   };
 }
-let bioSuggested=false;
-async function suggestBiometrics(){
-  if(bioSuggested||!auth.currentUser)return;
-  let role="";try{role=localStorage.getItem("saad_profile_role")||"";}catch{}
-  if(role&&role!=="owner")return;
-  if(await isBiometricLockEnabled({prefs:Store.prefs,hasCredential:(sc)=>Biometrics.hasCredential(sc)}))return;
-  let last=0;try{last=Number(localStorage.getItem("saad_bio_suggest_at")||0);}catch{}
-  if(last&&Date.now()-last<14*864e5)return;
-  if(!await Biometrics.isSupported().catch(()=>false))return;
-  bioSuggested=true;try{localStorage.setItem("saad_bio_suggest_at",String(Date.now()));}catch{}
-  const o=el(`<div data-bio-suggest="1" class="glass-card" style="position:fixed;inset-inline:16px;bottom:calc(16px + var(--safe-bottom,0px));z-index:99998;background:var(--glass-bg,var(--sfq-surface,#fff));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);color:var(--sfq-ink,#211417);border:1px solid var(--glass-border,var(--sfq-border,rgba(33,20,23,.12)));border-radius:20px;padding:18px;box-shadow:0 18px 44px rgba(0,0,0,.3);font-family:inherit"><b>فعّل السمات الحيوية</b><p style="opacity:.8;margin:6px 0 12px">اقفل التطبيق ببصمة إصبعك أو وجهك لحماية مكتبتك.</p><button id="bs-yes" style="${btn};margin:0">تفعيل الآن</button><button id="bs-no" style="${ghost}">لاحقاً</button></div>`);
-  document.body.appendChild(o);
-  o.querySelector("#bs-no").onclick=()=>o.remove();
-  o.querySelector("#bs-yes").onclick=async e=>{const b=e.currentTarget;busyBtn(b,true);try{const res=await setUnifiedBiometricLock(true,{updatePrefs:updatePreferences,userLabel:auth.currentUser.email||"قارئ ص"});if(!res.ok)bioSuggested=false;o.remove();}catch{bioSuggested=false;busyBtn(b,false);o.remove();}};
-}
+/* لا اقتراح بصمة ولا إلحاح: الحماية اختيارية من صفحة الأمان فقط. */
+async function suggestBiometrics(){}
 function boot(){
   window.SaadSecurityPanel=()=>{location.hash="security";};
   window.SaadSecurityPage=(container)=>panel(container);
