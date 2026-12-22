@@ -95,9 +95,6 @@ const els = {
   bannerLogoImg: document.getElementById("banner-logo-img"),
   btnTheme: document.getElementById("btn-saad-theme"),
   btnOpenSearch: document.getElementById("btn-open-smart-search"),
-  btnAccountHub: document.getElementById("btn-account-hub"),
-  headerAvatar: document.getElementById("header-user-avatar"),
-  headerUserIcon: document.getElementById("header-user-icon"),
   offlineBanner: document.getElementById("offline-banner"),
   btnGoOfflineLibrary: document.getElementById("btn-go-offline-library"),
   appView: document.getElementById("app-view"),
@@ -982,38 +979,6 @@ async function handleIncomingExternalFile(file) {
  * 7. تطبيق الهوية البصرية الحية (الشعار الموحّد، البانر، التذييل، حالة الاتصال)
  * ========================================================================== */
 
-function bindImageWithFallback(imgEl, fallbackEl, srcUrl) {
-  if (!imgEl) return;
-  if (!srcUrl) {
-    imgEl.removeAttribute("src");
-    imgEl.classList.add("hidden");
-    fallbackEl?.classList.remove("hidden");
-    return;
-  }
-
-  const showImg = () => {
-    imgEl.classList.remove("hidden");
-    fallbackEl?.classList.add("hidden");
-  };
-
-  const showFallback = () => {
-    imgEl.classList.add("hidden");
-    fallbackEl?.classList.remove("hidden");
-  };
-
-  imgEl.onload = showImg;
-  imgEl.onerror = showFallback;
-
-  if (imgEl.getAttribute("src") !== srcUrl) {
-    imgEl.src = srcUrl;
-  }
-
-  if (imgEl.complete) {
-    if (imgEl.naturalWidth > 0) showImg();
-    else showFallback();
-  }
-}
-
 function applyAppChrome() {
   const siteName = Store.labels?.siteName || "دار صفقات كتابية للنشر والتوزيع";
   const year = new Date().getFullYear();
@@ -1030,10 +995,8 @@ function applyAppChrome() {
     if (els.bannerLogoImg.getAttribute("src") !== logoSrc) els.bannerLogoImg.src = logoSrc;
   }
 
-  const avatarSrc = getUserAvatarUrl();
-  if (els.headerAvatar) {
-    bindImageWithFallback(els.headerAvatar, els.headerUserIcon, avatarSrc);
-  }
+  /* Ahmed 2026-12-22: no account button/avatar in the top banner —
+     account lives only in the bottom dock "me" tab with his photo. */
 
   const bar = Store.settings?.announcementBar;
   const rawBarUrl = bar?.enabled && bar?.linkUrl ? safeHttpUrl(bar.linkUrl) : "";
@@ -2925,11 +2888,6 @@ function bindGlobalEvents() {
         return false;
       }
     }, { loadingText: "جارٍ النسخ...", doneText: "تم النسخ" });
-  });
-
-  els.btnAccountHub?.addEventListener("click", () => {
-    haptic("light");
-    navigate("me");
   });
 
   /* هيدر ذكي عالمي: يختفي عند النزول ويظهر عند الصعود — transform فقط بلا قفزة تخطيط */
