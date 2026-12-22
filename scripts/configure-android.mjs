@@ -2721,10 +2721,12 @@ public class SaadContinueReadingWidgetProvider extends SaadWidgetBase {
   const podcast = `package com.safaqatkitabiya.saad.widgets;
 
 import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -2744,9 +2746,39 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
         return PendingIntent.getBroadcast(ctx, code, i,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
+    /* Single-size build (no API 31+ SizeF map): the map shipped three
+       artwork bitmaps + three covers in one parcel and One UI could
+       reject/blank the whole update, leaving a dark empty card.
+       Resize still rebuilds via onAppWidgetOptionsChanged. Any failure
+       falls back to a plain visible player, never a blank widget. */
+    @Override public RemoteViews buildResponsive(Context ctx, AppWidgetManager mgr,
+            int appWidgetId, JSONObject snap, Bundle opts) {
+        try {
+            return buildForSize(ctx, snap, appWidgetId, selectSizeBucket(opts));
+        } catch (Exception e) {
+            RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_podcast);
+            try {
+                applyGlass(ctx, v, appWidgetId);
+                v.setViewVisibility(R.id.widget_art_bg, View.GONE);
+                v.setViewVisibility(R.id.widget_art_scrim, View.GONE);
+                v.setViewVisibility(R.id.widget_content, View.VISIBLE);
+                v.setViewVisibility(R.id.widget_cover, View.VISIBLE);
+                v.setViewVisibility(R.id.widget_controls, View.VISIBLE);
+                v.setTextViewText(R.id.widget_title,
+                    ctx.getString(R.string.saad_widget_podcast_empty));
+                v.setTextViewText(R.id.widget_subtitle,
+                    ctx.getString(R.string.saad_widget_podcast_name));
+                v.setImageViewResource(R.id.widget_toggle, R.drawable.ic_widget_play);
+                v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, "saad://podcast",
+                    widgetRequestCode(PI_BASE, appWidgetId, 0)));
+            } catch (Exception ignored) {}
+            return v;
+        }
+    }
     @Override protected RemoteViews buildForSize(Context ctx, JSONObject snap, int appWidgetId, int sizeBucket) {
         boolean showCover = SaadWidgetPrefs.getShowCover(ctx, appWidgetId);
         boolean showControls = SaadWidgetPrefs.getShowControls(ctx, appWidgetId);
+        if (!showCover && !showControls) showControls = true; // never an empty card
         boolean wantArtworkBg = SaadWidgetPrefs.getArtworkBg(ctx, appWidgetId);
         int layoutRes = sizeBucket == SIZE_SLIM ? R.layout.widget_podcast_slim
             : sizeBucket == SIZE_LARGE ? R.layout.widget_podcast_large
@@ -2754,6 +2786,7 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
         int thumbMax = sizeBucket == SIZE_SLIM ? 64 : sizeBucket == SIZE_LARGE ? 120 : 96;
         RemoteViews v = new RemoteViews(ctx.getPackageName(), layoutRes);
         applyGlass(ctx, v, appWidgetId);
+        v.setViewVisibility(R.id.widget_content, View.VISIBLE);
         JSONObject ep = snap.optJSONObject("podcast");
         boolean hasEp = ep != null && !ep.optString("episodeId").isEmpty();
         boolean playing = hasEp && ep.optBoolean("isPlaying", false);
@@ -2852,7 +2885,9 @@ public class SaadPodcastWidgetProvider extends SaadWidgetBase {
             v.setOnClickPendingIntent(R.id.widget_cover, openPodcast);
             v.setOnClickPendingIntent(R.id.widget_title, openPodcast);
         } else {
-            v.setTextViewText(R.id.widget_title, ep.optString("title"));
+            String epTitle = ep.optString("title").trim();
+            v.setTextViewText(R.id.widget_title, epTitle.isEmpty()
+                ? ctx.getString(R.string.saad_widget_podcast_name) : epTitle);
             if (sizeBucket != SIZE_SLIM) {
                 v.setTextViewText(R.id.widget_subtitle, ep.optString("showTitle"));
             }
@@ -3665,7 +3700,7 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
         android:visibility="gone" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="12dp" android:paddingEnd="12dp"
+        android:id="@+id/widget_content" android:paddingStart="12dp" android:paddingEnd="12dp"
         android:paddingTop="6dp" android:paddingBottom="6dp">
         <ImageView android:id="@+id/widget_cover" android:layout_width="52dp"
             android:layout_height="52dp" android:layout_marginEnd="10dp" android:scaleType="centerCrop"
@@ -3677,10 +3712,11 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
             <TextView android:id="@+id/widget_title" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
                 android:textSize="13.5sp" android:textStyle="bold" android:textColor="@color/widget_text"
+                android:text="@string/saad_widget_podcast_empty"
                 android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
             <TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
-                android:textSize="10.5sp" android:textColor="@color/widget_muted"
+                android:textSize="10.5sp" android:text="@string/saad_widget_podcast_name" android:textColor="@color/widget_muted"
                 android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
             <FrameLayout android:id="@+id/widget_progress_shell" android:layout_width="match_parent"
                 android:layout_height="4.5dp" android:layout_marginTop="4dp">
@@ -3740,7 +3776,7 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
         android:visibility="gone" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="10dp" android:paddingEnd="10dp"
+        android:id="@+id/widget_content" android:paddingStart="10dp" android:paddingEnd="10dp"
         android:paddingTop="4dp" android:paddingBottom="4dp">
         <ImageView android:id="@+id/widget_cover" android:layout_width="34dp"
             android:layout_height="34dp" android:layout_marginEnd="8dp" android:scaleType="centerCrop"
@@ -3752,6 +3788,7 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
             <TextView android:id="@+id/widget_title" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
                 android:textSize="12.5sp" android:textStyle="bold" android:textColor="@color/widget_text"
+                android:text="@string/saad_widget_podcast_empty"
                 android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
             <FrameLayout android:id="@+id/widget_progress_shell" android:layout_width="match_parent"
                 android:layout_height="3.5dp" android:layout_marginTop="4dp">
@@ -3802,7 +3839,7 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
         android:visibility="gone" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="vertical" android:gravity="center_vertical"
-        android:paddingStart="14dp" android:paddingEnd="14dp"
+        android:id="@+id/widget_content" android:paddingStart="14dp" android:paddingEnd="14dp"
         android:paddingTop="12dp" android:paddingBottom="12dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
@@ -3816,16 +3853,17 @@ ${[0, 1, 2, 3].map(readingListRow).join("\n")}
                 <TextView android:id="@+id/widget_status" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="8dp"
                     android:paddingTop="2dp" android:paddingBottom="2dp"
-                    android:textSize="10sp" android:textStyle="bold" android:maxLines="1"
+                    android:textSize="10sp" android:textStyle="bold" android:maxLines="1" android:text="@string/saad_widget_podcast_name"
                     android:textColor="@color/widget_accent" android:background="@drawable/widget_pill_accent_bg" />
                 <TextView android:id="@+id/widget_title" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginTop="5dp"
                     android:maxLines="2" android:ellipsize="end"
                     android:textSize="15sp" android:textStyle="bold" android:textColor="@color/widget_text"
-                    android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
+                    android:text="@string/saad_widget_podcast_empty"
+                android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="2" />
                 <TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
-                    android:textSize="11.5sp" android:textColor="@color/widget_muted"
+                    android:textSize="11.5sp" android:text="@string/saad_widget_podcast_name" android:textColor="@color/widget_muted"
                     android:shadowColor="@color/widget_text_shadow" android:shadowDy="1" android:shadowRadius="1.5" />
             </LinearLayout>
         </LinearLayout>
@@ -4299,9 +4337,9 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
         <shape android:shape="rectangle">
             <corners android:radius="24dp" />
             <gradient android:angle="270"
-                android:startColor="#992A0C16"
-                android:centerColor="#BA1F0B12"
-                android:endColor="#DB16080D" />
+                android:startColor="#592A0C16"
+                android:centerColor="#801F0B12"
+                android:endColor="#A616080D" />
             <stroke android:width="1dp" android:color="#4DFFF8F4" />
         </shape>
     </item>

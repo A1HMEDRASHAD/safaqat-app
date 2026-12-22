@@ -509,8 +509,8 @@ test("podcast widget artwork background, Garnet scrim, config toggle, fallback, 
     }
     const scrimXml = fs.readFileSync(path.join(resDir, "drawable/widget_podcast_scrim.xml"), "utf8");
     checkXmlWellFormed("widget_podcast_scrim.xml", scrimXml);
-    assert.match(scrimXml, /#992A0C16/);
-    assert.match(scrimXml, /#DB16080D/);
+    assert.match(scrimXml, /#592A0C16/);
+    assert.match(scrimXml, /#A616080D/);
     for (const d of ["widget_ctrl_art_bg.xml", "widget_track_art_bg.xml", "widget_pill_art_bg.xml"]) {
       checkXmlWellFormed(d, fs.readFileSync(path.join(resDir, "drawable", d), "utf8"));
     }
