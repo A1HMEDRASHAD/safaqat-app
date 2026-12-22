@@ -148,7 +148,8 @@ export async function shareContent(item = {}, options = {}) {
   if (item.nativeLocalFileName) {
     const native = await NativeAndroidBridge.shareNative({
       title, text: options.text || "", localFileName: item.nativeLocalFileName,
-      mimeType: item.mimeType || ""
+      displayFileName: options.fileName || options.file?.name || "",
+      mimeType: item.mimeType || options.file?.type || ""
     }).catch(() => null);
     if (native?.shared) return { ok: true, method: "native" };
   }

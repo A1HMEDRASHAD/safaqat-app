@@ -6680,7 +6680,8 @@ public class SaadNativePlugin extends Plugin {
         String text = call.getString("text", "");
         String url = call.getString("url", "");
         String localFileName = call.getString("localFileName", "");
-        act.runOnUiThread(() -> {
+        String displayFileName = call.getString("displayFileName", "");
+        new Thread(() -> {
             try {
                 Intent send = new Intent(Intent.ACTION_SEND);
                 String body = (text + (url.isEmpty() ? "" : "\\n" + url)).trim();
@@ -6689,6 +6690,24 @@ public class SaadNativePlugin extends Plugin {
                     File f = new File(dir, new File(localFileName).getName());
                     if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator) || !f.exists()) {
                         call.reject("local file not found"); return;
+                    }
+                    /* Edited metadata name wins: share a copy named after the
+                       edited title (share_cache) so WhatsApp etc. receive
+                       the new name, not the original random file name. */
+                    String wanted = displayFileName == null ? "" : new File(displayFileName).getName()
+                        .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+                    if (!wanted.isEmpty() && !wanted.equals(f.getName())) {
+                        File shareDir = new File(act.getCacheDir(), "share");
+                        if (!shareDir.exists()) shareDir.mkdirs();
+                        File[] old = shareDir.listFiles();
+                        if (old != null) for (File o : old) if (o.isFile()) o.delete();
+                        File copy = new File(shareDir, wanted);
+                        try (FileInputStream in = new FileInputStream(f);
+                             FileOutputStream out = new FileOutputStream(copy)) {
+                            byte[] buf = new byte[65536]; int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        f = copy;
                     }
                     Uri uri = FileProvider.getUriForFile(act, act.getPackageName() + ".fileprovider", f);
                     String mime = call.getString("mimeType", "");
@@ -6708,7 +6727,7 @@ public class SaadNativePlugin extends Plugin {
                 act.startActivity(chooser);
                 JSObject r = new JSObject(); r.put("shared", true); call.resolve(r);
             } catch (Exception e) { call.reject("share failed"); }
-        });
+        }).start();
     }
 
 

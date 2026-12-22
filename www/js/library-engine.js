@@ -1527,8 +1527,9 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     }
 
     const ext = `.${String(latest.format || "pdf").toLowerCase()}`;
-    const baseName = latest.authorName
-      ? `${sanitizeDownloadName(latest.title)}_-_${sanitizeDownloadName(latest.authorName)}`
+    const shareAuthor = latest.authorName && latest.authorName !== "ملف مستورد من الجهاز" ? latest.authorName : "";
+    const baseName = shareAuthor
+      ? `${sanitizeDownloadName(latest.title)}_-_${sanitizeDownloadName(shareAuthor)}`
       : sanitizeDownloadName(latest.title);
     const updatedFileName = `${baseName}${ext}`;
 
@@ -1551,7 +1552,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     try {
       const res = await shareContent(
         { ...latest, origin: "local_device", type: "book" },
-        { file: fileToShare, title: latest.title, text: summaryLines.join("\n") }
+        { file: fileToShare, fileName: updatedFileName, title: latest.title, text: summaryLines.join("\n") }
       );
       if (res?.method === "download") {
         ctx.showToast("تم تجهيز وتصدير الملف بالبيانات المحدّثة.", "success");
@@ -1584,6 +1585,108 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
 
     ctx.showToast("تم حذف الكتاب من مكتبتك المحلية.", "default");
     ctx.navigate("my-space?tab=local", { replace: true });
+  };
+
+
+  const openEditMetaSheet = () => {
+    const slot = ctx.openSheet({
+      title: "بيانات الكتاب في مكتبتك",
+      icon: "pencil",
+      bodyHtml: `
+        ${workingCover ? `<div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-sm btn-ghost" id="btn-clear-local-cover">إزالة الغلاف</button></div>` : ""}
+        <form id="form-local-meta" class="studio-form-grid">
+          <div class="field-group full-span">
+            <label class="field-label" for="lm-title">عنوان الكتاب</label>
+            <input type="text" id="lm-title" class="field-input" value="${ctx.escapeHtml(lb.title || "")}" required />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="lm-author">اسم المؤلف</label>
+            <input type="text" id="lm-author" class="field-input" placeholder="مثال: أسامة المسلم" value="${ctx.escapeHtml(lb.authorName || "")}" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="lm-category">التصنيف</label>
+            <input type="text" id="lm-category" class="field-input" placeholder="مثال: رواية، فانتازيا، تاريخ..." value="${ctx.escapeHtml(lb.category || "")}" />
+          </div>
+
+          <div class="field-group full-span">
+            <label class="field-label" for="lm-series">السلسلة أو المجموعة (اختياري)</label>
+            <input type="text" id="lm-series" class="field-input" placeholder="مثال: ثلاثية بساتين عربستان" value="${ctx.escapeHtml(lb.series || "")}" />
+          </div>
+
+          <div class="field-group full-span">
+            <label class="field-label" for="lm-notes">نبذة أو ملاحظاتك الخاصة</label>
+            <textarea id="lm-notes" class="field-textarea" style="min-height:80px;" placeholder="أضف ملخصاً أو ملاحظة خاصة بك حول هذا الكتاب...">${ctx.escapeHtml(lb.notes || "")}</textarea>
+          </div>
+
+          <div class="full-span" style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px;">
+            <button type="submit" class="btn btn-primary" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-save-local-meta">
+              <i data-lucide="save"></i>
+              <span>حفظ التعديلات</span>
+            </button>
+            <button type="button" class="btn btn-soft" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-share-updated-file">
+              <i data-lucide="share-2"></i>
+              <span>مشاركة بالبيانات المحدّثة</span>
+            </button>
+          </div>
+        </form>
+      `
+    });
+    if (!slot) return;
+    ctx.refreshIcons?.(slot);
+    slot.querySelector("#btn-clear-local-cover")?.addEventListener("click", async () => {
+      const ok = await ctx.confirmAction({
+        title: "إزالة الغلاف",
+        message: "هل تريد إزالة صورة الغلاف المخصصة لهذا الكتاب؟",
+        confirmLabel: "إزالة الغلاف",
+        cancelLabel: "إلغاء",
+        danger: true,
+        icon: "image-off"
+      });
+      if (!ok) return;
+      workingCover = "";
+      await LocalVault.updateLocalBookMeta(lb.id, { coverDataUrl: "" });
+      ctx.showToast("تمت إزالة الغلاف.", "default");
+      ctx.closeSheet();
+      renderLocalBookDetail(container, ctx, localBookId);
+    });
+    slot.querySelector("#form-local-meta")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = slot.querySelector("#lm-title").value.trim();
+      if (!title) {
+        ctx.showToast("يرجى كتابة عنوان الكتاب.", "warning");
+        return;
+      }
+      await LocalVault.updateLocalBookMeta(lb.id, {
+        title,
+        authorName: slot.querySelector("#lm-author").value.trim(),
+        category: slot.querySelector("#lm-category").value.trim(),
+        series: slot.querySelector("#lm-series").value.trim(),
+        notes: slot.querySelector("#lm-notes").value.trim(),
+        coverDataUrl: workingCover
+      });
+      haptic("success");
+      ctx.showToast("تم حفظ بيانات الكتاب المحدّثة بنجاح.", "success");
+      ctx.closeSheet();
+      renderLocalBookDetail(container, ctx, localBookId);
+    });
+    slot.querySelector("#btn-share-updated-file")?.addEventListener("click", async () => {
+      const title = slot.querySelector("#lm-title").value.trim();
+      if (title) {
+        await LocalVault.updateLocalBookMeta(lb.id, {
+          title,
+          authorName: slot.querySelector("#lm-author").value.trim(),
+          category: slot.querySelector("#lm-category").value.trim(),
+          series: slot.querySelector("#lm-series").value.trim(),
+          notes: slot.querySelector("#lm-notes").value.trim(),
+          coverDataUrl: workingCover
+        });
+      }
+      ctx.closeSheet();
+      await shareWithUpdatedMeta();
+      renderLocalBookDetail(container, ctx, localBookId);
+    });
   };
 
   ctx.setContextualDock([
@@ -1649,65 +1752,15 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
               <button type="button" class="icon-btn ${getBookReminder(lb.id) ? "active" : ""}" id="btn-studio-reminder" aria-label="ذكّرني بقراءة هذا الكتاب" aria-pressed="${Boolean(getBookReminder(lb.id))}">
                 <i data-lucide="bell-ring"></i>
               </button>
+              <button type="button" class="icon-btn" id="btn-studio-edit-meta" aria-label="تعديل بيانات الكتاب" title="تعديل بيانات الكتاب">
+                <i data-lucide="pencil"></i>
+              </button>
               <button type="button" class="icon-btn" id="btn-studio-share" aria-label="مشاركة بالبيانات المحدثة" title="مشاركة بالبيانات المحدثة">
                 <i data-lucide="share-2"></i>
               </button>
             </div>
           </div>
         </div>
-      </section>
-
-      <!-- استوديو تعديل بيانات الكتاب المحلي -->
-      <section class="glass-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
-        <div class="section-head" style="margin-bottom:0;">
-          <div class="section-title-group">
-            <i data-lucide="sliders" class="section-title-icon"></i>
-            <h2 class="section-title">بيانات الكتاب في مكتبتك</h2>
-          </div>
-          ${
-            workingCover
-              ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-clear-local-cover">إزالة الغلاف</button>`
-              : ""
-          }
-        </div>
-
-        <form id="form-local-meta" class="studio-form-grid">
-          <div class="field-group full-span">
-            <label class="field-label" for="lm-title">عنوان الكتاب</label>
-            <input type="text" id="lm-title" class="field-input" value="${ctx.escapeHtml(lb.title || "")}" required />
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="lm-author">اسم المؤلف</label>
-            <input type="text" id="lm-author" class="field-input" placeholder="مثال: أسامة المسلم" value="${ctx.escapeHtml(lb.authorName || "")}" />
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="lm-category">التصنيف</label>
-            <input type="text" id="lm-category" class="field-input" placeholder="مثال: رواية، فانتازيا، تاريخ..." value="${ctx.escapeHtml(lb.category || "")}" />
-          </div>
-
-          <div class="field-group full-span">
-            <label class="field-label" for="lm-series">السلسلة أو المجموعة (اختياري)</label>
-            <input type="text" id="lm-series" class="field-input" placeholder="مثال: ثلاثية بساتين عربستان" value="${ctx.escapeHtml(lb.series || "")}" />
-          </div>
-
-          <div class="field-group full-span">
-            <label class="field-label" for="lm-notes">نبذة أو ملاحظاتك الخاصة</label>
-            <textarea id="lm-notes" class="field-textarea" style="min-height:80px;" placeholder="أضف ملخصاً أو ملاحظة خاصة بك حول هذا الكتاب...">${ctx.escapeHtml(lb.notes || "")}</textarea>
-          </div>
-
-          <div class="full-span" style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px;">
-            <button type="submit" class="btn btn-primary" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-save-local-meta">
-              <i data-lucide="save"></i>
-              <span>حفظ التعديلات</span>
-            </button>
-            <button type="button" class="btn btn-soft" style="white-space:nowrap;padding-inline:6px;font-size:.86rem;" id="btn-share-updated-file">
-              <i data-lucide="share-2"></i>
-              <span>مشاركة بالبيانات المحدّثة</span>
-            </button>
-          </div>
-        </form>
       </section>
 
       <!-- تنظيم الكتاب في الرفوف والقوائم الخاصة -->
@@ -1772,43 +1825,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     }
   });
 
-  container.querySelector("#btn-clear-local-cover")?.addEventListener("click", async () => {
-    const ok = await ctx.confirmAction({
-      title: "إزالة الغلاف",
-      message: "هل تريد إزالة صورة الغلاف المخصصة لهذا الكتاب؟",
-      confirmLabel: "إزالة الغلاف",
-      cancelLabel: "إلغاء",
-      danger: true,
-      icon: "image-off"
-    });
-    if (!ok) return;
-    workingCover = "";
-    await LocalVault.updateLocalBookMeta(lb.id, { coverDataUrl: "" });
-    ctx.showToast("تمت إزالة الغلاف.", "default");
-    renderLocalBookDetail(container, ctx, localBookId);
-  });
 
-  container.querySelector("#form-local-meta")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const title = container.querySelector("#lm-title").value.trim();
-    if (!title) {
-      ctx.showToast("يرجى كتابة عنوان الكتاب.", "warning");
-      return;
-    }
-
-    await LocalVault.updateLocalBookMeta(lb.id, {
-      title,
-      authorName: container.querySelector("#lm-author").value.trim(),
-      category: container.querySelector("#lm-category").value.trim(),
-      series: container.querySelector("#lm-series").value.trim(),
-      notes: container.querySelector("#lm-notes").value.trim(),
-      coverDataUrl: workingCover
-    });
-
-    haptic("success");
-    ctx.showToast("تم حفظ بيانات الكتاب المحدّثة بنجاح.", "success");
-    renderLocalBookDetail(container, ctx, localBookId);
-  });
 
   container.querySelector("#btn-studio-read-now")?.addEventListener("click", async () => {
     const latest = (await LocalVault.getLocalBook(lb.id).catch(() => null)) || lb;
@@ -1862,8 +1879,8 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
       btn.setAttribute("aria-pressed", String(Boolean(entry)));
     });
   });
-container.querySelector("#btn-studio-share")?.addEventListener("click", shareWithUpdatedMeta);
-  container.querySelector("#btn-share-updated-file")?.addEventListener("click", shareWithUpdatedMeta);
+container.querySelector("#btn-studio-edit-meta")?.addEventListener("click", openEditMetaSheet);
+  container.querySelector("#btn-studio-share")?.addEventListener("click", shareWithUpdatedMeta);
   container.querySelector("#btn-studio-delete-book")?.addEventListener("click", handleDeleteLocalBook);
 
   container.querySelector("#btn-studio-new-shelf")?.addEventListener("click", () => {
