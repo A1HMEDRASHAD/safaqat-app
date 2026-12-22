@@ -17,7 +17,7 @@ export const STATS_MSG = {
   totalListening: "إجمالي الاستماع",
   flameStreak: "شعلة الاستمرارية", totalDays: "يوم نشاط إجمالاً",
   points: "نقطة", freezes: "تجميد متاح", frozenUsed: "حمت التجميدة سلسلتك",
-  todayDone: "أنجزت اليوم، الشعلة مشتعلة", todayPending: "اقرأ أو استمع اليوم لتشعل الشعلة",
+  todayDone: "أنجزت قراءة اليوم، الشعلة مشتعلة", todayStarted: "بدأت القراءة، أكمل حدّ اليوم ليثبت اشتعالها", todayPending: "افتح كتاباً وابدأ القراءة اليوم لتشعل الشعلة",
   flexibleGoal: "حدّ اليوم المرن", buyFreeze: "تجميدة بـ100 نقطة",
   freezeHint: "التجميدة تحمي سلسلتك إن فاتك يوم، وتُكتسب كل 7 أيام متتالية",
   pageTitle: "إحصائياتي والشعلة والأهداف", myStats: "إحصائياتي",
@@ -35,7 +35,7 @@ const LABELS = {
     totalListening: "Total listening",
     flameStreak: "Streak flame", totalDays: "total active days",
     points: "points", freezes: "freezes ready", frozenUsed: "A freeze saved your streak",
-    todayDone: "Done today, flame is lit", todayPending: "Read or listen today to light the flame",
+    todayDone: "Today's reading done, flame is lit", todayStarted: "Reading started — reach today's minimum to keep it lit", todayPending: "Open a book and start reading today to light the flame",
     flexibleGoal: "Flexible daily minimum", buyFreeze: "Freeze for 100 points",
     freezeHint: "A freeze protects your streak if you miss a day; earn one every 7-day streak",
     pageTitle: "My stats, flame & goals", myStats: "My stats",
@@ -50,7 +50,7 @@ const LABELS = {
     totalListening: "Toplam dinleme",
     flameStreak: "Seri alevi", totalDays: "toplam aktif gün",
     points: "puan", freezes: "dondurma hazır", frozenUsed: "Dondurma serini korudu",
-    todayDone: "Bugün tamam, alev yanıyor", todayPending: "Alevi yakmak için bugün oku veya dinle",
+    todayDone: "Bugünkü okuma tamam, alev yanıyor", todayStarted: "Okuma başladı — yanık kalması için günlük alt sınıra ulaş", todayPending: "Alevi yakmak için bugün bir kitap açıp okumaya başla",
     flexibleGoal: "Esnek günlük alt sınır", buyFreeze: "100 puana dondurma",
     freezeHint: "Dondurma bir gün kaçırırsan serini korur; her 7 günlük seride kazanılır",
     pageTitle: "İstatistiklerim, alev ve hedefler", myStats: "İstatistiklerim",
@@ -62,6 +62,7 @@ const GOALS = [10, 15, 20, 30, 45, 60];
 let ctxRef = null, started = false, state = null;
 let readerOpen = false, lastActivityMs = 0, lastTickMs = 0;
 let podcastPlaying = false, lastPodcast = null, syncTimer = null;
+let lastFlameState = null, lastPublishDate = "";
 const seenPages = new Set();
 
 function locale() {
@@ -189,7 +190,7 @@ function dayOf(s, key) {
   if (!s.days[key]) s.days[key] = { readingSec: 0, podcastSec: 0, pages: 0 };
   return s.days[key];
 }
-export function computeSummary(s, today = dayKey()) {
+export function computeSummary(s, today = dayKey(), opts = {}) {
   const t = s.days[today] || { readingSec: 0, podcastSec: 0, pages: 0 };
   const readingToday = Math.floor(num(t.readingSec) / 60);
   const podcastToday = Math.floor(num(t.podcastSec) / 60);
@@ -201,6 +202,18 @@ export function computeSummary(s, today = dayKey()) {
     return d && ((num(d.readingSec) + num(d.podcastSec)) >= thresholdSec || num(d.pages) >= 5);
   };
   const frozen = new Set(Array.isArray(s.frozenDays) ? s.frozenDays : []);
+  /* Ahmed 2026-12-22: the flame must be REAL. It ignites only when a
+     book is actually being read today (live reader, or today's reading
+     reaching the flexible minimum / 5 pages). Yesterday's streak alone
+     never lights it: before today's reading it is grey/frozen, and if
+     he stops before the minimum it freezes as a dim ember. Podcast
+     listening still counts toward streak/stats, but does not ignite
+     the reading flame. */
+  const readingSecToday = num(t.readingSec);
+  const readingStartedToday = readingSecToday > 0 || num(t.pages) > 0;
+  const flameThresholdMetToday = readingSecToday >= thresholdSec || num(t.pages) >= 5;
+  const flameState = (flameThresholdMetToday || opts.readerActive === true)
+    ? "lit" : readingStartedToday ? "ember" : "grey";
   let current = 0;
   let cursor = (active(today) || frozen.has(today)) ? today : shiftDay(today, -1);
   while (active(cursor) || frozen.has(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
@@ -212,7 +225,7 @@ export function computeSummary(s, today = dayKey()) {
     const date = shiftDay(today, i - 6);
     const d = s.days[date] || { readingSec: 0, podcastSec: 0, pages: 0 };
     const r = Math.floor(num(d.readingSec) / 60), p = Math.floor(num(d.podcastSec) / 60);
-    return { date, readingMinutes: r, podcastMinutes: p,
+    return { date, readingMinutes: r, podcastMinutes: p, pages: num(d.pages),
       totalMinutes: r + p, goalMet: r + p >= goal };
   });
   const sumMin = (field) => Object.values(s.days)
@@ -235,6 +248,8 @@ export function computeSummary(s, today = dayKey()) {
     episodesCompleted: num(s.episodesCompleted),
     streakThresholdMin: thresholdSec / 60,
     todayActive: Boolean(active(today)),
+    readingStartedToday, flameThresholdMetToday, flameState,
+    flameLit: flameState === "lit",
     totalActiveDays: Object.keys(s.days).filter((k) => active(k)).length,
     freezesAvailable: Math.min(3, num(s.freezesAvailable)),
     frozenDays: [...frozen],
@@ -281,9 +296,19 @@ export function reconcileStreak(s, today = dayKey()) {
   }
   return s;
 }
+function readerIsActive() {
+  return readerOpen
+    && (typeof document === "undefined" || document.visibilityState === "visible")
+    && Date.now() - lastActivityMs < 90_000;
+}
+function currentSummary() {
+  return computeSummary(state, dayKey(), { readerActive: readerIsActive() });
+}
 function publish() {
   reconcileStreak(state);
-  const summary = computeSummary(state);
+  const summary = currentSummary();
+  lastFlameState = summary.flameState;
+  lastPublishDate = summary.date;
   state.bestStreakDays = summary.bestStreakDays;
   // Keep the legacy Store.stats in step (totals only grow, never reset).
   if (Store.stats) {
@@ -393,6 +418,12 @@ function tick() {
   if (changed) {
     NativeAndroidBridge.reminderMarkReadToday("").catch(() => {});
     publish();
+  } else if (dayKey() !== lastPublishDate
+      || currentSummary().flameState !== lastFlameState) {
+    /* Stopped reading (idle past the anti-AFK window) or a new day:
+       re-render so the flame visibly freezes/greys instead of
+       staying lit from earlier. */
+    publish();
   }
 }
 function renderStatsPageBody(summary) {
@@ -447,29 +478,39 @@ function ensureFlameStyle() {
   st.id = "saad-flame-style";
   st.textContent = `@keyframes saadFlameFlicker{0%,100%{transform:scale(1) rotate(-1.5deg)}50%{transform:scale(1.07) rotate(1.5deg)}}
   .saad-flame-lit svg{animation:saadFlameFlicker 1.6s ease-in-out infinite;transform-origin:50% 85%;filter:drop-shadow(0 6px 14px rgba(249,115,22,.45))}
-  .saad-flame-dim svg{filter:grayscale(.85);opacity:.45}
+  .saad-flame-ember svg{filter:grayscale(.55) saturate(.55);opacity:.62}
+  .saad-flame-dim svg{filter:grayscale(1);opacity:.38}
   @media (prefers-reduced-motion:reduce){.saad-flame-lit svg{animation:none}}`;
   document.head.appendChild(st);
 }
 /* Ahmed 2026-12-22: flame+stats+goals live on their OWN page (#stats),
    never in settings/account. The banner shows only the animated flame
    with its number and goal line, no capsule; tapping opens that page. */
+function flameClass(summary) {
+  return summary.flameState === "lit" ? "saad-flame-lit"
+    : summary.flameState === "ember" ? "saad-flame-ember" : "saad-flame-dim";
+}
+function flameNumberColor(summary) {
+  return summary.flameState === "lit" ? "#EA580C"
+    : summary.flameState === "ember" ? "#9A6B4F" : "#8A7F83";
+}
 function flameSectionHtml(summary, m) {
-  const lit = summary.todayActive || summary.currentStreakDays > 0;
   const week = summary.last7Days.map((d) => {
     const frozenDay = summary.frozenDays.includes(d.date);
-    const on = d.totalMinutes >= summary.streakThresholdMin || frozenDay;
+    const isToday = d.date === summary.date;
+    const on = d.readingMinutes >= summary.streakThresholdMin || num(d.pages) >= 5
+      || frozenDay || (isToday && summary.flameState !== "grey");
     return `<span title="${d.date}" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:${on ? "#FFF8F4" : "var(--sfq-text-muted,#7A6268)"};background:${frozenDay ? "linear-gradient(150deg,#38BDF8,#0369A1)" : on ? "linear-gradient(150deg,#F97316,#C4324B)" : "rgba(196,50,75,.12)"}">${frozenDay ? '<svg width=15 height=15 viewBox="0 0 24 24" fill=none stroke=#FFF8F4 stroke-width=2.2 stroke-linecap=round aria-hidden=true><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>' : on ? FLAME_SVG.replace('width="44" height="44"', 'width="17" height="17"') : "·"}</span>`;
   }).join("");
   const chips = [3, 5, 10, 20].map((g) =>
     `<button type="button" data-flame-threshold="${g}" style="min-height:40px;padding:5px 13px;border-radius:999px;cursor:pointer;font:inherit;font-weight:700;border:1px solid ${g === summary.streakThresholdMin ? "transparent" : "var(--glass-border,rgba(196,50,75,.35))"};background:${g === summary.streakThresholdMin ? "linear-gradient(150deg,#F97316,#C4324B)" : "var(--glass-bg,transparent)"};color:${g === summary.streakThresholdMin ? "#FFF8F4" : "inherit"}">${g} ${m.minutes}</button>`).join(" ");
   return `<div class="saad-flame-in-stats" style="margin-top:12px">
     <div style="display:flex;align-items:center;gap:14px">
-      <div class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="flex:0 0 auto;text-align:center">${FLAME_SVG}
-        <div style="font-size:24px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</div></div>
+      <div class="${flameClass(summary)}" style="flex:0 0 auto;text-align:center">${FLAME_SVG}
+        <div style="font-size:24px;font-weight:900;line-height:1;color:${flameNumberColor(summary)}">${summary.currentStreakDays}</div></div>
       <div style="flex:1;min-width:0">
         <strong style="font-size:17px;font-family:var(--sfq-font-heading,inherit)">${m.flameStreak}</strong>
-        <div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${summary.todayActive ? m.todayDone : m.todayPending}</div>
+        <div style="color:var(--sfq-text-secondary,#5E4A4F);line-height:1.7">${summary.flameThresholdMetToday ? m.todayDone : summary.flameState === "grey" ? m.todayPending : m.todayStarted}</div>
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${week}</div>
       </div>
     </div>
@@ -503,7 +544,7 @@ function bindFlameControls(root) {
 function renderStatsPage(container) {
   if (!container) return;
   if (!state) load();
-  const summary = computeSummary(state);
+  const summary = currentSummary();
   const m = LABELS[locale()];
   const statStreak = Math.max(0, Number(Store.stats?.streakDays || 0), summary.currentStreakDays);
   const statReading = Math.max(0, Number(Store.stats?.readingMinutes || 0), summary.totalReadingMinutes);
@@ -518,14 +559,13 @@ function renderStatsPage(container) {
   const statStreakDots = Array.from({ length: 7 }, (_, i) =>
     `<span class="stats-dot${i < Math.min(statStreak, 7) ? " is-on" : ""}"></span>`).join("");
   ensureFlameStyle();
-  const lit = summary.todayActive || summary.currentStreakDays > 0;
   container.innerHTML = `
     <div class="page-stack saad-stats-page">
       <div class="section-head" style="margin-bottom:0;">
         <div class="section-title-group">
-          <span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="30" height="30"')}</span>
+          <span class="${flameClass(summary)}" style="display:inline-grid;place-items:center">${FLAME_SVG.replace('width="44" height="44"', 'width="30" height="30"')}</span>
           <h1 class="section-title">${m.pageTitle}</h1>
-          <strong style="font-size:20px;font-weight:900;color:#EA580C">${summary.currentStreakDays}</strong>
+          <strong style="font-size:20px;font-weight:900;color:${flameNumberColor(summary)}">${summary.currentStreakDays}</strong>
         </div>
         <button type="button" class="icon-btn" data-stats-back aria-label="${m.back}">
           <i data-lucide="arrow-right"></i>
@@ -574,7 +614,6 @@ function renderHomeFlame(summary) {
   if (!inner) return;
   ensureFlameStyle();
   const m = LABELS[locale()];
-  const lit = summary.todayActive || summary.currentStreakDays > 0;
   let chip = document.querySelector(".saad-flame-chip");
   if (!chip) {
     chip = document.createElement("button");
@@ -587,12 +626,15 @@ function renderHomeFlame(summary) {
     if (actions) inner.insertBefore(chip, actions);
     else inner.appendChild(chip);
   }
-  chip.setAttribute("aria-label", `${m.flameStreak}: ${summary.currentStreakDays}`);
-  chip.title = `${m.flameStreak} · ${summary.totalMinutesToday}/${summary.dailyGoalMinutes} ${m.minutes}`;
+  const flameText = summary.flameThresholdMetToday ? m.todayDone
+    : summary.flameState === "grey" ? m.todayPending : m.todayStarted;
+  chip.dataset.flameState = summary.flameState;
+  chip.setAttribute("aria-label", `${m.flameStreak}: ${summary.currentStreakDays} · ${flameText}`);
+  chip.title = flameText;
   chip.setAttribute("style", "display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:44px;min-height:56px;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;font:inherit;color:inherit;flex:0 0 auto;-webkit-tap-highlight-color:transparent");
-  chip.innerHTML = `<span class="${lit ? "saad-flame-lit" : "saad-flame-dim"}" style="display:inline-grid;place-items:center;line-height:0">${FLAME_SVG.replace('width="44" height="44"', 'width="28" height="28"')}</span>
-    <strong style="font-size:13px;font-weight:900;line-height:1;color:#EA580C">${summary.currentStreakDays}</strong>
-    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:rgba(249,115,22,.22);overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:linear-gradient(90deg,#FBBF24,#F97316,#C4324B);transition:width .5s ease"></span></span>`;
+  chip.innerHTML = `<span class="${flameClass(summary)}" style="display:inline-grid;place-items:center;line-height:0">${FLAME_SVG.replace('width="44" height="44"', 'width="28" height="28"')}</span>
+    <strong style="font-size:13px;font-weight:900;line-height:1;color:${flameNumberColor(summary)}">${summary.currentStreakDays}</strong>
+    <span aria-hidden="true" style="width:30px;height:4px;border-radius:99px;background:${summary.flameState === "grey" ? "rgba(138,127,131,.28)" : "rgba(249,115,22,.22)"};overflow:hidden;display:block"><span style="display:block;height:100%;width:${summary.goalPercent}%;background:${summary.flameState === "lit" ? "linear-gradient(90deg,#FBBF24,#F97316,#C4324B)" : summary.flameState === "ember" ? "#B98A63" : "#A79CA0"};transition:width .5s ease"></span></span>`;
 }
 
 export const StatsEngine = {
@@ -610,7 +652,7 @@ export const StatsEngine = {
     ["pointerdown", "keydown", "touchstart", "scroll"].forEach((e) =>
       document.addEventListener(e, activity, { passive: true }));
     AppEventBus.on(APP_EVENTS.READER_OPENED, () => {
-      readerOpen = true; activity(); scheduleWidgetSync();
+      readerOpen = true; activity(); publish();
     });
     AppEventBus.on(APP_EVENTS.READER_CLOSED, () => {
       readerOpen = false; tick(); publish();
@@ -657,22 +699,22 @@ export const StatsEngine = {
     AppEventBus.on(APP_EVENTS.LOCALE_CHANGED, () => publish());
     AppEventBus.on(APP_EVENTS.APP_READY, () => { load(); mergeNativeDelta(); publish(); });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") { lastTickMs = Date.now(); mergeNativeDelta(); }
-      else tick();
+      if (document.visibilityState === "visible") { lastTickMs = Date.now(); mergeNativeDelta(); publish(); }
+      else { tick(); publish(); }
     });
     const viewHost = document.getElementById("app-view");
     if (viewHost && typeof MutationObserver !== "undefined") {
       new MutationObserver(() => {
         if (viewHost.querySelector(".saad-stats-page .stats-widget") &&
             !viewHost.querySelector(".saad-stats-engine")) {
-          renderStatsPageBody(computeSummary(state));
+          renderStatsPageBody(currentSummary());
         }
         if (!document.querySelector(".saad-header .saad-flame-chip")) {
-          renderHomeFlame(computeSummary(state));
+          renderHomeFlame(currentSummary());
         }
       }).observe(viewHost, { childList: true });
     }
   },
-  summary: () => computeSummary(state || load()), renderStatsPage,
+  summary: () => { if (!state) load(); return currentSummary(); }, renderStatsPage,
   migrateStats, computeSummary, buildContinueReadingList, reconcileStreak
 };
