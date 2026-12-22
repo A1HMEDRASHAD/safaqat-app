@@ -744,6 +744,28 @@ public class SaadMediaSessionService extends MediaLibraryService {
         });
     }
     private static volatile SaadMediaSessionService instance;
+    /* Ahmed 2026-12-22: logout must silence the podcast immediately.
+       Pause/stop/clear on the main thread, drop the foreground
+       notification and stop the service itself. */
+    public static void stopPlaybackAndSelf() {
+        SaadMediaSessionService svc = instance;
+        sleepDeadlineMs = 0L; sleepAtEnd = false;
+        if (svc == null) return;
+        svc.handler.post(() -> {
+            try {
+                if (svc.sleepRunnable != null) svc.handler.removeCallbacks(svc.sleepRunnable);
+                svc.sleepRunnable = null;
+                svc.handler.removeCallbacks(svc.listeningTick);
+                if (svc.player != null) {
+                    svc.player.pause();
+                    svc.player.stop();
+                    svc.player.clearMediaItems();
+                }
+            } catch (Exception ignored) {}
+            try { svc.stopForeground(true); } catch (Exception ignored) {}
+            try { svc.stopSelf(); } catch (Exception ignored) {}
+        });
+    }
     public static void applySleepTimer(long minutes, boolean endOfEpisode) {
         SaadMediaSessionService svc = instance;
         if (svc != null) svc.setSleepTimer(minutes, endOfEpisode);
@@ -5632,6 +5654,11 @@ public class SaadNativePlugin extends Plugin {
         new Thread(() -> {
             try {
                 android.content.Context ctx = getContext();
+                /* Silence first: no podcast sound may survive logout.
+                   Stop Media3, its foreground notification, then wipe. */
+                try { SaadMediaSessionService.stopPlaybackAndSelf(); } catch (Exception ignored) {}
+                try { ctx.stopService(new android.content.Intent(ctx, SaadMediaSessionService.class)); } catch (Exception ignored) {}
+                try { NotificationManagerCompat.from(ctx).cancelAll(); } catch (Exception ignored) {}
                 String[] dirs = { "local_books", "saad_cloud_offline", "saad_podcast_offline", "share" };
                 for (String d : dirs) deleteRecursively(new File(ctx.getFilesDir(), d));
                 deleteRecursively(ctx.getCacheDir());
@@ -5651,6 +5678,9 @@ public class SaadNativePlugin extends Plugin {
                     if (sm != null) sm.removeAllDynamicShortcuts();
                 } catch (Exception ignored) {}
                 dynamicShortcutState.clear();
+                /* Widget + Quick Settings tile now read the wiped snapshot. */
+                try { SaadWidgetDataStore.updateAll(ctx); } catch (Exception ignored) {}
+                try { SaadQuickSettingsTileService.refresh(ctx); } catch (Exception ignored) {}
                 JSObject ret = new JSObject();
                 ret.put("wiped", true);
                 call.resolve(ret);

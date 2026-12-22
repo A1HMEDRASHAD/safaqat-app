@@ -57,3 +57,24 @@ test("email/password account must confirm email before app opens", () => {
   assert.match(fb, /auth\/email-check/);
   assert.match(fb, /sendEmailVerification/);
 });
+
+test("logout silences podcast immediately (Media3 + web + widget/tile)", () => {
+  const wipe = read("www/js/logout-wipe.js");
+  assert.match(wipe, /stopPlaybackForLogout/);
+  assert.match(wipe, /podcastStop/);
+  assert.match(wipe, /querySelectorAll\("audio, video"\)/);
+  assert.match(wipe, /mediaSession\.playbackState = "none"/);
+  const fb = read("www/js/firebase-config.js");
+  const stopAt = fb.indexOf("await stopPlaybackForLogout()");
+  const signOutAt = fb.indexOf("await signOut(auth)", stopAt);
+  assert.ok(stopAt > -1 && signOutAt > stopAt, "playback stops before sign-out");
+  const player = read("www/js/podcast-player.js");
+  assert.match(player, /saad:logout-stop-playback/);
+  const native = read("scripts/configure-android.mjs");
+  assert.match(native, /stopPlaybackAndSelf/);
+  assert.match(native, /player\.clearMediaItems\(\)/);
+  assert.match(native, /stopService\(new android\.content\.Intent\(ctx, SaadMediaSessionService\.class\)\)/);
+  assert.match(native, /NotificationManagerCompat\.from\(ctx\)\.cancelAll\(\)/);
+  assert.match(native, /SaadWidgetDataStore\.updateAll\(ctx\)/);
+  assert.match(native, /SaadQuickSettingsTileService\.refresh\(ctx\)/);
+});

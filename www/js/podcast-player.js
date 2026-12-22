@@ -162,6 +162,7 @@ class PodcastPlayerEngine {
         this.persistCurrentProgress(true);
       }
     };
+    window.addEventListener("saad:logout-stop-playback", () => this.stopAndDismiss());
     window.addEventListener("pagehide", flushProgress);
     window.addEventListener("beforeunload", flushProgress);
     document.addEventListener("visibilitychange", () => {

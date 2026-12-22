@@ -9,7 +9,38 @@
    used for the subscription device limit. */
 const KEEP_KEYS = new Set(["saad-lang", "saad_theme_v1", "saad_device_id_v3"]);
 
+/* Ahmed 2026-12-22: podcast kept playing after logout. Playback stops
+   FIRST, before sign-out/wipe: native Media3 service, web <audio>,
+   and the system media session. No sound may survive logout. */
+export async function stopPlaybackForLogout() {
+  try { window.dispatchEvent(new CustomEvent("saad:logout-stop-playback")); } catch (_) {}
+  try {
+    document.querySelectorAll("audio, video").forEach((el) => {
+      try { el.pause(); el.removeAttribute("src"); el.load(); } catch (_) {}
+    });
+  } catch (_) {}
+  try {
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = "none";
+      navigator.mediaSession.metadata = null;
+      for (const a of ["play","pause","stop","seekbackward","seekforward","previoustrack","nexttrack","seekto"]) {
+        try { navigator.mediaSession.setActionHandler(a, null); } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  try {
+    const native = window.Capacitor?.Plugins?.SaadNative;
+    if (native?.podcastStop) {
+      await Promise.race([
+        native.podcastStop().catch(() => {}),
+        new Promise((res) => setTimeout(res, 1500)),
+      ]);
+    }
+  } catch (_) {}
+}
+
 export async function wipeLocalAccountData() {
+  await stopPlaybackForLogout();
   // Native side first: filesDir downloads/local books, widget & auto
   // snapshots, reminder/security/drive prefs, WorkManager chains.
   try {

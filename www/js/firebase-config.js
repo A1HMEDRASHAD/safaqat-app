@@ -221,6 +221,9 @@ export async function signInWithPasskeyToken(customToken) {
 }
 
 export async function logoutUser() {
+  /* Stop podcast/audio before anything else: no sound after logout. */
+  const { stopPlaybackForLogout, wipeLocalAccountData } = await import("./logout-wipe.js");
+  await stopPlaybackForLogout();
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
     await nb.FirebaseAuthentication.signOut().catch(() => {});
@@ -228,7 +231,6 @@ export async function logoutUser() {
   await signOut(auth).catch(() => {});
   /* Ahmed 2026-12-22: logout erases every local trace of the account
      (biometric lock, files, progress, trusted sessions) — app is new. */
-  const { wipeLocalAccountData } = await import("./logout-wipe.js");
   await wipeLocalAccountData();
 }
 
@@ -333,7 +335,8 @@ export async function deleteCurrentAccount({ password = "", alreadyReauthenticat
     throw err;
   }
 
-  // حساب الدخول حُذف خادمياً؛ نغلق الجلسة المحلية والأصلية.
+  // حساب الدخول حُذف خادمياً؛ نوقف الصوت ثم نغلق الجلسة المحلية والأصلية.
+  try { const { stopPlaybackForLogout } = await import("./logout-wipe.js"); await stopPlaybackForLogout(); } catch (_) {}
   await signOut(auth).catch(() => {});
   const nb = getNativeBridge();
   if (isNativeApp() && nb?.FirebaseAuthentication?.signOut) {
