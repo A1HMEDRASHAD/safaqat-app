@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-/* Ahmed 2026-12-22: Discover capsules YouTube-style — one sticky row
+/* Ahmed 2026-12-22: Discover capsules — one row, later corrected to
+   stay fixed in place (no sticky; only the top banner moves)
    (الكل، كتب، بودكاست، كتب صوتية، then categories), quick filters in a
    bottom sheet behind a small filter button, no duplicated الكل rows.
    Filtering logic itself unchanged. */
@@ -31,9 +32,10 @@ test("quick filters live in a bottom sheet, logic preserved", () => {
   assert.match(discovery, /discoverState\.quickFilter = btn\.getAttribute\("data-sheet-qfilter"\)/);
 });
 
-test("row sticks under the top bar like YouTube", () => {
-  assert.match(css, /\.discover-chips-bar\{position:sticky;top:calc\(var\(--header-height/);
-  assert.match(css, /body\.header-hidden \.discover-chips-bar/);
+test("capsules row stays fixed in place, never sticky (Ahmed correction)", () => {
+  assert.match(css, /\.discover-chips-bar\{position:static;/);
+  assert.doesNotMatch(css, /\.discover-chips-bar\{position:sticky/);
+  assert.doesNotMatch(css, /body\.header-hidden \.discover-chips-bar/);
 });
 
 test("الكل resets type and category; category from podcast goes to books", () => {

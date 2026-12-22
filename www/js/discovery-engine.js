@@ -811,11 +811,71 @@ function discoverPodCardHtml(item, kind, ctx) {
     </article>`;
 }
 
+
+/* تجميع بودكاست اكتشف (أحمد 2026-12-22): رفوف البودكاست المزروعة بين
+   رفوف الكتب لا تُبنى من اشتراكات المستخدم فقط — اشتراكاته وحلقاته أولاً
+   بحسب اهتماماته، ثم تُستكمل من البودكاست العالمي/الرائج الموجود أصلاً
+   (بحث iTunes العالمي عبر الجسر/الاحتياطي، وPodcast Index إن توفر) بفئات
+   تناسب فئات كتبه واشتراكاته، حتى يمتلئ كل رف شبكي بلا عنصر وحيد. */
+const discoverGlobalPod = { status: "idle", shows: [], episodes: [] };
+const podKey = (x) => String(x.feedUrl || x.id || x.title || "").replace(/\/+$/, "").toLowerCase();
+function combinedPodPools() {
+  const dedupe = (own, global) => {
+    const seen = new Set(); const out = [];
+    for (const x of [...own, ...global]) {
+      const k = podKey(x); if (!k || seen.has(k)) continue;
+      seen.add(k); out.push(x);
+    }
+    return out;
+  };
+  /* اشتراكات يستمع لها فعلاً أولاً، ثم بقية اشتراكاته، ثم العالمي */
+  const listened = new Set(Object.values(Store.podcastProgress || {})
+    .filter((pr) => Number(pr.currentTime || 0) > 10)
+    .map((pr) => String(pr.podcastId || pr.podcastTitle || "")));
+  const subs = [...(Store.podcastSubscriptions || [])].sort((a, b) =>
+    (listened.has(String(b.id)) || listened.has(b.title) ? 1 : 0) -
+    (listened.has(String(a.id)) || listened.has(a.title) ? 1 : 0));
+  return {
+    shows: dedupe(subs, discoverGlobalPod.shows),
+    episodes: dedupe(Store.podcastInbox || [], discoverGlobalPod.episodes)
+  };
+}
+async function ensureDiscoverGlobalPod(books, ctx, onReady) {
+  if (discoverGlobalPod.status !== "idle" || isKidsModeActive()) return;
+  const search = ctx?.Engines?.podcast?.searchGlobal;
+  if (typeof search !== "function") { discoverGlobalPod.status = "failed"; return; }
+  discoverGlobalPod.status = "loading";
+  const readCats = Object.keys(Store.readingProgress || {})
+    .map((id) => books.find((b) => String(b.id) === String(id))?.category).filter(Boolean);
+  const subGenres = (Store.podcastSubscriptions || []).map((x) => x.genre).filter((g) => g && g !== "بودكاست");
+  const bookCats = [...new Set(books.map((b) => b.category).filter(Boolean))];
+  const terms = [...new Set([...subGenres, ...readCats, ...bookCats, "بودكاست عربي", "تاريخ", "ثقافة"])]
+    .map((t) => String(t).trim()).filter((t) => t.length >= 2).slice(0, 4);
+  try {
+    const results = await Promise.all(terms.map((t) => search(t, { limit: 15 }).catch(() => null)));
+    const shows = []; const episodes = [];
+    results.forEach((r) => { if (r) { shows.push(...(r.shows || [])); episodes.push(...(r.episodes || [])); } });
+    if (!shows.length && !episodes.length) throw new Error("empty");
+    /* ترتيب العالمي بملاءمته لاهتماماته ثم شعبيته */
+    const tokens = crossTokens([...subGenres, ...readCats, ...bookCats.slice(0, 4)].join(" "));
+    const rank = (list, textOf) => list
+      .map((x) => ({ x, score: crossScore(tokens, textOf(x)) * 10 + Math.min(20, Number(x.trackCount || 0) / 20) }))
+      .sort((a, b) => b.score - a.score).map(({ x }) => x);
+    discoverGlobalPod.shows = rank(shows, showMatchText);
+    discoverGlobalPod.episodes = rank(episodes, episodeMatchText);
+    discoverGlobalPod.status = "ready";
+  } catch (_) {
+    discoverGlobalPod.status = "failed";
+  }
+  onReady?.();
+}
+
 /* قسم البودكاست داخل الاكتشاف العام: تحت الكتب دائماً، شبكة مختلطة برامج وحلقات */
 function renderDiscoverPodcastHtml(ctx) {
   if (isKidsModeActive()) return "";
-  const shows = (Store.podcastSubscriptions || []).slice(0, 8);
-  const eps = (Store.podcastInbox || []).slice(0, 8);
+  const pools = combinedPodPools();
+  const shows = pools.shows.slice(0, 8);
+  const eps = pools.episodes.slice(0, 8);
   const mixed = [];
   for (let i = 0; i < Math.max(shows.length, eps.length); i++) {
     if (shows[i]) mixed.push(discoverPodCardHtml(shows[i], "show", ctx));
@@ -859,9 +919,10 @@ function renderCrossRecommendHtml(books, ctx, used = null, anchorCategory = "") 
   const readBook = books.find((b) => String(b.id) === String(readAnchorId));
   if (readBook) {
     const tokens = crossTokens(`${readBook.category || ""} ${Array.isArray(readBook.tags) ? readBook.tags.join(" ") : (readBook.tags || "")}`);
+    const pools = combinedPodPools();
     const podMatches = [
-      ...(Store.podcastSubscriptions || []).map((show) => ({ item: show, kind: "show", score: crossScore(tokens, `${show.genre || ""} ${show.title || ""} ${show.author || ""}`) })),
-      ...(Store.podcastInbox || []).map((ep) => ({ item: ep, kind: "episode", score: crossScore(tokens, `${ep.genre || ""} ${ep.podcastTitle || ""} ${ep.title || ""}`) }))
+      ...pools.shows.map((show) => ({ item: show, kind: "show", score: crossScore(tokens, `${show.genre || ""} ${show.title || ""} ${show.author || ""}`) })),
+      ...pools.episodes.map((ep) => ({ item: ep, kind: "episode", score: crossScore(tokens, `${ep.genre || ""} ${ep.podcastTitle || ""} ${ep.title || ""}`) }))
     ].filter((x) => x.score > 0 && fresh(x.kind === "show" ? used?.shows : used?.eps, x.item.id))
       .sort((a, b) => b.score - a.score).slice(0, 4);
     if (podMatches.length) {
@@ -891,8 +952,8 @@ function renderCrossRecommendHtml(books, ctx, used = null, anchorCategory = "") 
 
   if (anchorCategory && cards.length < 6) {
     const mixBooks = pickCategoryMatches(books, { anchorText: anchorCategory, textOf: bookMatchText, excludeIds: [...(used?.books || [])], limit: 3 });
-    const mixShows = pickCategoryMatches(Store.podcastSubscriptions || [], { anchorText: anchorCategory, textOf: showMatchText, excludeIds: [...(used?.shows || [])], limit: 3 });
-    const mixEps = pickCategoryMatches(Store.podcastInbox || [], { anchorText: anchorCategory, textOf: episodeMatchText, excludeIds: [...(used?.eps || [])], limit: 3 });
+    const mixShows = pickCategoryMatches(combinedPodPools().shows, { anchorText: anchorCategory, textOf: showMatchText, excludeIds: [...(used?.shows || [])], limit: 3 });
+    const mixEps = pickCategoryMatches(combinedPodPools().episodes, { anchorText: anchorCategory, textOf: episodeMatchText, excludeIds: [...(used?.eps || [])], limit: 3 });
     const mix = [];
     for (let i = 0; i < 3; i++) {
       if (mixBooks[i]) mix.push({ html: renderDiscoveryBookCard(mixBooks[i], ctx, { mode: "grid", showProgress: true }), mark: () => mark(used?.books, mixBooks[i].id) });
@@ -947,15 +1008,17 @@ function renderMixedShelvesHtml(books, smartRows, ctx) {
       </section>`;
   };
 
-  const podShelf = (title, entries) => {
+  const podShelf = (title, entries, subtitle = "") => {
     const items = entries.filter((x) => !(x.kind === "show" ? used.shows : used.eps).has(String(x.item.id))).slice(0, 6);
-    if (!items.length) return "";
+    /* لا رف بعنصر وحيد أو شبه فارغ: الرف الشبكي يمتلئ أو لا يظهر */
+    if (items.length < 4) return "";
     items.forEach((x) => (x.kind === "show" ? used.shows : used.eps).add(String(x.item.id)));
     return `
       <section class="discover-mixed-shelf" data-shelf-kind="podcast">
         <div class="section-head"><div class="section-title-group">
           <i data-lucide="podcast" class="section-title-icon"></i>
           <h2 class="section-title">${ctx.escapeHtml(title)}</h2>
+          ${subtitle ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(subtitle)}</span>` : ""}
         </div>
         <button type="button" class="section-action-btn" data-discover-podcast-all>
           <span>عرض الكل</span><i data-lucide="arrow-left"></i>
@@ -989,15 +1052,19 @@ function renderMixedShelvesHtml(books, smartRows, ctx) {
   ];
 
   /* طابور رفوف البودكاست: برامج، حلقات، ثم فئات بودكاست مختلفة */
-  const shows = kids ? [] : (Store.podcastSubscriptions || []);
-  const eps = kids ? [] : (Store.podcastInbox || []);
+  const pools = kids ? { shows: [], episodes: [] } : combinedPodPools();
+  const shows = pools.shows;
+  const eps = pools.episodes;
   const podQueue = kids ? [] : [
     () => podShelf("بودكاست", shows.map((item) => ({ item, kind: "show" }))),
     () => podShelf("حلقات بودكاست", eps.map((item) => ({ item, kind: "episode" }))),
-    ...rotatedCats.slice(0, 3).map((cat) => () => podShelf("بودكاست", [
+    ...rotatedCats.slice(0, 5).map((cat) => () => podShelf("بودكاست", [
       ...pickCategoryMatches(shows, { anchorText: cat, textOf: showMatchText, limit: 6 }).map((item) => ({ item, kind: "show" })),
-      ...pickCategoryMatches(eps, { anchorText: cat, textOf: episodeMatchText, limit: 6 }).map((item) => ({ item, kind: "episode" }))
-    ])),
+      ...pickCategoryMatches(eps, { anchorText: cat, textOf: episodeMatchText, limit: 6 }).map((item) => ({ item, kind: "episode" })),
+      /* استكمال الرف من التجميع العام إن قلّت مطابقة الفئة */
+      ...shows.map((item) => ({ item, kind: "show" })),
+      ...eps.map((item) => ({ item, kind: "episode" }))
+    ], cat)),
     () => podShelf("بودكاست", [
       ...shows.map((item) => ({ item, kind: "show" })),
       ...eps.map((item) => ({ item, kind: "episode" }))
@@ -1020,8 +1087,8 @@ function renderMixedShelvesHtml(books, smartRows, ctx) {
     while (!html && queues[kind].length) html = queues[kind].shift()();
     if (html) shelves.push(html);
   }
-  /* لا بودكاست أصلاً: دعوة واحدة في موضعها من التسلسل، لا رف فارغ */
-  if (!kids && !shows.length && !eps.length && shelves.length > 1) {
+  /* تعذّرت الشبكة ولا تجميع يكفي لرف ممتلئ: دعوة واحدة فقط في موضعها */
+  if (!kids && discoverGlobalPod.status === "failed" && shows.length + eps.length < 4 && shelves.length > 1) {
     shelves.splice(2, 0, renderDiscoverPodcastHtml(ctx));
   }
   return shelves.join("");
@@ -1480,6 +1547,16 @@ export async function renderDiscover(container, ctx, params) {
       renderDiscover(container, ctx);
     });
   });
+
+  /* ملء رفوف البودكاست من العالمي مرة واحدة، ثم إعادة رسم تحفظ موضع التمرير */
+  if (!isFiltered && !isKidsModeActive()) {
+    ensureDiscoverGlobalPod(books, ctx, () => {
+      if (!container.isConnected || discoverState.contentType !== "all" || discoverState.category !== "all") return;
+      const y = window.scrollY || 0;
+      renderDiscover(container, ctx);
+      window.scrollTo(0, y);
+    });
+  }
 
   container.querySelector("#btn-reset-filters")?.addEventListener("click", () => {
     discoverState.contentType = "all";
