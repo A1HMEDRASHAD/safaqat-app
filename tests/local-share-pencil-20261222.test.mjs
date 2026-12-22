@@ -13,4 +13,7 @@ test("local book edit lives behind pencil, share uses edited name", () => {
   assert.match(gw, /displayFileName: options\.fileName/);
   assert.match(cfg, /displayFileName/);
   assert.match(cfg, /new File\(act\.getCacheDir\(\), "share"\)/);
+  // Generator is a JS template literal: backslashes must be doubled again
+  // so the generated Java string stays valid (build 1.6.0 run 40 broke here).
+  assert.ok(cfg.includes(String.raw`.replaceAll("[\\\\\\\\/:*?\\"<>|\\\\p{Cntrl}]", " ")`));
 });

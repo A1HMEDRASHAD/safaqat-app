@@ -6695,7 +6695,7 @@ public class SaadNativePlugin extends Plugin {
                        edited title (share_cache) so WhatsApp etc. receive
                        the new name, not the original random file name. */
                     String wanted = displayFileName == null ? "" : new File(displayFileName).getName()
-                        .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+                        .replaceAll("[\\\\\\\\/:*?\\"<>|\\\\p{Cntrl}]", " ").trim();
                     if (!wanted.isEmpty() && !wanted.equals(f.getName())) {
                         File shareDir = new File(act.getCacheDir(), "share");
                         if (!shareDir.exists()) shareDir.mkdirs();
