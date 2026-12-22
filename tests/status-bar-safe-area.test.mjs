@@ -20,7 +20,7 @@ test("banner stays below the phone status bar in the native app", () => {
   assert.doesNotMatch(redesign, /\.saad-header\{[^}]*padding-block:8px 4px/);
 
   // لا استخدام مباشر لـ env() وحده في الأعلى/الأسفل (صفر في WebView أندرويد)
-  for (const f of ["www/css/saad-redesign.css", "www/js/assistant.js", "www/js/launch-gates.js", "www/js/safety-guide.js"]) {
+  for (const f of ["www/css/saad-redesign.css", "www/js/launch-gates.js", "www/js/safety-guide.js"]) {
     const src = read(f);
     assert.doesNotMatch(src, /(?<!var\(--safe-area-inset-(?:top|bottom|left|right), )env\(safe-area-inset-(?:top|bottom|left|right),0px\)/, f);
   }

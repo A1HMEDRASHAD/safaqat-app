@@ -929,7 +929,7 @@ export const NotificationsBridge = {
 
 const ALLOWED_INTERNAL_ROUTES = new Set([
   "discover", "home", "book", "author", "bundle", "package", "subscriptions",
-  "library", "local-book", "podcast", "episode", "assistant", "my-works", "settings",
+  "library", "local-book", "podcast", "episode", "my-works", "settings",
   "search", "read", "import-local"
 ]);
 

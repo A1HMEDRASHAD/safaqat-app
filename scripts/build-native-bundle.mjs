@@ -348,13 +348,12 @@ async function main() {
   // (landing/ خارج www أصلاً فلا تدخل APK؛ webDir=dist-native)
   ensureDir(path.join(DIST_DIR, "js"));
   const standaloneScripts = [
-    "assistant-profile-brain.js",
-    "assistant.js",
     "safety-guide.js",
     "locales-en.js",
     "i18n.js",
     "launch-gates.js",
-    "smart-banner.js"
+    "smart-banner.js",
+    "quotes.js"
   ];
   for (const scriptName of standaloneScripts) {
     const src = path.join(WWW_DIR, "js", scriptName);

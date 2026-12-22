@@ -15,8 +15,8 @@ function parseRoute(loc){
 function classifyPagePolicy(r,flags){
  flags=flags||{};
  if(flags.readerOpen)return"hidden";
- if(flags.searchOverlay||flags.assistantOverlay)return"hidden";
- if(r.page==="search"||r.page==="assistant")return"hidden";
+ if(flags.searchOverlay)return"hidden";
+ if(r.page==="search")return"hidden";
  if(r.page==="account"&&(r.id==="cart"||r.id==="checkout"))return"focus";
  if(/checkout|login|auth/.test(r.page))return"focus";
  if(r.page==="episode"||flags.podcastFull||(r.page==="podcast"&&!!r.id))return"minimal";
@@ -29,13 +29,13 @@ function computeBannerMode(input){
  var flags={
   readerOpen:!!(input&&input.readerOpen),
   searchOverlay:!!(input&&input.searchOverlay),
-  assistantOverlay:!!(input&&input.assistantOverlay),
   podcastFull:!!(input&&input.podcastFull)
  };
  var policy=classifyPagePolicy(r,flags);
  if(policy==="hidden")return"hidden";
  if(policy==="focus")return"focus";
  var keepVisible=!!(input&&(input.headerFocused||input.inputFocused||input.keyboardOpen));
+ if(input&&input.tucked&&!keepVisible)return"tucked";
  if(policy==="stable")return"stable";
  if(policy==="minimal"){
   if(input&&input.tucked&&!keepVisible)return"tucked";
@@ -57,12 +57,10 @@ function stepScrollState(prev,nextY){
  if(y<=16){compact=false;tucked=false;}
  else{
   if(!compact&&y>=48)compact=true;
-  if(keepVisible||policy==="stable"||policy==="focus"||policy==="hidden"){
+  if(keepVisible||policy==="focus"||policy==="hidden"){
    tucked=false;
-  }else if(policy==="minimal"){
-   if(d>6&&y>80)tucked=true;else if(d<-8)tucked=false;
-  }else{
-   if(d>8&&y>140)tucked=true;else if(d<-8)tucked=false;
+  }else if(d!==0){
+   tucked=true; /* يختفي أثناء التمرير في كل الصفحات، ويظهر عند التوقف */
   }
  }
  return {y:y,lastY:y,delta:d,compact:compact,tucked:tucked};
@@ -85,7 +83,7 @@ if(typeof window!=="undefined")window.SaadSmartBanner=api;
 var header=typeof document!=="undefined"?document.querySelector(".site-banner,.saad-header,.app-banner,.site-header"):null;
 if(!header)return;
 
-var compact=false,tucked=false,lastY=0,ticking=false;
+var compact=false,tucked=false,lastY=0,ticking=false,scrollStopTimer=null;
 var headerFocused=false,inputFocused=false,keyboardOpen=false;
 var baseViewportH=window.visualViewport?window.visualViewport.height:window.innerHeight;
 var lastRouteKey="";
@@ -96,7 +94,6 @@ function readFlags(){
  return {
   readerOpen:!!(reader&&!reader.classList.contains("hidden")),
   searchOverlay:!!(b&&b.classList.contains("is-search-page")),
-  assistantOverlay:!!(b&&b.classList.contains("sa-assistant-route")),
   podcastFull:!!(b&&(b.classList.contains("is-podcast-full")||b.classList.contains("is-episode-page")))
  };
 }
@@ -109,7 +106,6 @@ function currentState(){
   policy:policy,
   readerOpen:flags.readerOpen,
   searchOverlay:flags.searchOverlay,
-  assistantOverlay:flags.assistantOverlay,
   podcastFull:flags.podcastFull,
   compact:compact,
   tucked:tucked,
@@ -141,6 +137,8 @@ function apply(){
 }
 
 function onScroll(){
+ if(scrollStopTimer)clearTimeout(scrollStopTimer);
+ scrollStopTimer=setTimeout(function(){tucked=false;apply();},180);
  if(ticking)return;ticking=true;
  requestAnimationFrame(function(){
   ticking=false;

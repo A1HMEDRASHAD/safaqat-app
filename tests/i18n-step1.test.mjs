@@ -58,7 +58,7 @@ test("zero-leak: section titles, ratings, taxonomy, no mixed Arabic", () => {
   assert.ok(verify.includes("function jsStrings"), "real tokenizer sweep");
   const i18n = read("../www/js/i18n.js");
   assert.ok(i18n.includes('s=s.replace(/\\s+/g," ")'), "multi-line phrase matching");
-  for (const f of ["assistant.js", "author-portal.js", "discovery-engine.js",
+  for (const f of ["author-portal.js", "discovery-engine.js",
     "library-engine.js", "podcast-engine.js", "settings-engine.js", "app.js"]) {
     const src = read("../www/js/" + f);
     assert.ok(!/DateTimeFormat\("ar-EG"|NumberFormat\("ar-EG"\)|toLocale\w*\("ar/.test(src), f + " locale-aware dates");

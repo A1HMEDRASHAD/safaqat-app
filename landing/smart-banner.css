@@ -25,3 +25,5 @@
 .site-header .brand-text-stack strong{font-size:1.15rem}
 [data-banner-mode="compact"] .brand-cluster{transform:scale(.92)}
 @media(max-width:767px){.site-header .brand-mark-wrap{width:50px!important;height:50px!important;border-radius:15px}}
+.site-banner[data-banner-mode="tucked"],.saad-header[data-banner-mode="tucked"],.app-banner[data-banner-mode="tucked"],.site-header[data-banner-mode="tucked"]{transform:translateY(calc(-100% - 14px));opacity:0;pointer-events:none}
+.site-header{transition:transform 220ms ease,opacity 180ms ease}

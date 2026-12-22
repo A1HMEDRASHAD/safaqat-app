@@ -22,10 +22,6 @@ test("2A: توافق متاجر التطبيقات — لا أسعار ولا ر
   assert.doesNotMatch(views, /pkg\.currency/);
   assert.doesNotMatch(views, /تجديد باقتي من موقع الدار/);
 
-  const assistant = read("www/js/assistant.js");
-  assert.match(assistant, /if \(MODE === "app"\) return "";/);
-  assert.match(assistant, /case "open-url":\s*\{\s*if \(MODE === "app"\)/);
-  assert.match(assistant, /Authorization = "Bearer " \+ idToken/);
 });
 
 test("2A: إصلاح فحص التحديثات وسباق حد الأجهزة وتوحيد عنوان الجسر وتسمية SAAD", () => {
@@ -131,13 +127,12 @@ test("2E: أداء وشبكة ضعيفة — single-flight وTTL وتقليل ا
   assert.match(core, /limit\(200\)/);
   assert.match(core, /withRetry\(/);
 
-  for (const rel of ["www/js/assistant.js", "landing/assistant.js"]) {
+  for (const rel of ["www/js/quotes.js", "landing/quotes.js"]) {
     const src = read(rel);
     assert.match(src, /FLAG_MS = 120000/);
     assert.match(src, /if \(document\.hidden\) return Promise\.resolve\(\)/);
   }
   assert.match(read("www/js/i18n.js"), /reader-root/);
-  assert.match(read("www/js/assistant.js"), /reader-root/);
 
   const disc = read("www/js/discovery-engine.js");
   assert.match(disc, /loading="lazy" decoding="async"/);

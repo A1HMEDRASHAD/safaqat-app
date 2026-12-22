@@ -52,11 +52,10 @@ test("smart header state machine: per-page policies (smart / minimal / stable / 
   assert.equal(api.classifyPagePolicy({ page: "library", id: "" }), "smart");
   assert.equal(api.classifyPagePolicy({ page: "podcast", id: "" }), "smart");
 
-  // Reader / Search overlay / Assistant: hidden
+  // Reader / Search overlay: hidden
   assert.equal(api.classifyPagePolicy({ page: "discover", id: "" }, { readerOpen: true }), "hidden");
   assert.equal(api.classifyPagePolicy({ page: "search", id: "" }), "hidden");
   assert.equal(api.classifyPagePolicy({ page: "discover", id: "" }, { searchOverlay: true }), "hidden");
-  assert.equal(api.classifyPagePolicy({ page: "assistant", id: "" }), "hidden");
 
   // Podcast full page / episode: minimal auto-hide
   assert.equal(api.classifyPagePolicy({ page: "episode", id: "e1" }), "minimal");
@@ -79,17 +78,16 @@ test("smart header scroll hysteresis, tucking, minimal fast hide, stable lock, a
   let s = { lastY: 0, compact: false, tucked: false, policy: "smart" };
   let n = api.stepScrollState(s, 60);
   assert.equal(n.compact, true);
-  assert.equal(n.tucked, false);
-  assert.equal(api.computeBannerMode({ route: { page: "discover", id: "" }, ...n }), "compact");
+  assert.equal(n.tucked, true); // يختفي أثناء التمرير
+  assert.equal(api.computeBannerMode({ route: { page: "discover", id: "" }, ...n }), "tucked");
 
   n = api.stepScrollState(n, 200);
   assert.equal(n.tucked, true);
   assert.equal(api.computeBannerMode({ route: { page: "discover", id: "" }, ...n }), "tucked");
 
-  // Scroll up shows it again
+  // Scrolling up also hides; showing again is the scroll-stop timer's job
   n = api.stepScrollState({ ...n, policy: "smart" }, 180);
-  assert.equal(n.tucked, false);
-  assert.equal(api.computeBannerMode({ route: { page: "discover", id: "" }, ...n }), "compact");
+  assert.equal(n.tucked, true);
 
   // Back near top restores full logo hero
   n = api.stepScrollState({ ...n, policy: "smart" }, 10);
@@ -102,10 +100,10 @@ test("smart header scroll hysteresis, tucking, minimal fast hide, stable lock, a
   assert.equal(ep.tucked, true);
   assert.equal(api.computeBannerMode({ route: { page: "episode", id: "1" }, ...ep }), "tucked");
 
-  // Settings stays stable visible even after scrolling far down
+  // All pages incl. settings: hide while scrolling, show on stop (timer)
   const st = api.stepScrollState({ lastY: 100, compact: true, tucked: false, policy: "stable" }, 500);
-  assert.equal(st.tucked, false);
-  assert.equal(api.computeBannerMode({ route: { page: "settings", id: "" }, ...st }), "stable");
+  assert.equal(st.tucked, true);
+  assert.equal(api.computeBannerMode({ route: { page: "settings", id: "" }, ...st }), "tucked");
 
   // Keyboard or search/input focus keeps header visible even on smart/minimal scroll down
   const kb = api.stepScrollState({ lastY: 150, compact: true, tucked: true, policy: "smart", keyboardOpen: true }, 320);

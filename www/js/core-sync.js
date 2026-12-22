@@ -228,7 +228,7 @@ function applyRemoteProfileDoc(data) {
   }
   const entry = Store.profiles.find((pr) => pr.id === Store.activeProfileId);
   if (entry) {
-    for (const k of ["name", "avatar", "isKids", "assistantPersona"]) {
+    for (const k of ["name", "avatar", "isKids"]) {
       if (k in data && entry[k] !== data[k]) { entry[k] = data[k]; changed = true; }
     }
   }
@@ -782,26 +782,6 @@ export function getUserDisplayName() {
   );
 }
 
-/* سياق آمن للمساعد: اسم الملف الإضافي الحالي وسلوكه فقط، بلا أي معلومة حساسة */
-if (typeof window !== "undefined") {
-  window.SaadAssistantContext = function () {
-    const profile = getActiveProfile() || {};
-    return {
-      profileId: Store.activeProfileId || "main",
-      profileName: getUserDisplayName(),
-      isKids: Boolean(profile.isKids),
-      assistantPersona: profile.assistantPersona || "",
-      profileCount: Store.profiles.length,
-      profileNames: Store.profiles.map((p) => p.name).filter(Boolean),
-      favoriteIds: Array.isArray(Store.favorites) ? Store.favorites.slice(0, 60) : [],
-      favoritesCount: Array.isArray(Store.favorites) ? Store.favorites.length : 0,
-      readingCount: Object.keys(Store.readingProgress || {}).length,
-      readingProgress: Store.readingProgress || {},
-      recentSearches: (Store.recentSearches || []).map((r) => r.query || r).filter(Boolean).slice(0, 8),
-      stats: Store.stats || {}
-    };
-  };
-}
 
 export function getUserAvatarUrl() {
   const profile = getActiveProfile();
@@ -1629,7 +1609,7 @@ export async function switchProfile(profileId) {
   return true;
 }
 
-export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null, assistantPersona = null } = {}) {
+export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = false, pin = null } = {}) {
   const cleanName = String(name || "").trim();
   if (!cleanName) throw new Error("يرجى كتابة اسم الملف الشخصي.");
 
@@ -1650,7 +1630,6 @@ export async function saveFamilyProfile({ id = "", name, avatar = "", isKids = f
     name: cleanName,
     avatar: avatar || existing?.avatar || "",
     isKids: Boolean(isKids),
-    assistantPersona: assistantPersona === "rawi" || assistantPersona === "mai" ? assistantPersona : (existing?.assistantPersona || ""),
     pinHash,
     isDefault: Boolean(existing?.isDefault),
     createdAt: existing?.createdAt || Date.now(),

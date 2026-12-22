@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";
-const app=readFileSync(new URL("../www/js/assistant.js",import.meta.url),"utf8");
-const landing=readFileSync(new URL("../landing/assistant.js",import.meta.url),"utf8");
+const app=readFileSync(new URL("../www/js/quotes.js",import.meta.url),"utf8");
+const landing=readFileSync(new URL("../landing/quotes.js",import.meta.url),"utf8");
 test("SAAD+landing quotes horizontal full-width adaptive, author inline",()=>{
  for(const src of [app,landing]){
   assert.match(src,/\.sa-quote-line\{display:contents\}/);

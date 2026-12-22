@@ -537,7 +537,7 @@ function openFamilyProfileEditorSheet(ctx, onChanged, existingProfile = null) {
             <button type="button" class="btn btn-sm btn-soft" id="btn-fp-avatar"><i data-lucide="image"></i><span>${profileAvatar ? "تغيير الصورة" : "إضافة صورة"}</span></button>
             <input type="file" id="input-fp-avatar" accept="image/*" class="hidden" />
           </div>
-          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته وذاكرته وذوقه، ويمكن اختيار مساعد الملف (مي/راوي) من بطاقة «إعدادات المساعد» في هذه الصفحة.</small>
+          <small style="font-size:0.75rem;color:var(--text-muted);">لكل ملف صورته وذاكرته وذوقه.</small>
         </div>
 
         <div class="field-group">
@@ -886,7 +886,6 @@ function organizeSettingsCategories(container, activeProfile) {
   const rowByPage = (pg) => rows.find((r) => r.dataset.setPage === pg);
   const slot = (id) => { const d = document.createElement("div"); d.id = id; return d; };
   const cats = [
-    ["assistant", "bot", "إعدادات المساعد", "الشخصية مي/راوي والإظهار", [slot("set-assistant-slot")]],
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
@@ -902,7 +901,7 @@ function organizeSettingsCategories(container, activeProfile) {
   catList.className = "settings-list set-cat-list";
   catList.setAttribute("aria-label", "فئات الإعدادات");
   const panels = [];
-  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["assistant", "profiles", "appearance", "recommendations", "about"]);
+  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["profiles", "appearance", "recommendations", "about"]);
   for (const [id, icon, title, sub, nodes] of cats) {
     if (allowed && !allowed.has(id)) { nodes.forEach((n) => n?.remove?.()); continue; }
     const items = nodes.filter(Boolean);

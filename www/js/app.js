@@ -1421,7 +1421,6 @@ function buildSearchPool() {
     ["اكتشف", "discover", "الرئيسية تصفح كتب مختارات توصيات جديد الدار", "قسم في التطبيق"],
     ["مكتبتي", "library", "قراءاتي محفوظاتي مفضلة تنزيلات أوفلاين ملفاتي المحلية سجل القراءة", "قسم في التطبيق"],
     ["البودكاست", "podcast", "حلقات اشتراكات استماع برامج صوتية بودكاست عالمي", "قسم في التطبيق"],
-    ["المساعد", "assistant", "ذكاء اصطناعي محادثة مساعدة توصيات", "قسم في التطبيق"],
     ["أعمالي", "my-works", "مؤلف نشر كتبي مسودات إحصائيات مبيعات", "قسم في التطبيق"],
     ["الحساب والإعدادات", "settings", "حسابي ملفي الشخصي تفضيلات", "قسم في التطبيق"],
     ["الإعدادات والأمان", "security", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
@@ -1432,7 +1431,7 @@ function buildSearchPool() {
     ["عروض وباكجات الدار", "bundle", "باكج عرض خصم مجموعة كتب", "صفقات كتابية"]
   ];
   for (const [title, route, keywords, subtitle] of pageEntries) {
-    if (isKidsModeActive() && ["podcast", "assistant", "my-works"].includes(route)) continue;
+    if (isKidsModeActive() && ["podcast", "my-works"].includes(route)) continue;
     push({ type: "page", route, title, subtitle, keywords, dateMs: 0, thumb: "", suggestions: [title], round: true, popularity: 2 });
   }
   const seenCats = new Set();
@@ -1477,7 +1476,7 @@ function buildSearchPool() {
   return pool;
 }
 
-/* بحث التطبيق الشامل ومساعدات التكامل الآمنة المتاحة للمساعد */
+/* بحث التطبيق الشامل */
 window.SaadAppSearch = function (query, limit) {
   try { return rankSearchItems(buildSearchPool(), String(query || ""), { limit: limit || 5 }); }
   catch (_) { return []; }
@@ -1486,17 +1485,6 @@ window.SaadNavigate = function (route) { navigate(route); };
 window.SaadGetAuthToken = async function () {
   try { return auth.currentUser ? await auth.currentUser.getIdToken(false) : ""; }
   catch (_) { return ""; }
-};
-window.SaadSetProfilePersona = async function (persona) {
-  try {
-    const clean = persona === "rawi" ? "rawi" : "mai";
-    const active = getActiveProfile();
-    if (!active || !active.id) return false;
-    await saveFamilyProfile({ id: active.id, name: active.name, assistantPersona: clean });
-    return true;
-  } catch (_) {
-    return false;
-  }
 };
 
 
@@ -2184,7 +2172,6 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
 
   const container = els.appView;
   document.body.classList.toggle("is-search-page", page === "search");
-  document.body.classList.toggle("sa-assistant-route", page === "assistant");
   const showFooter = page === "discover" || page === "home";
   els.appFooter?.classList.toggle("hidden", !showFooter); // التذييلة للرئيسية فقط
   document.body.classList.toggle("has-footer", showFooter);
@@ -2225,18 +2212,6 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
   } else if (page === "episode" && id) {
     currentRouteKey = "podcast";
     await Engines.podcast.renderEpisodeDetail(container, ctx, id, params);
-  } else if (page === "assistant") {
-    currentRouteKey = "assistant";
-    els.appFooter?.classList.add("hidden");
-    document.body.classList.remove("has-footer");
-    setContextualDock([
-      { id: "back", icon: "arrow-right", label: "رجوع", showLabel: true, onClick: () => goBack("discover") },
-      { id: "assistant-new", icon: "message-square-plus", label: "جديدة", showLabel: true,
-        onClick: () => window.dispatchEvent(new CustomEvent("saad:assistant-new")) },
-      { id: "assistant-settings", icon: "settings-2", label: "إعداداته", showLabel: true, onClick: () => navigate("settings") }
-    ]);
-    container.innerHTML = '<div id="sa-assistant-page" class="sa-assistant-page-host"></div>';
-    window.dispatchEvent(new CustomEvent("saad:assistant-page"));
   } else if (page === "my-works") {
     currentRouteKey = "settings";
     await Engines.author.renderAuthorPortal(container, ctx);

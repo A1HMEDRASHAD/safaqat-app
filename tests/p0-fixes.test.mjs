@@ -17,7 +17,7 @@ test("build-native-bundle.mjs ينسخ كل السكربتات المستقلة 
 });
 
 test("العملة الاحتياطية ج.م في الهبوط والمساعد", () => {
-  for (const rel of ["../landing/app.js", "../landing/assistant.js", "../www/js/assistant.js"]) {
+  for (const rel of ["../landing/app.js", "../landing/quotes.js", "../www/js/quotes.js"]) {
     const src = read(rel);
     assert.doesNotMatch(src, /\|\|\s*"ر\.س"|\+\s*" ر\.س"/, rel);
   }
