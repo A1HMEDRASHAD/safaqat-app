@@ -273,7 +273,8 @@ async function syncWidgets(summary = computeSummary(state)) {
         isPlaying: false,
         positionMs: num(epProg.currentTime) * 1000,
         durationMs: num(epProg.duration) * 1000,
-        coverUrl: safeWidgetCoverUrl(sc.lastEpisode.artwork || epProg.artwork || "")
+        coverUrl: safeWidgetCoverUrl(sc.lastEpisode.artwork || epProg.artwork || ""),
+        audioUrl: String(sc.lastEpisode.audioUrl || epProg.audioUrl || "").startsWith("https://") ? String(sc.lastEpisode.audioUrl || epProg.audioUrl) : ""
       };
     }
   } catch (_) {}
@@ -413,7 +414,8 @@ export const StatsEngine = {
           isPlaying: podcastPlaying,
           positionMs: d?.positionMs != null ? num(d.positionMs) : num(keep?.positionMs),
           durationMs: d?.durationMs != null ? num(d.durationMs) : num(keep?.durationMs),
-          coverUrl: safeWidgetCoverUrl(ep.coverUrl || ep.artwork || ep.image || d?.artwork || keep?.coverUrl) };
+          coverUrl: safeWidgetCoverUrl(ep.coverUrl || ep.artwork || ep.image || d?.artwork || keep?.coverUrl),
+          audioUrl: String(ep.audioUrl || ep.audio || d?.audioUrl || keep?.audioUrl || "").startsWith("https://") ? String(ep.audioUrl || ep.audio || d?.audioUrl || keep?.audioUrl) : "" };
       } else if (lastPodcast) lastPodcast.isPlaying = podcastPlaying;
       if (!podcastPlaying) { tick(); mergeNativeDelta(); }
       publish();

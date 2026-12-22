@@ -767,16 +767,17 @@ function bindCardDelegates(container, booksPool, ctx) {
  * ========================================================================== */
 
 function renderResumeHeroHtml(books, ctx) {
-  const bookProgress = Object.values(Store.readingProgress || {})
+  const unfinished = Object.values(Store.readingProgress || {})
     .filter((p) => Number(p.percent || 0) > 0 && Number(p.percent || 0) < 100)
-    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))[0];
-
-  const book = bookProgress ? books.find((b) => b.id === bookProgress.bookId) : null;
-  if (book) {
+    .sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))
+    .map((prog) => ({ prog, book: books.find((b) => b.id === prog.bookId) }))
+    .filter((x) => x.book);
+  if (unfinished.length) {
+    const cards = unfinished.map(({ prog: bookProgress, book }) => {
     const pct = Math.min(100, Math.max(1, Math.round(Number(bookProgress.percent || 0))));
     const cover = getBookCoverUrl(book);
     return `
-      <section class="resume-hero-card" id="hero-resume-book" data-resume-book-id="${ctx.escapeHtml(book.id)}">
+      <section class="resume-hero-card resume-carousel-card" data-resume-book-id="${ctx.escapeHtml(book.id)}">
         <div class="resume-cover-wrap">
           ${
             cover
@@ -792,11 +793,12 @@ function renderResumeHeroHtml(books, ctx) {
           </p>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         </div>
-        <button type="button" class="icon-btn active" id="btn-hero-resume-play" aria-label="استكمال القراءة">
+        <button type="button" class="icon-btn active btn-hero-resume-play" aria-label="استكمال القراءة">
           <i data-lucide="play"></i>
         </button>
-      </section>
-    `;
+      </section>`;
+    }).join("");
+    return `<div class="resume-carousel" role="region" aria-label="أكمل القراءة">${cards}</div>`;
   }
 
   if (!isKidsModeActive()) {
@@ -1119,16 +1121,16 @@ export async function renderDiscover(container, ctx, params) {
     ctx.navigate("settings");
   });
 
-  container.querySelector("#hero-resume-book")?.addEventListener("click", (e) => {
+  container.querySelectorAll("[data-resume-book-id]").forEach((card) => card.addEventListener("click", (e) => {
     const id = e.currentTarget.getAttribute("data-resume-book-id");
     const targetBook = books.find((b) => b.id === id);
     if (!targetBook) return;
-    if (e.target.closest("#btn-hero-resume-play")) {
+    if (e.target.closest(".btn-hero-resume-play")) {
       ctx.openReader({ source: "cloud", book: targetBook, previewOnly: !canReadBookFull(targetBook) });
     } else {
       ctx.navigate(`book/${encodeURIComponent(id)}`);
     }
-  });
+  }));
 
   container.querySelector("#hero-resume-podcast")?.addEventListener("click", (e) => {
     const epId = e.currentTarget.getAttribute("data-resume-ep-id");

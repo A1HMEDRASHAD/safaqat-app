@@ -3323,6 +3323,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 
@@ -3357,6 +3359,23 @@ public class SaadWidgetActionReceiver extends BroadcastReceiver {
                         if (c.getCurrentMediaItem() == null) {
                             JSONObject snap = SaadWidgetDataStore.snapshot(ctx);
                             JSONObject ep = snap.optJSONObject("podcast");
+                            String audioUrl = ep == null ? "" : ep.optString("audioUrl", "");
+                            if (audioUrl.startsWith("https://")) {
+                                // Widget works app-closed: load episode straight into Media3.
+                                MediaItem item = new MediaItem.Builder()
+                                    .setMediaId("ep:" + ep.optString("episodeId", ""))
+                                    .setUri(audioUrl)
+                                    .setMediaMetadata(new MediaMetadata.Builder()
+                                        .setTitle(ep.optString("title", ""))
+                                        .setArtist(ep.optString("showTitle", ""))
+                                        .build())
+                                    .build();
+                                c.setMediaItem(item, Math.max(0, ep.optLong("positionMs", 0)));
+                                c.prepare(); c.play();
+                                ep.put("isPlaying", true); snap.put("podcast", ep);
+                                SaadWidgetDataStore.saveSnapshot(ctx, snap);
+                                return;
+                            }
                             String id = ep == null ? "" : ep.optString("episodeId", "");
                             Intent open = new Intent(ctx, MainActivity.class)
                                 .setAction(Intent.ACTION_VIEW)
@@ -4236,16 +4255,16 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="22dp" />
+            <corners android:radius="999dp" />
             <gradient android:angle="270"
                 android:startColor="${top}"
                 android:endColor="${bottom}" />
-            <stroke android:width="1dp" android:color="${border}" />
+            <stroke android:width="2dp" android:color="${border}" />
         </shape>
     </item>
     <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="21dp" />
+            <corners android:radius="999dp" />
             <gradient android:angle="270"
                 android:startColor="@color/widget_sheen"
                 android:endColor="#00FFFFFF" />
@@ -4278,7 +4297,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="22dp" />
+            <corners android:radius="999dp" />
             <gradient android:angle="270"
                 android:startColor="#992A0C16"
                 android:centerColor="#BA1F0B12"
@@ -4288,7 +4307,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
     </item>
     <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="21dp" />
+            <corners android:radius="999dp" />
             <gradient android:angle="270"
                 android:startColor="#29FFFFFF"
                 android:endColor="#00FFFFFF" />
@@ -4415,7 +4434,7 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
     android:updatePeriodMillis="0" android:initialLayout="@layout/${layout}"
     android:previewLayout="@layout/${layout}" android:description="@string/${label}"
     android:configure="com.safaqatkitabiya.saad.widgets.SaadWidgetConfigActivity"
-    android:widgetFeatures="reconfigurable"
+    android:widgetFeatures="reconfigurable|configuration_optional"
     android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />
 `, "utf8");
   }
@@ -4490,6 +4509,8 @@ import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 
@@ -5125,6 +5146,8 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -7146,6 +7169,8 @@ public class SaadNativePlugin extends Plugin {
                     ep.put("durationMs", Math.max(0, inEp.optLong("durationMs", 0)));
                     ep.put("coverThumbPath", SaadWidgetDataStore.cacheThumb(
                         getContext(), "ep_" + eid, inEp.optString("coverUrl")));
+                    String audioUrl = inEp.optString("audioUrl", "");
+                    if (audioUrl.startsWith("https://")) ep.put("audioUrl", audioUrl);
                     snap.put("podcast", ep);
                 }
                 org.json.JSONObject inStats = incoming.optJSONObject("stats");
