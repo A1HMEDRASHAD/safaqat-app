@@ -871,7 +871,7 @@ function isMainProfile(prof) { return Boolean(prof && (prof.isDefault === true |
 function organizeSettingsCategories(container, activeProfile) {
   const owner = isMainProfile(activeProfile);
   const kids = Boolean(activeProfile?.isKids);
-  container.dataset.profileRole = owner ? "owner" : kids ? "kids" : "member";
+  container.dataset.profileRole = kids ? "kids" : "owner"; // الحساب المسجل مالك إعداداته كلها؛ الأطفال فقط مقيدون
   try { localStorage.setItem("saad_profile_role", container.dataset.profileRole); } catch {}
   const stack = container.querySelector(".page-stack");
   if (!stack || stack.dataset.categorized) return;
@@ -900,23 +900,23 @@ function organizeSettingsCategories(container, activeProfile) {
   catList.className = "settings-list set-cat-list";
   catList.setAttribute("aria-label", "فئات الإعدادات");
   const panels = [];
-  const allowed = owner ? null : kids ? new Set(["profiles", "appearance", "about"]) : new Set(["profiles", "appearance", "recommendations", "about"]);
+  const allowed = kids ? new Set(["profiles", "appearance", "about"]) : null; // كل الفئات ظاهرة: الأمان/2FA، العناوين، المساحة، الدعم، عن الدار والسياسات
   for (const [id, icon, title, sub, nodes] of cats) {
     if (allowed && !allowed.has(id)) { nodes.forEach((n) => n?.remove?.()); continue; }
     const items = nodes.filter(Boolean);
     if (!items.length) continue;
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "settings-row set-cat-row";
-    btn.dataset.cat = id; btn.setAttribute("aria-expanded", "false");
+    btn.dataset.cat = id; btn.setAttribute("aria-expanded", "true");
     btn.innerHTML = `<div class="settings-row-main"><span class="settings-row-icon"><i data-lucide="${icon}"></i></span><div class="settings-row-text"><strong>${title}</strong><small>${sub}</small></div></div><i data-lucide="chevron-left" class="set-cat-chevron"></i>`;
     const panel = document.createElement("div");
-    panel.className = "set-cat-panel"; panel.id = `set-cat-${id}`; panel.hidden = true;
+    panel.className = "set-cat-panel"; panel.id = `set-cat-${id}`; panel.hidden = false; // مفتوحة افتراضياً حتى لا تختفي أي صفحة إعدادات
     items.forEach((n) => panel.appendChild(n));
     if (id === "security") {
       const sec = document.createElement("button");
       sec.type = "button"; sec.className = "settings-row"; sec.id = "btn-set-security-panel";
       sec.innerHTML = `<div class="settings-row-main"><span class="settings-row-icon"><i data-lucide="key-round"></i></span><div class="settings-row-text"><strong>الإعدادات والأمان</strong><small>السمات الحيوية، تطبيق المصادقة، كلمة السر والبريد</small></div></div><i data-lucide="chevron-left" style="color:var(--text-muted);"></i>`;
-      sec.addEventListener("click", () => window.SaadSecurityPanel?.());
+      sec.addEventListener("click", () => { if (window.SaadSecurityPanel) window.SaadSecurityPanel(); else location.hash = "security"; });
       panel.querySelector("#set-security-slot")?.appendChild(sec);
     }
     btn.addEventListener("click", () => {
@@ -929,12 +929,12 @@ function organizeSettingsCategories(container, activeProfile) {
     });
     catList.append(btn, panel); panels.push(panel);
   }
-  if (!owner) {
+  if (kids) {
     ["#btn-set-edit-account", "#btn-set-author-portal", "#btn-set-delete-account", "#btn-set-logout", "#btn-add-family-profile"].forEach((q) => container.querySelector(q)?.remove());
     container.querySelectorAll("[data-edit-profile]").forEach((el) => el.remove());
     const note = document.createElement("p");
     note.className = "set-profile-note";
-    note.textContent = kids ? "أنت في ملف أطفال: تتحكم بإعدادات ملفك فقط، وإعدادات الحساب والأمان للمالك الرئيسي." : "تتحكم بإعدادات ملفك فقط؛ الحساب والأمان والأجهزة والملفات للمالك الرئيسي.";
+    note.textContent = "أنت في ملف أطفال: تتحكم بإعدادات ملفك فقط، وإعدادات الحساب والأمان للمالك الرئيسي.";
     catList.before(note);
   }
   account?.after(catList);
