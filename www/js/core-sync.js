@@ -39,6 +39,7 @@ import {
 } from "./sync-merge.js";
 import { addRecentSearch, normalizeRecentSearches, normalizeSearchText } from "./search-engine.js";
 import { withRetry } from "./net-perf.js";
+import { shieldFetchJson } from "./modules/cloudflare-read-shield.js";
 
 const CACHE_STORAGE_KEY = "saad_core_cache_v3";
 const LOCAL_PREFS_KEY = "saad_local_prefs_v3";
@@ -1025,20 +1026,7 @@ export async function loadInitialCoreData({ force = false } = {}) {
      * كان كل تشغيل يقرأ books+authors+categories كاملة (~300 قراءة/مستخدم).
      * Firestore يبقى للحساب والمزامنة الشخصية والإعدادات الصغيرة فقط. */
     const bridgeJson = (path) =>
-      withRetry(
-        async () => {
-          const r = await fetch(`${BridgeClient.baseUrl}${path}`, {
-            headers: { Accept: "application/json" }
-          });
-          if (!r.ok) {
-            const err = new Error(`HTTP ${r.status}`);
-            err.status = r.status;
-            throw err;
-          }
-          return r.json();
-        },
-        { retries: 2 }
-      ).catch(() => null);
+      withRetry(async () => (await shieldFetchJson(`${BridgeClient.baseUrl}${path}`, path)).data, { retries: 2 }).catch(() => null);
     const [snapshot, catalog, quotes, update] = await Promise.all([
       bridgeJson("/catalog/public.json"),
       bridgeJson("/catalog/books.json"),
