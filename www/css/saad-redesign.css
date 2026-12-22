@@ -2994,3 +2994,17 @@ html[data-sfq-surface="saad"]:not([data-sfq-theme="light"]) :where(
 .resume-carousel::-webkit-scrollbar{display:none}
 .resume-carousel-card{flex:0 0 min(88%,420px);scroll-snap-align:start}
 @media (min-width:768px){.resume-carousel-card{flex-basis:46%}}
+
+/* Bottom tabs 2026-12-22: Discover / Library / Podcast / My Space / Me */
+.readable-state-pill{display:inline-flex;align-items:center;gap:4px;font-size:.68rem;padding:2px 8px;width:fit-content}
+.readable-state-pill svg{width:12px;height:12px}
+@media (max-width:480px){
+  .morphing-dock{gap:2px!important;padding:6px!important}
+  .morphing-dock .dock-item{min-inline-size:40px!important;padding-inline:8px!important}
+  .morphing-dock .dock-item .dock-item-label{max-width:64px;font-size:.72rem}
+}
+
+/* Smart header: hide scrolling down, show scrolling up (transform only, no jump) */
+.saad-header{transition:transform 260ms cubic-bezier(.22,1,.36,1);will-change:transform}
+body.header-hidden .saad-header{transform:translateY(-110%);pointer-events:none}
+@media (prefers-reduced-motion:reduce){.saad-header{transition:none}}

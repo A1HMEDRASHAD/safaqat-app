@@ -1948,12 +1948,6 @@ export async function renderPodcastHome(container, ctx, params) {
       <!-- الشريط الأفقي «أكمل الاستماع / آخر ما استمعت إليه» -->
       ${renderRecentListeningRailHtml(ctx)}
 
-      <!-- بحث واحد رسمي: البوابة لصفحة بحث SAAD الموحدة -->
-      <button type="button" class="podcast-search-bar" id="btn-pod-unified-search" style="width:100%;text-align:start;cursor:pointer;">
-        <i data-lucide="search" style="width:18px;height:18px;color:var(--text-muted);flex-shrink:0;"></i>
-        <span style="flex:1;color:var(--text-muted);">ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي...</span>
-      </button>
-
       <!-- تبويبات عالم البودكاست -->
       <div class="chips-scroll" role="tablist">
         <button type="button" class="filter-chip ${podState.activeTab === "explore" ? "active" : ""}" data-pod-tab="explore">
@@ -2026,7 +2020,6 @@ export async function renderPodcastHome(container, ctx, params) {
     });
   });
 
-  container.querySelector("#btn-pod-unified-search")?.addEventListener("click", () => ctx.navigate("search?type=podcast"));
 
   await renderPodcastTabBody(
     container.querySelector("#podcast-tab-body"),

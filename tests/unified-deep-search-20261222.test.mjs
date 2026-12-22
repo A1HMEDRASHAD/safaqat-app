@@ -10,7 +10,7 @@ assert.equal(parseSearchIntent("ملفاتي أوفلاين").type, "local");
 assert.equal(parseSearchIntent("تشيكارا").type, null);
 const pod = fs.readFileSync("www/js/podcast-engine.js", "utf8");
 assert.ok(!pod.includes("input-pod-search"), "لا محرك بحث ثانٍ في البودكاست");
-assert.ok(pod.includes('ctx.navigate("search?type=podcast")'), "بوابة للبحث الرسمي");
+assert.ok(!pod.includes("btn-pod-unified-search"), "شريط بوابة البحث محذوف من البودكاست بقرار أحمد");
 const app = fs.readFileSync("www/js/app.js", "utf8");
 assert.ok(app.includes("parseSearchIntent(rawQuery)"));
 console.log("unified-deep-search OK");

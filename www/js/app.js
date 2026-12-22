@@ -594,6 +594,19 @@ export function restoreMainDock(activeTab = currentRouteKey) {
       onClick: () => navigate("podcast")
     });
   }
+  // «مساحتي» خلف البودكاست يساراً (آخر الشريط في RTL): تنزيلات وملفات واقتباسات وتقدم
+  items.push({
+    id: "my-space",
+    icon: "folder-open",
+    label: "مساحتي",
+    onClick: () => navigate("my-space")
+  });
+  items.push({
+    id: "me",
+    icon: "user-round",
+    label: "أنا",
+    onClick: () => navigate("me")
+  });
 
   renderMorphingDock(items, { activeId: activeTab, hidden: false });
 }
@@ -1418,9 +1431,11 @@ function buildSearchPool() {
   /* بحث شامل: أي شيء في التطبيق أو في صفقات كتابية كلها —
      أقسام وإعدادات وتصنيفات ووسوم وباكجات وباقات، لا كتب ومؤلفون فقط. */
   const pageEntries = [
-    ["اكتشف", "discover", "الرئيسية تصفح كتب مختارات توصيات جديد الدار", "قسم في التطبيق"],
-    ["مكتبتي", "library", "قراءاتي محفوظاتي مفضلة تنزيلات أوفلاين ملفاتي المحلية سجل القراءة", "قسم في التطبيق"],
+    ["اكتشف", "discover", "الرئيسية تصفح كتب إلكترونية كتب صوتية بودكاست مختارات توصيات جديد الدار", "قسم في التطبيق"],
+    ["مكتبتي", "library", "كتب اشتراكي المتاحة لي اشتراك باقة قراءة", "قسم في التطبيق"],
     ["البودكاست", "podcast", "حلقات اشتراكات استماع برامج صوتية بودكاست عالمي", "قسم في التطبيق"],
+    ["مساحتي", "my-space", "تنزيلاتي محفوظاتي ملفاتي المحلية اقتباساتي إشاراتي تقدمي أكمل القراءة أوفلاين", "قسم في التطبيق"],
+    ["أنا", "me", "حسابي ملفي الشخصي اشتراكي إعدادات أمان إحصائيات شعلة خروج حذف الحساب", "قسم في التطبيق"],
     ["أعمالي", "my-works", "مؤلف نشر كتبي مسودات إحصائيات مبيعات", "قسم في التطبيق"],
     ["الحساب والإعدادات", "settings", "حسابي ملفي الشخصي تفضيلات", "قسم في التطبيق"],
     ["الإعدادات والأمان", "security", "بصمة وجه تحقق بخطوتين كلمة السر أجهزة تسجيل الدخول حماية", "في الإعدادات"],
@@ -1746,7 +1761,7 @@ function renderSmartSearchResults() {
             </button>
             <button type="button" class="search-quick-tile" data-saad-quick="library">
               <span class="search-quick-icon"><i data-lucide="library"></i></span>
-              <span class="search-quick-copy"><strong>مكتبتي</strong><small>قراءاتك وملفاتك</small></span>
+              <span class="search-quick-copy"><strong>مكتبتي</strong><small>كتب متاحة باشتراكك</small></span>
             </button>
             ${!kids ? `
               <button type="button" class="search-quick-tile" data-saad-quick="podcast">
@@ -1754,6 +1769,14 @@ function renderSmartSearchResults() {
                 <span class="search-quick-copy"><strong>البودكاست</strong><small>حلقات واشتراكات</small></span>
               </button>
             ` : ""}
+            <button type="button" class="search-quick-tile" data-saad-quick="my-space">
+              <span class="search-quick-icon"><i data-lucide="folder-open"></i></span>
+              <span class="search-quick-copy"><strong>مساحتي</strong><small>تنزيلاتك واقتباساتك وتقدمك</small></span>
+            </button>
+            <button type="button" class="search-quick-tile" data-saad-quick="me">
+              <span class="search-quick-icon"><i data-lucide="user-round"></i></span>
+              <span class="search-quick-copy"><strong>أنا</strong><small>حسابك واشتراكك وإعداداتك</small></span>
+            </button>
           </div>
         </section>
 
@@ -2205,11 +2228,25 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
     currentRouteKey = "settings";
     await renderPackagesView(container, ctx, page === "package" ? id : "");
   } else if (page === "library") {
+    // روابط قديمة لتبويبات المساحة الشخصية تنتقل إلى «مساحتي» دون كسر
+    const legacyTab = params.get("tab");
+    if (legacyTab && ["reading", "local", "saved", "offline", "shelves", "marks"].includes(legacyTab)) {
+      navigate(`my-space?tab=${encodeURIComponent(legacyTab)}`, { replace: true });
+      return;
+    }
     currentRouteKey = "library";
     restoreMainDock("library");
     await Engines.library.renderLibrary(container, ctx, params);
+  } else if (page === "my-space") {
+    currentRouteKey = "my-space";
+    restoreMainDock("my-space");
+    await Engines.library.renderMySpace(container, ctx, params);
+  } else if (page === "me") {
+    currentRouteKey = "me";
+    restoreMainDock("me");
+    await Engines.settings.renderSettings(container, ctx, params, { me: true });
   } else if (page === "local-book" && id) {
-    currentRouteKey = "library";
+    currentRouteKey = "my-space";
     await Engines.library.renderLocalBookDetail(container, ctx, id);
   } else if (page === "podcast") {
     currentRouteKey = "podcast";
@@ -2889,15 +2926,51 @@ function bindGlobalEvents() {
 
   els.btnAccountHub?.addEventListener("click", () => {
     haptic("light");
-    navigate("settings");
+    navigate("me");
   });
+
+  /* هيدر ذكي عالمي: يختفي عند النزول ويظهر عند الصعود — transform فقط بلا قفزة تخطيط */
+  (() => {
+    const header = document.getElementById("app-header");
+    if (!header) return;
+    let lastY = window.scrollY || 0;
+    let ticking = false;
+    const show = () => document.body.classList.remove("header-hidden");
+    const keyboardOpen = () => {
+      const ae = document.activeElement;
+      const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
+      const vv = window.visualViewport;
+      const shrunk = vv && window.innerHeight - vv.height > 140;
+      return Boolean(typing || shrunk || header.contains(ae));
+    };
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const y = Math.max(0, window.scrollY || 0);
+        const delta = y - lastY;
+        if (y < 80 || keyboardOpen() || document.body.classList.contains("no-scroll")) {
+          show();
+        } else if (delta > 8 && y > 140) {
+          document.body.classList.add("header-hidden");
+        } else if (delta < -8) {
+          show();
+        }
+        if (Math.abs(delta) > 2) lastY = y;
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("hashchange", () => { lastY = 0; show(); });
+    document.addEventListener("focusin", () => { if (keyboardOpen()) show(); });
+  })();
 
   els.btnCloseAnnouncement?.addEventListener("click", () => {
     announcementDismissed = true;
     els.announcementBar.classList.add("hidden");
   });
 
-  els.btnGoOfflineLibrary?.addEventListener("click", () => navigate("library?tab=offline"));
+  els.btnGoOfflineLibrary?.addEventListener("click", () => navigate("my-space?tab=offline"));
   els.btnRetryMaint?.addEventListener("click", (e) => {
     runButtonAction(e.currentTarget, async () => {
       try {

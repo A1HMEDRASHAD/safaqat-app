@@ -59,6 +59,7 @@ import { PreferencesEngine } from "./modules/preferences-engine.js";
  * ========================================================================== */
 
 const discoverState = {
+  contentType: "all", // all | ebook | audiobook | podcast — اكتشاف عام لكل المحتوى، بلا شراء
   category: "all",
   quickFilter: "all", // all | free | available | short | medium | long | top_rated | unread | reading
   sortBy: "smart", // smart | newest | top_rated | most_active
@@ -653,6 +654,7 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
             : ""
         }
         <div class="book-card-meta">
+          <span class="stat-pill ${full ? "" : "neutral"} readable-state-pill"><i data-lucide="${full ? "book-open-check" : "lock"}"></i><span>${full ? "قابل للقراءة" : "غير قابل للقراءة"}</span></span>
           <span>${ctx.escapeHtml(book.category || "إصدار")}</span>
           ${
             book.ratingAvg > 0
@@ -765,6 +767,69 @@ function bindCardDelegates(container, booksPool, ctx) {
 /* ============================================================================
  * 4. الشاشة الرئيسية الذكية: «اكتشف» (#discover)
  * ========================================================================== */
+
+/* نوع الكتاب: إلكتروني قابل للقراءة أو صوتي (حقول مستقبلية/حالية دفاعياً) */
+export function isAudioBook(book) {
+  if (!book) return false;
+  const fmt = String(book.format || "").toLowerCase();
+  return book.hasAudio === true || Boolean(book.audioUrl || book.audioKey) ||
+    ["audio", "audiobook", "mp3", "m4b", "m4a"].includes(fmt) ||
+    String(book.type || book.contentType || "").toLowerCase().includes("audio") ||
+    String(book.category || "").includes("صوتي");
+}
+export function isEbook(book) {
+  if (!book || isAudioBook(book)) return false;
+  const fmt = String(book.format || "").toLowerCase();
+  return book.hasEbook === true || ["pdf", "epub", "txt", "ebook"].includes(fmt);
+}
+
+/* قسم البودكاست داخل الاكتشاف العام: برامجك وحلقات جديدة، بلا شراء */
+function renderDiscoverPodcastHtml(ctx) {
+  if (isKidsModeActive()) return "";
+  const shows = (Store.podcastSubscriptions || []).slice(0, 8);
+  const eps = (Store.podcastInbox || []).slice(0, 6);
+  const showCards = shows.map((show) => `
+    <article class="offline-item-card" data-discover-show="${ctx.escapeHtml(show.id)}" role="button" tabindex="0">
+      <div class="offline-item-thumb">${show.artwork ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}</div>
+      <div class="offline-item-body">
+        <strong class="dir-auto">${ctx.escapeHtml(show.title || "")}</strong>
+        <small class="dir-auto">${ctx.escapeHtml(show.author || "بودكاست")}</small>
+      </div>
+      <span class="stat-pill neutral">بودكاست</span>
+    </article>`).join("");
+  const epCards = eps.map((ep) => `
+    <article class="offline-item-card" data-discover-ep="${ctx.escapeHtml(ep.id)}" role="button" tabindex="0">
+      <div class="offline-item-thumb">${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}</div>
+      <div class="offline-item-body">
+        <strong class="dir-auto">${ctx.escapeHtml(ep.title || "")}</strong>
+        <small class="dir-auto">${ctx.escapeHtml(ep.podcastTitle || "بودكاست")}</small>
+      </div>
+      <span class="stat-pill neutral">حلقة</span>
+    </article>`).join("");
+  return `
+    <section id="discover-podcast-section">
+      <div class="section-head">
+        <div class="section-title-group">
+          <i data-lucide="podcast" class="section-title-icon"></i>
+          <h2 class="section-title">بودكاست</h2>
+        </div>
+        <button type="button" class="section-action-btn" data-discover-podcast-all>
+          <span>عرض الكل</span><i data-lucide="arrow-left"></i>
+        </button>
+      </div>
+      ${shows.length || eps.length
+        ? `<div style="display:flex;flex-direction:column;gap:10px;">${showCards}${epCards}</div>`
+        : `<div class="empty-state-card glass-surface">
+            <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
+            <h3 class="empty-state-title">اكتشف برامج وحلقات بودكاست</h3>
+            <p class="empty-state-desc">تصفح عالم البودكاست واشترك ببرامجك المفضلة لتظهر هنا.</p>
+            <button type="button" class="btn btn-primary" data-discover-podcast-all>
+              <i data-lucide="podcast"></i><span>فتح البودكاست</span>
+            </button>
+          </div>`}
+    </section>`;
+}
+
 
 function renderResumeHeroHtml(books, ctx) {
   const unfinished = Object.values(Store.readingProgress || {})
@@ -939,17 +1004,34 @@ export async function renderDiscover(container, ctx, params) {
   if (params?.get("cat")) {
     discoverState.category = params.get("cat");
   }
+  const requestedType = params?.get("type");
+  if (["all", "ebook", "audiobook", "podcast"].includes(requestedType)) {
+    discoverState.contentType = requestedType;
+  }
+  if (isKidsModeActive() && discoverState.contentType === "podcast") discoverState.contentType = "all";
 
   const books = getVisibleBooks();
   const activeProfile = getActiveProfile();
   const categories = getDerivedCategories(books);
   const viewMode = Store.prefs.booksViewMode || "grid";
   const isFiltered =
+    discoverState.contentType !== "all" ||
     discoverState.category !== "all" ||
     discoverState.quickFilter !== "all" ||
     discoverState.sortBy !== "smart";
 
-  const filteredBooks = filterAndSortBooks(books);
+  const typeBooks =
+    discoverState.contentType === "ebook" ? books.filter(isEbook)
+    : discoverState.contentType === "audiobook" ? books.filter(isAudioBook)
+    : discoverState.contentType === "podcast" ? []
+    : books;
+  const filteredBooks = filterAndSortBooks(typeBooks);
+  const contentTypes = [
+    { id: "all", icon: "layers", label: "كل المحتوى" },
+    { id: "ebook", icon: "book-open", label: "كتب إلكترونية" },
+    { id: "audiobook", icon: "headphones", label: "كتب صوتية" },
+    ...(isKidsModeActive() ? [] : [{ id: "podcast", icon: "podcast", label: "بودكاست" }])
+  ];
   const smartRows = !isFiltered ? buildPersonalizedRows(books) : [];
 
   const quickFilters = [
@@ -989,14 +1071,23 @@ export async function renderDiscover(container, ctx, params) {
           ${
             isKidsModeActive()
               ? "مكتبة آمنة ومختارة لصغار القراء"
-              : "مساحتك الورقية الهادئة من دار صفقات كتابية"
+              : "اكتشف كتباً إلكترونية وصوتية وبودكاست من دار صفقات كتابية"
           }
         </p>
       </section>
 
       ${renderResumeHeroHtml(books, ctx)}
 
-      <section style="display:flex;flex-direction:column;gap:10px;">
+      <div class="chips-scroll" role="tablist" aria-label="نوع المحتوى">
+        ${contentTypes.map((t) => `
+          <button type="button" class="filter-chip ${discoverState.contentType === t.id ? "active" : ""}" data-content-type="${t.id}">
+            <i data-lucide="${t.icon}"></i><span>${t.label}</span>
+          </button>`).join("")}
+      </div>
+
+      ${discoverState.contentType === "all" || discoverState.contentType === "podcast" ? renderDiscoverPodcastHtml(ctx) : ""}
+
+      <section style="display:flex;flex-direction:column;gap:10px;" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
         <div class="chips-scroll" role="tablist" aria-label="التصنيفات">
           <button type="button" class="filter-chip ${discoverState.category === "all" ? "active" : ""}" data-cat="all">
             <i data-lucide="layout-grid"></i>
@@ -1054,7 +1145,7 @@ export async function renderDiscover(container, ctx, params) {
           )
           .join("")}
 
-        <section id="discover-catalog-section">
+        <section id="discover-catalog-section" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
           <div class="toolbar-row" style="margin-bottom:14px;">
             <div class="section-title-group">
               <i data-lucide="book-marked" class="section-title-icon"></i>
@@ -1062,6 +1153,10 @@ export async function renderDiscover(container, ctx, params) {
                 ${
                   discoverState.category !== "all"
                     ? ctx.escapeHtml(discoverState.category)
+                    : discoverState.contentType === "audiobook"
+                    ? "كتب صوتية"
+                    : discoverState.contentType === "ebook"
+                    ? "كتب إلكترونية"
                     : isFiltered
                     ? "نتائج التصفية"
                     : "مكتبة الدار"
@@ -1137,6 +1232,20 @@ export async function renderDiscover(container, ctx, params) {
     if (epId) ctx.navigate(`episode/${encodeURIComponent(epId)}`);
   });
 
+  container.querySelectorAll("[data-content-type]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      haptic("light");
+      discoverState.contentType = btn.getAttribute("data-content-type");
+      renderDiscover(container, ctx);
+    });
+  });
+  container.querySelectorAll("[data-discover-podcast-all]").forEach((btn) =>
+    btn.addEventListener("click", () => ctx.navigate("podcast")));
+  container.querySelectorAll("[data-discover-show]").forEach((card) =>
+    card.addEventListener("click", () => ctx.navigate(`podcast/${encodeURIComponent(card.getAttribute("data-discover-show"))}`)));
+  container.querySelectorAll("[data-discover-ep]").forEach((card) =>
+    card.addEventListener("click", () => ctx.navigate(`episode/${encodeURIComponent(card.getAttribute("data-discover-ep"))}`)));
+
   container.querySelectorAll("[data-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
       haptic("light");
@@ -1173,6 +1282,7 @@ export async function renderDiscover(container, ctx, params) {
   });
 
   container.querySelector("#btn-reset-filters")?.addEventListener("click", () => {
+    discoverState.contentType = "all";
     discoverState.category = "all";
     discoverState.quickFilter = "all";
     discoverState.sortBy = "smart";

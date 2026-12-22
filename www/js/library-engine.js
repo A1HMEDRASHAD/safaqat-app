@@ -51,6 +51,8 @@ async function loadJsZip() {
  * ========================================================================== */
 
 const libState = {
+  mode: "subscription", // subscription (#library) | space (#my-space)
+  subFilter: "all", // all | reading | unread | finished
   activeTab: "reading", // reading | saved | local | offline | shelves | marks
   savedSubTab: "favorites", // favorites | read_later
   marksFilter: "all", // all | highlight | bookmark | audio_moment
@@ -548,10 +550,78 @@ function openShelfDetailSheet(shelf, allItemsMap, ctx, onChanged) {
 }
 
 /* ============================================================================
- * 4. الشاشة الرئيسية لـ «مكتبتي المعزولة» (#library)
+ * 4. «مكتبتي» كتب الاشتراك (#library) و«مساحتي» الشخصية (#my-space)
  * ========================================================================== */
 
+/* كتب متاحة بالاشتراك (أو مجانية/مؤلف/طاقم عبر canReadBookFull) — بلا ملفات محلية */
+function renderSubscriptionHtml(books, ctx) {
+  const prog = (b) => Number(Store.readingProgress?.[b.id]?.percent || 0);
+  const filters = [
+    { id: "all", icon: "layers", label: "الكل" },
+    { id: "reading", icon: "book-open-check", label: "أقرؤه حالياً" },
+    { id: "unread", icon: "sparkles", label: "لم أبدأه" },
+    { id: "finished", icon: "check-circle-2", label: "أنهيته" }
+  ];
+  const shown = books.filter((b) =>
+    libState.subFilter === "reading" ? prog(b) > 0 && prog(b) < 100
+    : libState.subFilter === "unread" ? prog(b) === 0
+    : libState.subFilter === "finished" ? prog(b) >= 100
+    : true);
+  const cards = shown.map((book) => {
+    const cover = getBookCoverUrl(book);
+    const pct = Math.min(100, Math.round(prog(book)));
+    return `
+    <article class="book-card" data-sub-book="${ctx.escapeHtml(book.id)}" role="button" tabindex="0">
+      <div class="book-cover-stage">
+        ${cover ? `<img class="book-cover-img" src="${ctx.escapeHtml(cover)}" alt="${ctx.escapeHtml(book.title)}" loading="lazy" decoding="async" />`
+                : `<div class="book-cover-img quick-peek-fallback">${ctx.escapeHtml(book.title)}</div>`}
+        <span class="book-cover-spine" aria-hidden="true"></span>
+      </div>
+      <div class="book-card-body">
+        <h3 class="book-card-title dir-auto">${ctx.escapeHtml(book.title)}</h3>
+        <span class="book-card-author"><span>${ctx.escapeHtml(book.authorName)}</span></span>
+        ${pct > 0 ? `<div style="margin-top:4px;"><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>` : ""}
+        <div class="book-card-meta">
+          <span class="stat-pill readable-state-pill"><i data-lucide="book-open-check"></i><span>${book.isFree ? "مجاني" : "متاح لاشتراكك"}</span></span>
+          <span>${ctx.escapeHtml(book.category || "إصدار")}</span>
+        </div>
+      </div>
+    </article>`;
+  }).join("");
+  return `
+    <div class="chips-scroll" role="tablist" aria-label="تصفية مكتبتي">
+      ${filters.map((x) => `<button type="button" class="filter-chip ${libState.subFilter === x.id ? "active" : ""}" data-sub-filter="${x.id}"><i data-lucide="${x.icon}"></i><span>${x.label}</span></button>`).join("")}
+    </div>
+    ${shown.length ? `<div class="books-grid">${cards}</div>` : `
+      <div class="empty-state-card glass-surface">
+        <div class="empty-state-icon"><i data-lucide="library"></i></div>
+        <h3 class="empty-state-title">${books.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب متاحة باشتراكك بعد"}</h3>
+        <p class="empty-state-desc">${books.length ? "جرّب تصنيفاً آخر من فلاتر مكتبتي." : "فعّل اشتراكك لتظهر هنا كل الكتب المتاحة لك للقراءة."}</p>
+        <button type="button" class="btn btn-primary" id="btn-sub-empty-cta">
+          <i data-lucide="${books.length ? "compass" : "crown"}"></i>
+          <span>${books.length ? "تصفح اكتشف" : "عرض الاشتراكات والباقات"}</span>
+        </button>
+      </div>`}`;
+}
+function bindSubscriptionGrid(container, books, ctx, refreshView) {
+  container.querySelectorAll("[data-sub-filter]").forEach((btn) =>
+    btn.addEventListener("click", () => { haptic("light"); libState.subFilter = btn.getAttribute("data-sub-filter"); refreshView(); }));
+  container.querySelectorAll("[data-sub-book]").forEach((card) =>
+    card.addEventListener("click", () => ctx.navigate(`book/${encodeURIComponent(card.getAttribute("data-sub-book"))}`)));
+  container.querySelector("#btn-sub-empty-cta")?.addEventListener("click", () =>
+    ctx.navigate(books.length ? "discover" : "subscriptions"));
+}
+
+
 export async function renderLibrary(container, ctx, params) {
+  libState.mode = "subscription";
+  return renderLibraryMode(container, ctx, params);
+}
+export async function renderMySpace(container, ctx, params) {
+  libState.mode = "space";
+  return renderLibraryMode(container, ctx, params);
+}
+async function renderLibraryMode(container, ctx, params) {
   if (params?.get("tab")) {
     const requestedTab = params.get("tab");
     libState.activeTab = ["reading","local","saved","offline","shelves","marks"].includes(requestedTab) ? requestedTab : "reading";
@@ -611,25 +681,31 @@ export async function renderLibrary(container, ctx, params) {
     (m) => !(isKidsModeActive() && m.kind === "audio_moment")
   ).length;
 
+  const isSpace = libState.mode === "space";
+  const subscriptionBooks = visibleCloudBooks.filter((b) => canReadBookFull(b));
   container.innerHTML = `
     <div class="page-stack">
       <section class="greeting-strip">
         <div style="min-width:0;">
-          <h1 class="greeting-title">مكتبتي المعزولة</h1>
-          <p class="greeting-subtitle">كتبك وملفاتك المحلية ورفوفك وإشاراتك في مساحة خاصة بملفك</p>
+          <h1 class="greeting-title">${isSpace ? "مساحتي" : "مكتبتي"}</h1>
+          <p class="greeting-subtitle">${isSpace
+            ? "تنزيلاتك وملفات جهازك واقتباساتك وتقدمك — أكمل من حيث توقفت"
+            : "الكتب المتاحة لك باشتراكك، جاهزة للقراءة"}</p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-lib-import-top">
+        ${isSpace ? `<button type="button" class="btn btn-primary btn-sm" id="btn-lib-import-top">
           <i data-lucide="file-plus-2"></i>
           <span>استيراد كتاب</span>
-        </button>
+        </button>` : ""}
         <input type="file" id="input-lib-local-files" accept=".pdf,.epub,.txt,application/pdf,application/epub+zip,text/plain" multiple class="hidden" />
       </section>
+      ${isSpace ? "" : renderSubscriptionHtml(subscriptionBooks, ctx)}
 
-      <!-- تبويبات مكتبتي -->
+      ${isSpace ? `
+      <!-- تبويبات مساحتي -->
       <div class="chips-scroll" role="tablist">
         <button type="button" class="filter-chip ${libState.activeTab === "reading" ? "active" : ""}" data-lib-tab="reading">
           <i data-lucide="book-open-check"></i>
-          <span>قيد القراءة (${inProgressList.length})</span>
+          <span>أكمل وتقدمي (${inProgressList.length})</span>
         </button>
         <button type="button" class="filter-chip ${libState.activeTab === "local" ? "active" : ""}" data-lib-tab="local">
           <i data-lucide="hard-drive"></i>
@@ -641,7 +717,7 @@ export async function renderLibrary(container, ctx, params) {
         </button>
         <button type="button" class="filter-chip ${libState.activeTab === "offline" ? "active" : ""}" data-lib-tab="offline">
           <i data-lucide="wifi-off"></i>
-          <span>المحفوظات (${totalOfflineCount})</span>
+          <span>المنزّلة (${totalOfflineCount})</span>
         </button>
         <button type="button" class="filter-chip ${libState.activeTab === "shelves" ? "active" : ""}" data-lib-tab="shelves">
           <i data-lucide="folder"></i>
@@ -649,9 +725,9 @@ export async function renderLibrary(container, ctx, params) {
         </button>
         <button type="button" class="filter-chip ${libState.activeTab === "marks" ? "active" : ""}" data-lib-tab="marks">
           <i data-lucide="highlighter"></i>
-          <span>إشاراتي (${marksCount})</span>
+          <span>اقتباساتي وإشاراتي (${marksCount})</span>
         </button>
-      </div>
+      </div>` : ""}
 
       <div id="library-tab-slot"></div>
     </div>
@@ -665,7 +741,7 @@ export async function renderLibrary(container, ctx, params) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     try {
-      await importLocalFilesToVault(files, ctx, () => renderLibrary(container, ctx));
+      await importLocalFilesToVault(files, ctx, () => renderLibraryMode(container, ctx));
     } finally {
       fileInput.value = "";
     }
@@ -675,12 +751,12 @@ export async function renderLibrary(container, ctx, params) {
     btn.addEventListener("click", () => {
       haptic("light");
       libState.activeTab = btn.getAttribute("data-lib-tab");
-      renderLibrary(container, ctx);
+      renderLibraryMode(container, ctx);
     });
   });
 
   const slot = container.querySelector("#library-tab-slot");
-  const refreshView = () => renderLibrary(container, ctx);
+  const refreshView = () => renderLibraryMode(container, ctx);
 
   // بناء فهرس موحّد للرفوف (سحابي + محلي)
   const unifiedMap = new Map();
@@ -703,7 +779,9 @@ export async function renderLibrary(container, ctx, params) {
     });
   });
 
-  if (libState.activeTab === "reading") {
+  if (!isSpace) {
+    bindSubscriptionGrid(container, subscriptionBooks, ctx, refreshView);
+  } else if (libState.activeTab === "reading") {
     renderReadingTab(slot, inProgressList, ctx, refreshView);
   } else if (libState.activeTab === "local") {
     renderLocalBooksTab(slot, localBooks, ctx, fileInput, refreshView);
@@ -1416,11 +1494,11 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
         <div class="empty-state-icon"><i data-lucide="file-x"></i></div>
         <h2 class="empty-state-title">الملف المحلي غير موجود</h2>
         <p class="empty-state-desc">ربما تم حذف هذا الملف أو أنه محفوظ على ملف شخصي آخر.</p>
-        <button type="button" class="btn btn-primary" id="btn-local-missing-back">العودة إلى مكتبتي</button>
+        <button type="button" class="btn btn-primary" id="btn-local-missing-back">العودة إلى مساحتي</button>
       </div>
     `;
     ctx.refreshIcons(container);
-    container.querySelector("#btn-local-missing-back")?.addEventListener("click", () => ctx.navigate("library?tab=local"));
+    container.querySelector("#btn-local-missing-back")?.addEventListener("click", () => ctx.navigate("my-space?tab=local"));
     return;
   }
 
@@ -1493,7 +1571,7 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     }
 
     ctx.showToast("تم حذف الكتاب من مكتبتك المحلية.", "default");
-    ctx.navigate("library?tab=local", { replace: true });
+    ctx.navigate("my-space?tab=local", { replace: true });
   };
 
   ctx.setContextualDock([
@@ -1783,5 +1861,6 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
 
 export const LibraryEngine = {
   renderLibrary,
+  renderMySpace,
   renderLocalBookDetail
 };

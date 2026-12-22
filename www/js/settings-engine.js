@@ -885,6 +885,9 @@ function organizeSettingsCategories(container, activeProfile) {
   const rowByPage = (pg) => rows.find((r) => r.dataset.setPage === pg);
   const slot = (id) => { const d = document.createElement("div"); d.id = id; return d; };
   const cats = [
+    ...(container.dataset.me === "1"
+      ? [["stats", "flame", "إحصائياتي وشعلتي", "تقدمك وهدفك اليومي وسلسلة قراءتك", [rowById("btn-me-stats")]]]
+      : []),
     ["profiles", "users", "الملفات العائلية", "ملفات معزولة لكل فرد وأطفال", [byTitle("الملفات الشخصية")]],
     ["security", "shield-check", "تسجيل الدخول والأمان", "الأجهزة، السمات الحيوية، التحقق بخطوتين وكلمة السر", [container.querySelector("#set-devices-section"), byTitle("تجربة القراءة"), slot("set-security-slot")]],
     ["appearance", "palette", "المظهر واللغة", "الثيم ولغة الواجهة", [byTitle("المظهر"), slot("set-lang-slot")]],
@@ -941,7 +944,8 @@ function organizeSettingsCategories(container, activeProfile) {
   if (list && !list.children.length) list.remove();
 }
 
-export async function renderSettings(container, ctx) {
+export async function renderSettings(container, ctx, params, opts = {}) {
+  const isMe = opts?.me === true;
   const user = Store.user;
   const activeProfile = getActiveProfile();
   const maxProfiles = getMaxProfilesAllowed();
@@ -968,18 +972,18 @@ export async function renderSettings(container, ctx) {
 
   const subExpiryTxt = Store.subscription?.expiresAt ? formatExpiryArabic(Store.subscription.expiresAt) : "";
 
-  const refreshSettings = () => renderSettings(container, ctx);
+  const refreshSettings = () => renderSettings(container, ctx, params, opts);
 
   container.innerHTML = `
     <div class="page-stack">
       <div class="section-head" style="margin-bottom:0;">
         <div class="section-title-group">
-          <i data-lucide="settings-2" class="section-title-icon"></i>
-          <h1 class="section-title">الحساب والإعدادات</h1>
+          <i data-lucide="${isMe ? "user-round" : "settings-2"}" class="section-title-icon"></i>
+          <h1 class="section-title">${isMe ? "أنا" : "الحساب والإعدادات"}</h1>
         </div>
-        <button type="button" class="icon-btn" id="btn-set-back" aria-label="رجوع">
+        ${isMe ? "" : `<button type="button" class="icon-btn" id="btn-set-back" aria-label="رجوع">
           <i data-lucide="arrow-right"></i>
-        </button>
+        </button>`}
       </div>
 
       ${
@@ -1309,6 +1313,16 @@ export async function renderSettings(container, ctx) {
 
       <!-- الدعم والتواصل والصفحات الرسمية وتسجيل الخروج -->
       <section class="settings-list">
+        ${isMe ? `<button type="button" class="settings-row" id="btn-me-stats">
+          <div class="settings-row-main">
+            <span class="settings-row-icon"><i data-lucide="flame"></i></span>
+            <div class="settings-row-text">
+              <strong>إحصائياتي وشعلتي</strong>
+              <small>تقدمك وهدفك اليومي وسلسلة قراءتك</small>
+            </div>
+          </div>
+          <i data-lucide="chevron-left" style="color:var(--text-muted);"></i>
+        </button>` : ""}
         <button type="button" class="settings-row" id="btn-set-support">
           <div class="settings-row-main">
             <span class="settings-row-icon"><i data-lucide="message-square-heart"></i></span>
@@ -1438,7 +1452,9 @@ export async function renderSettings(container, ctx) {
     </div>
   `;
 
+  container.dataset.me = isMe ? "1" : "";
   organizeSettingsCategories(container, activeProfile);
+  container.querySelector("#btn-me-stats")?.addEventListener("click", () => ctx.navigate("stats"));
   PreferencesEngine.mountSettingsCard(container, ctx);
   ctx.refreshIcons(container);
   loadSubscriptionDevices(container, ctx);
