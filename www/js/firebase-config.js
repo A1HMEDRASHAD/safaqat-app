@@ -128,6 +128,17 @@ export async function loginWithGoogle() {
     return await signInWithCredential(auth, credential);
   }
 
+  // روابط المعاينة (raw.githack) ليست نطاقاً مصرّحاً في Firebase، فيفشل دخول
+  // Google بـ auth/unauthorized-domain. نوضّح ذلك ونحوّل للدخول الرسمي،
+  // ودخول البريد يبقى يعمل في المعاينة نفسها.
+  const host = globalThis.location?.hostname || "";
+  if (host === "raw.githack.com" || host === "raw.githubusercontent.com") {
+    const err = new Error("دخول Google لا يعمل من رابط المعاينة؛ سجّل من التطبيق الرسمي أو بالبريد هنا.");
+    err.code = "auth/unauthorized-domain";
+    err.officialLoginUrl = "https://app.safaqatkitabiya.com/app/#login";
+    throw err;
+  }
+
   // على متصفح الويب: نافذة منبثقة مع تراجع تلقائي لإعادة التوجيه إن حُجبت النافذة
   try {
     return await signInWithPopup(auth, googleProvider);

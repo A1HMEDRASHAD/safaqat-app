@@ -720,7 +720,10 @@ export function renderLoginPage(container) {
         finishLogin();
         return true;
       } catch (err) {
-        if (err?.code !== "auth/popup-closed-by-user") {
+        if (err?.code === "auth/unauthorized-domain") {
+          showToast("دخول Google لا يعمل من رابط المعاينة؛ نفتح الدخول الرسمي، أو ادخل بالبريد هنا.", "warning");
+          window.open(err.officialLoginUrl || "https://app.safaqatkitabiya.com/app/#login", "_blank", "noopener");
+        } else if (err?.code !== "auth/popup-closed-by-user") {
           showToast("تعذر إتمام تسجيل الدخول حالياً، حاول مرة أخرى.", "danger");
         }
         return false;
