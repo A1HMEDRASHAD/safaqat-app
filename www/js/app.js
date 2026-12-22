@@ -626,6 +626,42 @@ export function hideDock() {
 let pendingLoginReason = "";
 let loginReturnRoute = "discover";
 
+/* Ahmed 2026-12-22: like Facebook/YouTube — an account is required
+   from the first entry, with explicit acceptance of the terms of use
+   and privacy policy. No guest entry, no browsing without an account.
+   A saved session (incl. the offline account cache) enters directly;
+   bumping TERMS_VERSION re-asks acceptance on the next entry. */
+const TERMS_VERSION = "2026-12-22-v1";
+const TERMS_ACCEPTED_KEY = "saad_terms_accepted_version";
+const GATE_LABELS = {
+  ar: { welcome: "أهلاً بك في SAAD", sub: "مكتبتك وبودكاستك في مكان واحد. ادخل بحسابك لتكمل من حيث توقفت على كل أجهزتك.",
+    agree: "أوافق على", terms: "شروط الاستخدام", and: "و", privacy: "سياسة الخصوصية",
+    needAgree: "وافق على شروط الاستخدام وسياسة الخصوصية أولاً.",
+    acceptContinue: "أوافق وأكمل", updated: "حدّثنا شروط الاستخدام وسياسة الخصوصية، وافق عليها لتكمل." },
+  en: { welcome: "Welcome to SAAD", sub: "Your library and podcasts in one place. Sign in to continue where you left off on all your devices.",
+    agree: "I agree to the", terms: "Terms of Use", and: "and", privacy: "Privacy Policy",
+    needAgree: "Please agree to the Terms of Use and Privacy Policy first.",
+    acceptContinue: "Agree and continue", updated: "We updated our Terms of Use and Privacy Policy — please agree to continue." },
+  tr: { welcome: "SAAD'a hoş geldiniz", sub: "Kütüphaneniz ve podcast'leriniz tek yerde. Tüm cihazlarınızda kaldığınız yerden devam etmek için giriş yapın.",
+    agree: "Kabul ediyorum:", terms: "Kullanım Şartları", and: "ve", privacy: "Gizlilik Politikası",
+    needAgree: "Önce Kullanım Şartları ve Gizlilik Politikasını kabul edin.",
+    acceptContinue: "Kabul et ve devam et", updated: "Kullanım Şartları ve Gizlilik Politikamızı güncelledik — devam etmek için kabul edin." }
+};
+function gateLabels() {
+  let lang = "ar";
+  try { lang = window.SaadI18n?.lang?.() || document.documentElement.lang || localStorage.getItem("saad-lang") || "ar"; } catch (_) {}
+  return GATE_LABELS[lang] || GATE_LABELS.ar;
+}
+function termsAccepted() {
+  try { return localStorage.getItem(TERMS_ACCEPTED_KEY) === TERMS_VERSION; } catch (_) { return false; }
+}
+function acceptTerms() {
+  try { localStorage.setItem(TERMS_ACCEPTED_KEY, TERMS_VERSION); } catch (_) {}
+}
+function entryGateNeeded() {
+  return !Store.user?.uid || !termsAccepted();
+}
+
 export function promptLogin(reason = "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.") {
   pendingLoginReason = reason;
   const cur = parseRoute();
@@ -640,35 +676,49 @@ function finishLogin() {
 }
 
 export function renderLoginPage(container) {
-  const reason = pendingLoginReason || "سجّل دخولك لمزامنة قراءاتك واشتراكاتك عبر جميع أجهزتك.";
+  const g = gateLabels();
+  const signedIn = Boolean(Store.user?.uid);
+  const reason = signedIn ? g.updated
+    : pendingLoginReason || g.sub;
   container.innerHTML = `
     <section class="auth-page" data-auth-page="1">
       <header class="auth-page-head">
-        <button type="button" class="auth-back-btn" id="btn-auth-back" aria-label="رجوع">
-          <i data-lucide="arrow-right"></i>
-        </button>
-        <span class="auth-page-icon"><i data-lucide="user-round"></i></span>
-        <h1 class="auth-page-title">الدخول إلى حسابك</h1>
+        <span class="auth-page-icon"><i data-lucide="book-open"></i></span>
+        <h1 class="auth-page-title">${escapeHtml(signedIn ? "الدخول إلى حسابك" : g.welcome)}</h1>
         <p class="auth-page-reason">${escapeHtml(reason)}</p>
       </header>
 
-      <button type="button" id="btn-auth-google" class="btn btn-primary btn-lg btn-block auth-google-btn">
+      <label class="auth-terms-row" for="auth-terms-check">
+        <input type="checkbox" id="auth-terms-check" />
+        <span>${escapeHtml(g.agree)}
+          <button type="button" class="footer-link-btn auth-terms-link" data-open-terms="terms">${escapeHtml(g.terms)}</button>
+          ${escapeHtml(g.and)}
+          <button type="button" class="footer-link-btn auth-terms-link" data-open-terms="privacy">${escapeHtml(g.privacy)}</button>
+        </span>
+      </label>
+      ${signedIn ? `
+      <button type="button" id="btn-auth-accept-terms" class="btn btn-primary btn-lg btn-block">
+        <i data-lucide="check"></i>
+        <span>${escapeHtml(g.acceptContinue)}</span>
+      </button>` : ""}
+
+      <button type="button" id="btn-auth-google" class="btn btn-primary btn-lg btn-block auth-google-btn${signedIn ? " hidden" : ""}">
         <i data-lucide="log-in"></i>
         <span>المتابعة عبر حساب Google</span>
       </button>
 
-      <div class="auth-divider">
+      <div class="auth-divider${signedIn ? " hidden" : ""}">
         <span class="auth-divider-line"></span>
         <span>أو عبر البريد الإلكتروني</span>
         <span class="auth-divider-line"></span>
       </div>
 
-      <div class="auth-mode-switch" role="tablist">
+      <div class="auth-mode-switch${signedIn ? " hidden" : ""}" role="tablist">
         <button type="button" class="auth-mode-btn active" data-auth-mode="login">تسجيل الدخول</button>
         <button type="button" class="auth-mode-btn" data-auth-mode="register">حساب جديد</button>
       </div>
 
-      <form id="form-email-auth" class="auth-form">
+      <form id="form-email-auth" class="auth-form${signedIn ? " hidden" : ""}">
         <div class="field-group hidden" id="auth-name-wrap">
           <label class="field-label" for="auth-name">الاسم</label>
           <input type="text" id="auth-name" class="field-input" placeholder="اكتب اسمك الكامل" autocomplete="name" />
@@ -698,7 +748,20 @@ export function renderLoginPage(container) {
   const submitBtn = container.querySelector("#btn-auth-email-submit");
   const resetBtn = container.querySelector("#btn-auth-reset");
 
-  container.querySelector("#btn-auth-back")?.addEventListener("click", () => goBack("discover"));
+  const termsCheck = container.querySelector("#auth-terms-check");
+  const requireTerms = () => {
+    if (termsCheck?.checked) return true;
+    showToast(g.needAgree, "warning");
+    termsCheck?.focus();
+    return false;
+  };
+  container.querySelectorAll("[data-open-terms]").forEach((b) =>
+    b.addEventListener("click", (e) => { e.preventDefault(); openOfficialPage(b.dataset.openTerms); }));
+  container.querySelector("#btn-auth-accept-terms")?.addEventListener("click", () => {
+    if (!requireTerms()) return;
+    acceptTerms();
+    finishLogin();
+  });
 
   container.querySelectorAll("[data-auth-mode]").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -712,10 +775,12 @@ export function renderLoginPage(container) {
   });
 
   container.querySelector("#btn-auth-google")?.addEventListener("click", (e) => {
+    if (!requireTerms()) return;
     const btn = e.currentTarget;
     runButtonAction(btn, async () => {
       try {
         await loginWithGoogle();
+        acceptTerms();
         showToast("حيّاك الله! تم تسجيل الدخول بنجاح.", "success");
         finishLogin();
         return true;
@@ -733,6 +798,7 @@ export function renderLoginPage(container) {
 
   container.querySelector("#form-email-auth")?.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (!requireTerms()) return;
     const email = container.querySelector("#auth-email").value.trim();
     const pass = container.querySelector("#auth-pass").value;
     const name = container.querySelector("#auth-name").value.trim();
@@ -745,6 +811,7 @@ export function renderLoginPage(container) {
           await loginWithEmail(email, pass);
           showToast("أهلاً بعودتك! تم تسجيل الدخول.", "success");
         }
+        acceptTerms();
         finishLogin();
         return true;
       } catch (err) {
@@ -2164,6 +2231,26 @@ async function renderCurrentRouteInner({ restoreScroll = true } = {}) {
 
   if (isKidsModeActive() && (page === "podcast" || page === "episode")) {
     navigate("discover", { replace: true });
+    return;
+  }
+
+  /* Entry gate (Ahmed 2026-12-22): no guest browsing. Every route
+     needs a signed-in account (saved/offline session counts) plus
+     acceptance of the current terms version. The intended route —
+     including deep links — is kept and opened after sign-in. */
+  document.body.classList.toggle("is-entry-gate", entryGateNeeded());
+  if (entryGateNeeded()) {
+    if (page !== "login") loginReturnRoute = full || "discover";
+    currentRouteKey = "settings";
+    els.appFooter?.classList.add("hidden");
+    document.body.classList.remove("has-footer", "is-search-page");
+    hideDock();
+    renderLoginPage(els.appView);
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (page === "login") {
+    finishLogin();
     return;
   }
 

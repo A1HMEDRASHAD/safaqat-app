@@ -63,7 +63,6 @@ let ctxRef = null, started = false, state = null;
 let readerOpen = false, lastActivityMs = 0, lastTickMs = 0;
 let podcastPlaying = false, lastPodcast = null, syncTimer = null;
 let lastFlameState = null, lastPublishDate = "";
-const seenPages = new Set();
 
 function locale() {
   try {
@@ -217,9 +216,9 @@ export function computeSummary(s, today = dayKey(), opts = {}) {
   let current = 0;
   let cursor = (active(today) || frozen.has(today)) ? today : shiftDay(today, -1);
   while (active(cursor) || frozen.has(cursor)) { current += 1; cursor = shiftDay(cursor, -1); }
-  if (!current && s.legacy.lastActiveDate >= shiftDay(today, -1)) {
-    current = num(s.legacy.streakDays);
-  }
+  /* Ahmed 2026-12-22 fairness fix: legacy streakDays is history only
+     (best streak); it must never resurrect a dead current streak when
+     yesterday was merely token activity below the threshold. */
   let best = Math.max(num(s.bestStreakDays), current, num(s.legacy.streakDays));
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const date = shiftDay(today, i - 6);
@@ -285,14 +284,39 @@ export function reconcileStreak(s, today = dayKey()) {
   if (s.freezesAvailable == null) s.freezesAvailable = 1;
   const thresholdSec = ([3, 5, 10, 20].includes(Number(s.streakThresholdMin)) ? Number(s.streakThresholdMin) : 3) * 60;
   const active = (key) => { const d = s.days?.[key]; return d && ((num(d.readingSec) + num(d.podcastSec)) >= thresholdSec || num(d.pages) >= 5); };
-  const yesterday = shiftDay(today, -1);
-  if (!active(yesterday) && !s.frozenDays.includes(yesterday)
-      && (active(shiftDay(today, -2)) || s.frozenDays.includes(shiftDay(today, -2)))
-      && num(s.freezesAvailable) > 0) {
-    s.frozenDays.push(yesterday);
-    s.freezesAvailable = num(s.freezesAvailable) - 1;
+  /* Fairness fix: settle EVERY missed day since the last active/frozen
+     day, consuming one freeze per missed day while available — a
+     two-day absence with two freezes keeps the streak even though
+     settlement never ran while away. No freeze is spent before the
+     first ever active day, and none for today (still in progress). */
+  const frozenSet = new Set(s.frozenDays);
+  let lastAlive = "";
+  for (const key of Object.keys(s.days || {})) {
+    if (key < today && active(key) && key > lastAlive) lastAlive = key;
+  }
+  for (const key of frozenSet) {
+    if (key < today && key > lastAlive) lastAlive = key;
+  }
+  let streakBroken = false;
+  if (lastAlive) {
+    let cursor = shiftDay(lastAlive, 1);
+    while (cursor < today) {
+      if (!active(cursor) && !frozenSet.has(cursor)) {
+        if (num(s.freezesAvailable) > 0) {
+          s.frozenDays.push(cursor);
+          frozenSet.add(cursor);
+          s.freezesAvailable = num(s.freezesAvailable) - 1;
+        } else { streakBroken = true; break; } /* later days need no freeze */
+      }
+      cursor = shiftDay(cursor, 1);
+    }
   }
   const summary = computeSummary(s, today);
+  /* Fairness fix: when the streak has actually broken, milestones
+     reset so reaching 7/14/… again earns a freeze again. */
+  if ((streakBroken || summary.currentStreakDays === 0) && s.freezeMilestones.length) {
+    s.freezeMilestones = [];
+  }
   const milestone = Math.floor(summary.currentStreakDays / 7) * 7;
   if (milestone >= 7 && !s.freezeMilestones.includes(milestone)) {
     s.freezeMilestones.push(milestone);
@@ -680,10 +704,15 @@ export const StatsEngine = {
       const page = num(d?.page || d?.currentPage);
       const id = String(d?.bookId || d?.id || "");
       if (id && page) {
+        /* Fairness fix: counted pages persist in today's own state,
+           not session memory — restarting the app and re-flipping the
+           same pages cannot re-earn the daily minimum/points. */
+        const day = dayOf(state, dayKey());
+        if (!Array.isArray(day.seenPageKeys)) day.seenPageKeys = [];
         const key = `${id}:${page}`;
-        if (!seenPages.has(key)) {
-          seenPages.add(key);
-          const day = dayOf(state, dayKey());
+        if (!day.seenPageKeys.includes(key)) {
+          day.seenPageKeys.push(key);
+          if (day.seenPageKeys.length > 2000) day.seenPageKeys = day.seenPageKeys.slice(-2000);
           day.pages = num(day.pages) + 1;
           state.totalPages = num(state.totalPages) + 1;
         }

@@ -2327,3 +2327,21 @@ button[aria-pressed="true"] svg{fill:currentColor}
   border: 1px solid var(--border-strong);
 }
 .auth-reset-btn { align-self: center; min-height: 44px; padding: 8px 18px; }
+
+/* بوابة الدخول: حساب + موافقة الشروط أول دخول، بلا ضيف */
+body.is-entry-gate #app-header,
+body.is-entry-gate #morphing-dock,
+body.is-entry-gate #app-footer,
+body.is-entry-gate #offline-banner { display: none !important; }
+.auth-terms-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 14px 16px; border-radius: 16px; cursor: pointer;
+  background: var(--sfq-surface-raised, var(--bg-surface-solid));
+  border: 1px solid var(--border-hairline);
+  font-size: 0.95rem; line-height: 1.8; color: var(--text-secondary);
+}
+.auth-terms-row input[type="checkbox"] {
+  width: 22px; height: 22px; margin-top: 3px; flex: 0 0 auto;
+  accent-color: var(--crimson-primary, #c4324b); cursor: pointer;
+}
+.auth-terms-link { font: inherit; font-weight: 800; color: var(--crimson-primary, #c4324b); padding: 0; }

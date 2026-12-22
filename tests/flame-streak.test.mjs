@@ -15,6 +15,6 @@ test("flame merged into stats, home icon chip only", () => {
   assert.match(src, /pointsToday/);
 });
 test("freeze auto-protects a missed yesterday and milestone earns freeze", () => {
-  assert.match(src, /s\.frozenDays\.push\(yesterday\)/);
+  assert.match(src, /s\.frozenDays\.push\(cursor\)/);
   assert.match(src, /Math\.floor\(summary\.currentStreakDays \/ 7\)/);
 });
