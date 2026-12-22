@@ -646,6 +646,7 @@ import com.safaqatkitabiya.saad.MainActivity;
 import com.safaqatkitabiya.saad.R;
 
 import org.json.JSONArray;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -1848,6 +1849,107 @@ public final class SaadReminderScheduler {
             .build();
         wm.enqueueUniqueWork(UNIQUE_DAILY, ExistingWorkPolicy.REPLACE, req);
     }
+    /* Per-book reminders: each book has its own daily chain. Config is
+       a JSON array stored by the web layer; work names are tracked so
+       removed books are cancelled, never left firing. */
+    public static String bookWorkName(String bookId) {
+        return "saad_book_reminder_" + Integer.toHexString(String.valueOf(bookId).hashCode());
+    }
+    public static JSONArray bookReminders(Context ctx) {
+        try { return new JSONArray(prefs(ctx).getString("bookRemindersJson", "[]")); }
+        catch (Exception e) { return new JSONArray(); }
+    }
+    public static JSONObject bookReminder(Context ctx, String bookId) {
+        JSONArray arr = bookReminders(ctx);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && String.valueOf(bookId).equals(o.optString("bookId", ""))) return o;
+        }
+        return null;
+    }
+    public static void markBookReadToday(Context ctx, String bookId) {
+        if (bookId == null || bookId.trim().isEmpty()) return;
+        prefs(ctx).edit()
+            .putInt("lastReadBookDay_" + Integer.toHexString(bookId.hashCode()), todayKey())
+            .apply();
+    }
+    public static boolean bookReadToday(Context ctx, String bookId) {
+        return prefs(ctx).getInt(
+            "lastReadBookDay_" + Integer.toHexString(String.valueOf(bookId).hashCode()), 0)
+            == todayKey();
+    }
+    public static void scheduleBookReminders(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        WorkManager wm = WorkManager.getInstance(ctx);
+        JSONArray arr = bookReminders(ctx);
+        // Cancel only chains whose book was removed/disabled; live chains
+        // are REPLACE-rescheduled below with the same target time.
+        java.util.HashSet<String> liveNames = new java.util.HashSet<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && o.optBoolean("enabled", true) && !o.optString("bookId", "").isEmpty())
+                liveNames.add(bookWorkName(o.optString("bookId", "")));
+        }
+        String previous = p.getString("bookReminderWorkNames", "");
+        if (previous != null && !previous.isEmpty()) {
+            for (String name : previous.split(",")) {
+                String n = name.trim();
+                if (!n.isEmpty() && !liveNames.contains(n)) wm.cancelUniqueWork(n);
+            }
+        }
+        StringBuilder names = new StringBuilder();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !o.optBoolean("enabled", true)) continue;
+            String bookId = o.optString("bookId", "");
+            if (bookId.isEmpty()) continue;
+            int hour = Math.max(0, Math.min(23, o.optInt("hour", 21)));
+            int minute = Math.max(0, Math.min(59, o.optInt("minute", 0)));
+            String days = o.optString("daysOfWeek", "0,1,2,3,4,5,6");
+            Calendar next = Calendar.getInstance();
+            next.set(Calendar.HOUR_OF_DAY, hour);
+            next.set(Calendar.MINUTE, minute);
+            next.set(Calendar.SECOND, 0);
+            next.set(Calendar.MILLISECOND, 0);
+            for (int d = 0; d < 8; d++) {
+                int jsDay = next.get(Calendar.DAY_OF_WEEK) - 1;
+                if (next.getTimeInMillis() > now + 60_000L && dayAllowed(days, jsDay)) break;
+                next.add(Calendar.DAY_OF_YEAR, 1);
+            }
+            long delay = Math.max(60_000L, next.getTimeInMillis() - now);
+            String name = bookWorkName(bookId);
+            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadReminderWorker.class)
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setInputData(new Data.Builder()
+                    .putBoolean("snooze", false)
+                    .putString("bookId", bookId)
+                    .putString("bookTitle", o.optString("title", ""))
+                    .putString("origin", o.optString("origin", "safaqat_cloud"))
+                    .build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(name)
+                .build();
+            wm.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, req);
+            if (names.length() > 0) names.append(",");
+            names.append(name);
+        }
+        p.edit().putString("bookReminderWorkNames", names.toString()).apply();
+    }
+    public static void snoozeBook30(Context ctx, String bookId, String bookTitle, String origin) {
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadReminderWorker.class)
+            .setInitialDelay(30, TimeUnit.MINUTES)
+            .setInputData(new Data.Builder()
+                .putBoolean("snooze", true)
+                .putString("bookId", bookId == null ? "" : bookId)
+                .putString("bookTitle", bookTitle == null ? "" : bookTitle)
+                .putString("origin", origin == null ? "safaqat_cloud" : origin)
+                .build())
+            .addTag(bookWorkName(bookId) + "_snooze")
+            .build();
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            bookWorkName(bookId) + "_snooze", ExistingWorkPolicy.REPLACE, req);
+    }
     public static void snooze30(Context ctx) {
         OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(SaadReminderWorker.class)
             .setInitialDelay(30, TimeUnit.MINUTES)
@@ -1896,8 +1998,11 @@ public class SaadReminderWorker extends Worker {
         Context ctx = getApplicationContext();
         SaadNotificationChannels.ensure(ctx);
         boolean snooze = getInputData().getBoolean("snooze", false);
+        String bookId = getInputData().getString("bookId");
+        boolean perBook = bookId != null && !bookId.isEmpty();
         SharedPreferences p = SaadReminderScheduler.prefs(ctx);
         try {
+            if (perBook) return doBookWork(ctx, snooze, bookId);
             if (!p.getBoolean("enabled", false)) return Result.success();
             if (!snooze) {
                 String days = p.getString("daysOfWeek", "0,1,2,3,4,5,6");
@@ -1950,6 +2055,72 @@ public class SaadReminderWorker extends Worker {
         }
         return Result.success();
     }
+
+    /* Per-book reminder: fires only while that book's reminder stays
+       enabled, honours its days and skip-if-read-this-book-today, and
+       tapping opens the book itself. */
+    private Result doBookWork(Context ctx, boolean snooze, String bookId) {
+        try {
+            org.json.JSONObject cfg = SaadReminderScheduler.bookReminder(ctx, bookId);
+            if (cfg == null || !cfg.optBoolean("enabled", true)) return Result.success();
+            String title = cfg.optString("title", getInputData().getString("bookTitle"));
+            String origin = cfg.optString("origin", "safaqat_cloud");
+            if (!snooze) {
+                String days = cfg.optString("daysOfWeek", "0,1,2,3,4,5,6");
+                int jsDay = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1;
+                boolean allowed = days.trim().isEmpty();
+                if (!allowed) {
+                    for (String d : days.split(",")) {
+                        try { if (Integer.parseInt(d.trim()) == jsDay) { allowed = true; break; } }
+                        catch (Exception ignored) {}
+                    }
+                }
+                boolean skip = cfg.optBoolean("skipIfReadToday", true)
+                    && SaadReminderScheduler.bookReadToday(ctx, bookId);
+                if (!allowed || skip) return Result.success();
+            }
+            String text = title == null || title.trim().isEmpty()
+                ? ctx.getString(R.string.saad_reminder_text)
+                : ctx.getString(R.string.saad_reminder_text_book, title.trim());
+            String route = "local_device".equals(origin)
+                ? "saad://local-book/" + Uri.encode(bookId)
+                : "saad://book/" + Uri.encode(bookId);
+            Intent open = new Intent(ctx, MainActivity.class);
+            open.setAction(Intent.ACTION_VIEW);
+            open.setData(Uri.parse(route));
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int base = 9400 + (Math.abs(bookId.hashCode()) % 400);
+            PendingIntent content = PendingIntent.getActivity(ctx, base, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent snoozeIntent = new Intent(ctx, SaadReminderActionReceiver.class);
+            snoozeIntent.setAction(SaadReminderActionReceiver.ACTION_SNOOZE);
+            snoozeIntent.putExtra("bookId", bookId);
+            snoozeIntent.putExtra("bookTitle", title == null ? "" : title);
+            snoozeIntent.putExtra("origin", origin);
+            snoozeIntent.setData(Uri.parse("saad://reminder-snooze/" + Uri.encode(bookId)));
+            PendingIntent snoozePi = PendingIntent.getBroadcast(ctx, base + 400, snoozeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new NotificationCompat.Builder(ctx, SaadNotificationChannels.REMINDERS)
+                .setSmallIcon(R.drawable.ic_stat_saad_reminder)
+                .setContentTitle(ctx.getString(R.string.saad_reminder_title))
+                .setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(content)
+                .setAutoCancel(true)
+                .addAction(0, ctx.getString(R.string.saad_reminder_continue), content)
+                .addAction(0, ctx.getString(R.string.saad_reminder_snooze), snoozePi)
+                .build();
+            NotificationManager nm =
+                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(8400 + (Math.abs(bookId.hashCode()) % 400), n);
+        } catch (Exception ignored) {
+        } finally {
+            if (!snooze) {
+                try { SaadReminderScheduler.scheduleBookReminders(ctx); } catch (Exception ignored) {}
+            }
+        }
+        return Result.success();
+    }
 }
 `;
   fs.writeFileSync(path.join(remDir, "SaadReminderWorker.java"), reminderWorker, "utf8");
@@ -1974,7 +2145,18 @@ public class SaadReminderActionReceiver extends BroadcastReceiver {
                 (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(9300);
         } catch (Exception ignored) {}
-        SaadReminderScheduler.snooze30(ctx);
+        String bookId = intent.getStringExtra("bookId");
+        if (bookId != null && !bookId.isEmpty()) {
+            try {
+                NotificationManager nm =
+                    (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(8400 + (Math.abs(bookId.hashCode()) % 400));
+            } catch (Exception ignored) {}
+            SaadReminderScheduler.snoozeBook30(ctx, bookId,
+                intent.getStringExtra("bookTitle"), intent.getStringExtra("origin"));
+        } else {
+            SaadReminderScheduler.snooze30(ctx);
+        }
     }
 }
 `;
@@ -6888,7 +7070,31 @@ public class SaadNativePlugin extends Plugin {
     }
     @PluginMethod public void reminderMarkReadToday(PluginCall call) {
         SaadReminderScheduler.markReadToday(getContext(), call.getString("lastBookTitle", ""));
+        SaadReminderScheduler.markBookReadToday(getContext(), call.getString("bookId", ""));
         JSObject r = new JSObject(); r.put("marked", true); call.resolve(r);
+    }
+    @PluginMethod public void bookRemindersSetConfig(PluginCall call) {
+        try {
+            SaadNotificationChannels.ensure(getContext());
+            String json = call.getString("remindersJson", "[]");
+            // Validate before storing so a bad payload never wipes chains.
+            new org.json.JSONArray(json == null ? "[]" : json);
+            SaadReminderScheduler.prefs(getContext()).edit()
+                .putString("bookRemindersJson", json == null ? "[]" : json).apply();
+            SaadReminderScheduler.scheduleBookReminders(getContext());
+            JSObject r = new JSObject();
+            r.put("remindersJson", SaadReminderScheduler.prefs(getContext())
+                .getString("bookRemindersJson", "[]"));
+            call.resolve(r);
+        } catch (Exception ex) { call.reject("book reminders failed: " + ex.getMessage()); }
+    }
+    @PluginMethod public void bookRemindersGetConfig(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("remindersJson", SaadReminderScheduler.prefs(getContext())
+                .getString("bookRemindersJson", "[]"));
+            call.resolve(r);
+        } catch (Exception e) { call.reject("book reminders failed: " + e.getMessage()); }
     }
     @PluginMethod public void notificationsGetPermissionState(PluginCall call) {
         JSObject r = new JSObject();

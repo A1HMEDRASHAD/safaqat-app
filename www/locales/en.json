@@ -4,7 +4,7 @@
     "dir": "ltr",
     "source": "SAAD UI sweep step 1",
     "named_keys": 38,
-    "phrase_keys": 3546
+    "phrase_keys": 3797
   },
   "named": {
     "settings.language": "Interface language",
@@ -3859,6 +3859,24 @@
     "اعرض": "show",
     "دون انترنت": "offline",
     "هذا الاسبوع": "this week",
-    "هذا الشهر": "this month"
+    "هذا الشهر": "this month",
+    "ذكّرني بقراءة هذا الكتاب": "Remind me to read this book",
+    "تذكير قراءة هذا الكتاب": "Reminder for this book",
+    "تذكيرات كتبي": "My book reminders",
+    "كل يوم": "Every day",
+    "أيام التذكير": "Reminder days",
+    "تخطّي التذكير إذا قرأت هذا الكتاب اليوم": "Skip if I read this book today",
+    "حفظ التذكير": "Save reminder",
+    "حذف التذكير": "Delete reminder",
+    "حُفظ تذكير هذا الكتاب": "Book reminder saved",
+    "حُذف تذكير هذا الكتاب": "Book reminder deleted",
+    "الأحد": "Sunday",
+    "الاثنين": "Monday",
+    "الثلاثاء": "Tuesday",
+    "الأربعاء": "Wednesday",
+    "الخميس": "Thursday",
+    "الجمعة": "Friday",
+    "السبت": "Saturday",
+    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "No per-book reminders yet. Open any book and tap the bell."
   }
 }

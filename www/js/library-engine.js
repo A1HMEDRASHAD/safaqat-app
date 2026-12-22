@@ -23,6 +23,7 @@ import {
 import { haptic, ShareBridge } from "./native-bridge.js";
 import { shareContent, sha256Hex, validateBookMagic, MSG as GATEWAY_MSG } from "./modules/file-gateways.js";
 import { NativeAndroidBridge } from "./core/native-bridge.js";
+import { openBookReminderSheet, getBookReminder } from "./modules/downloads-reminders-storage.js";
 
 const PDFJS_VERSION = "4.4.168";
 const PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
@@ -1634,6 +1635,9 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
               <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-studio-later" aria-label="القراءة لاحقاً">
                 <i data-lucide="bookmark"></i>
               </button>
+              <button type="button" class="icon-btn ${getBookReminder(lb.id) ? "active" : ""}" id="btn-studio-reminder" aria-label="ذكّرني بقراءة هذا الكتاب" aria-pressed="${Boolean(getBookReminder(lb.id))}">
+                <i data-lucide="bell-ring"></i>
+              </button>
               <button type="button" class="icon-btn" id="btn-studio-share" aria-label="مشاركة بالبيانات المحدثة" title="مشاركة بالبيانات المحدثة">
                 <i data-lucide="share-2"></i>
               </button>
@@ -1840,7 +1844,14 @@ export async function renderLocalBookDetail(container, ctx, localBookId) {
     ctx.showToast(added ? "أُضيف إلى القراءة لاحقاً." : "أُزيل من القراءة لاحقاً.", "success", 1800);
   });
 
-  container.querySelector("#btn-studio-share")?.addEventListener("click", shareWithUpdatedMeta);
+    container.querySelector("#btn-studio-reminder")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    openBookReminderSheet({ id: lb.id, title: lb.title || cleanFileTitle(lb.fileName), origin: "local_device" }, ctx, (entry) => {
+      btn.classList.toggle("active", Boolean(entry));
+      btn.setAttribute("aria-pressed", String(Boolean(entry)));
+    });
+  });
+container.querySelector("#btn-studio-share")?.addEventListener("click", shareWithUpdatedMeta);
   container.querySelector("#btn-share-updated-file")?.addEventListener("click", shareWithUpdatedMeta);
   container.querySelector("#btn-studio-delete-book")?.addEventListener("click", handleDeleteLocalBook);
 

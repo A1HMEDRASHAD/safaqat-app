@@ -4,7 +4,7 @@
     "dir": "ltr",
     "source": "SAAD UI sweep step 2 (Turkish)",
     "named_keys": 38,
-    "phrase_keys": 3546
+    "phrase_keys": 3797
   },
   "named": {
     "settings.language": "Arayüz dili",
@@ -3859,6 +3859,24 @@
     "اعرض": "göster",
     "دون انترنت": "çevrimdışı",
     "هذا الاسبوع": "bu hafta",
-    "هذا الشهر": "bu ay"
+    "هذا الشهر": "bu ay",
+    "ذكّرني بقراءة هذا الكتاب": "Bu kitabı okumamı hatırlat",
+    "تذكير قراءة هذا الكتاب": "Bu kitap için hatırlatma",
+    "تذكيرات كتبي": "Kitap hatırlatmalarım",
+    "كل يوم": "Her gün",
+    "أيام التذكير": "Hatırlatma günleri",
+    "تخطّي التذكير إذا قرأت هذا الكتاب اليوم": "Bugün bu kitabı okuduysam atla",
+    "حفظ التذكير": "Hatırlatmayı kaydet",
+    "حذف التذكير": "Hatırlatmayı sil",
+    "حُفظ تذكير هذا الكتاب": "Kitap hatırlatması kaydedildi",
+    "حُذف تذكير هذا الكتاب": "Kitap hatırlatması silindi",
+    "الأحد": "Pazar",
+    "الاثنين": "Pazartesi",
+    "الثلاثاء": "Salı",
+    "الأربعاء": "Çarşamba",
+    "الخميس": "Perşembe",
+    "الجمعة": "Cuma",
+    "السبت": "Cumartesi",
+    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "Henüz kitaba özel hatırlatma yok. Bir kitap açıp zile dokunun."
   }
 }

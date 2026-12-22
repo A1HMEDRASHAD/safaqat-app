@@ -53,6 +53,7 @@ import { haptic, ShareBridge } from "./native-bridge.js";
 import { saadShareUrl } from "./deep-link-url.js";
 import { shareContent } from "./modules/file-gateways.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
+import { openBookReminderSheet, getBookReminder } from "./modules/downloads-reminders-storage.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -1702,6 +1703,9 @@ export async function renderBookDetail(container, ctx, bookId) {
             <button type="button" class="icon-btn ${isLater ? "active" : ""}" id="btn-detail-later" aria-label="القراءة لاحقاً" aria-pressed="${isLater}">
               <i data-lucide="bookmark"></i>
             </button>
+            <button type="button" class="icon-btn ${getBookReminder(book.id) ? "active" : ""}" id="btn-detail-reminder" aria-label="ذكّرني بقراءة هذا الكتاب" aria-pressed="${Boolean(getBookReminder(book.id))}">
+              <i data-lucide="bell-ring"></i>
+            </button>
             <button type="button" class="icon-btn" id="btn-detail-shelf" aria-label="إضافة لرف">
               <i data-lucide="folder-plus"></i>
             </button>
@@ -1853,6 +1857,14 @@ export async function renderBookDetail(container, ctx, bookId) {
     const added = await toggleReadLaterBook(book.id);
     btn.classList.toggle("active", added); btn.setAttribute("aria-pressed", added);
     ctx.showToast(added ? "أُضيف إلى قائمة القراءة لاحقاً." : "أُزيل من قائمة القراءة لاحقاً.", "success", 1800);
+  });
+
+  container.querySelector("#btn-detail-reminder")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    openBookReminderSheet({ id: book.id, title: book.title, origin: "safaqat_cloud" }, ctx, (entry) => {
+      btn.classList.toggle("active", Boolean(entry));
+      btn.setAttribute("aria-pressed", String(Boolean(entry)));
+    });
   });
 
   container.querySelector("#btn-detail-shelf")?.addEventListener("click", () => {
