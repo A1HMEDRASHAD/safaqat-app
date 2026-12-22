@@ -589,7 +589,7 @@ export function restoreMainDock(activeTab = currentRouteKey) {
   if (!kids) {
     items.push({
       id: "podcast",
-      icon: "headphones",
+      icon: "podcast",
       label: "بودكاست",
       onClick: () => navigate("podcast")
     });
@@ -1750,7 +1750,7 @@ function renderSmartSearchResults() {
             </button>
             ${!kids ? `
               <button type="button" class="search-quick-tile" data-saad-quick="podcast">
-                <span class="search-quick-icon"><i data-lucide="headphones"></i></span>
+                <span class="search-quick-icon"><i data-lucide="podcast"></i></span>
                 <span class="search-quick-copy"><strong>البودكاست</strong><small>حلقات واشتراكات</small></span>
               </button>
             ` : ""}

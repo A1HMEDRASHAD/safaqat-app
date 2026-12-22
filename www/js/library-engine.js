@@ -1046,7 +1046,7 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
         <section style="display:flex;flex-direction:column;gap:10px;">
           <div class="section-head" style="margin-bottom:0;">
             <div class="section-title-group">
-              <i data-lucide="headphones" class="section-title-icon"></i>
+              <i data-lucide="podcast" class="section-title-icon"></i>
               <h2 class="section-title">حلقات بودكاست محفوظة (${visibleEps.length})</h2>
             </div>
           </div>
@@ -1055,7 +1055,7 @@ function renderOfflineTab(slot, offlineBooks, offlineEpisodes, cloudById, ctx, r
               (ep) => `
             <article class="offline-item-card" data-open-off-ep="${ctx.escapeHtml(ep.episodeId)}">
               <div class="offline-item-thumb" style="height:56px;width:56px;">
-                ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
+                ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}
               </div>
               <div class="offline-item-body">
                 <strong class="dir-auto">${ctx.escapeHtml(ep.title)}</strong>
@@ -1249,7 +1249,7 @@ function renderMarksTab(slot, cloudById, localById, ctx, refreshView) {
           !isKidsModeActive()
             ? `
           <button type="button" class="filter-chip chip-compact ${libState.marksFilter === "audio_moment" ? "active" : ""}" data-mf="audio_moment">
-            <i data-lucide="headphones"></i>
+            <i data-lucide="podcast"></i>
             <span>اللحظات الصوتية</span>
           </button>
         `
@@ -1272,7 +1272,7 @@ function renderMarksTab(slot, cloudById, localById, ctx, refreshView) {
             .map((m) => {
               const isAudio = m.kind === "audio_moment";
               const tone = isAudio ? "tone-audio" : `tone-${m.color || "amber"}`;
-              const iconName = isAudio ? "headphones" : m.kind === "highlight" ? "highlighter" : m.icon || "bookmark";
+              const iconName = isAudio ? "podcast" : m.kind === "highlight" ? "highlighter" : m.icon || "bookmark";
               const whereLabel = isAudio
                 ? `الدقيقة ${formatAudioStamp(m.timestampSec)}`
                 : `صفحة ${m.page || 1}${m.chapterTitle ? ` • ${m.chapterTitle}` : ""}`;

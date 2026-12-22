@@ -217,7 +217,7 @@ function buildPersonalizedRows(books) {
         rows.push({
           id: "because_you_listened",
           title: PreferencesEngine.tr("prefs.because_listened_title", { title: taste.listenAnchor.title }),
-          icon: "headphones",
+          icon: "podcast",
           books: listenMatches
         });
       }
@@ -814,11 +814,11 @@ function renderResumeHeroHtml(books, ctx) {
             ${
               podProg.artwork
                 ? `<img src="${ctx.escapeHtml(podProg.artwork)}" alt="${ctx.escapeHtml(podProg.episodeTitle)}" loading="lazy" decoding="async" />`
-                : `<div class="quick-peek-fallback"><i data-lucide="headphones"></i></div>`
+                : `<div class="quick-peek-fallback"><i data-lucide="podcast"></i></div>`
             }
           </div>
           <div class="resume-body">
-            <span class="resume-kicker"><i data-lucide="headphones"></i><span>واصل الاستماع</span></span>
+            <span class="resume-kicker"><i data-lucide="podcast"></i><span>واصل الاستماع</span></span>
             <h2 class="resume-title dir-auto">${ctx.escapeHtml(podProg.episodeTitle)}</h2>
             <p class="resume-meta">${ctx.escapeHtml(podProg.podcastTitle || "بودكاست")} • ${pct}%</p>
             <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>

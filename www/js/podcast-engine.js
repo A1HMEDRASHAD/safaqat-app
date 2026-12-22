@@ -1208,7 +1208,7 @@ function openCommutePickerSheet(ctx) {
         (ep, idx) => `
       <div class="commute-result-card" data-cm-play="${idx}">
         <div class="offline-item-thumb" style="width:52px;height:52px;">
-          ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
+          ${ep.artwork ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}
         </div>
         <div style="flex:1;min-width:0;">
           <strong class="dir-auto" style="font-size:0.88rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -1276,7 +1276,7 @@ function openListeningHistorySheet(ctx, onChanged) {
             return `
               <div class="commute-result-card" data-hist-play="${idx}">
                 <div class="offline-item-thumb" style="width:50px;height:50px;">
-                  ${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="headphones"></i>`}
+                  ${item.artwork ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" decoding="async" />` : `<i data-lucide="podcast"></i>`}
                 </div>
                 <div style="flex:1;min-width:0;">
                   <strong class="dir-auto" style="font-size:0.86rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -1652,7 +1652,7 @@ function renderRecentListeningRailHtml(ctx) {
                     ${
                       item.artwork
                         ? `<img src="${ctx.escapeHtml(item.artwork)}" alt="" loading="lazy" />`
-                        : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
+                        : `<div class="podcast-art-fallback"><i data-lucide="podcast"></i></div>`
                     }
                     ${
                       isThis && isPlaying
@@ -1707,7 +1707,7 @@ function renderPodcastCardHtml(show, ctx) {
         ${
           show.artwork
             ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="${ctx.escapeHtml(show.title)}" loading="lazy" decoding="async" />`
-            : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
+            : `<div class="podcast-art-fallback"><i data-lucide="podcast"></i></div>`
         }
         <button
           type="button"
@@ -2188,7 +2188,7 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
     if (subs.length === 0) {
       bodySlot.innerHTML = `
         <div class="empty-state-card glass-surface">
-          <div class="empty-state-icon"><i data-lucide="headphones"></i></div>
+          <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
           <h3 class="empty-state-title">لا توجد اشتراكات بودكاست بعد</h3>
           <p class="empty-state-desc">تصفح البرامج العربية والعالمية أو أضف رابط RSS مخصصاً لتظهر هنا ومتزامنة عبر أجهزتك.</p>
           <button type="button" class="btn btn-primary" id="btn-pod-go-explore">
@@ -2669,7 +2669,7 @@ async function renderPodcastTabBody(bodySlot, ctx, offlineEps, offlineIds, parti
     if (shows.length === 0) {
       gridSlot.innerHTML = `
         <div class="empty-state-card glass-surface">
-          <div class="empty-state-icon"><i data-lucide="radio"></i></div>
+          <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
           <h3 class="empty-state-title">لا تتوفر نتائج لهذا التصنيف حالياً</h3>
           <p class="empty-state-desc">جرّب البحث المباشر عن اسم البرنامج الذي تتابعه.</p>
         </div>
@@ -2766,7 +2766,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
   if (!baseShow) {
     container.innerHTML = `
       <div class="empty-state-card glass-surface">
-        <div class="empty-state-icon"><i data-lucide="radio"></i></div>
+        <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
         <h2 class="empty-state-title">البرنامج غير متوفر</h2>
         <p class="empty-state-desc">تعذر العثور على بيانات هذا البودكاست حالياً.</p>
         <button type="button" class="btn btn-primary" id="btn-show-back">العودة للبودكاست</button>
@@ -2901,7 +2901,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
                 ${
                   show.artwork
                     ? `<img src="${ctx.escapeHtml(show.artwork)}" alt="${ctx.escapeHtml(show.title)}" decoding="async" />`
-                    : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
+                    : `<div class="podcast-art-fallback"><i data-lucide="podcast"></i></div>`
                 }
               </div>
               <div class="podcast-show-meta">
@@ -3193,7 +3193,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
     ]);
     container.innerHTML = `
       <div class="empty-state-card glass-surface">
-        <div class="empty-state-icon"><i data-lucide="disc-3"></i></div>
+        <div class="empty-state-icon"><i data-lucide="podcast"></i></div>
         <h2 class="empty-state-title">الحلقة غير متوفرة</h2>
         <p class="empty-state-desc">افتح البرنامج من دليل البودكاست لعرض أحدث الحلقات.</p>
         <button type="button" class="btn btn-primary" id="btn-ep-back-home">العودة للبودكاست</button>
@@ -3342,7 +3342,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
                   ${
                     ep.artwork
                       ? `<img src="${ctx.escapeHtml(ep.artwork)}" alt="${ctx.escapeHtml(ep.title)}" decoding="async" />`
-                      : `<div class="podcast-art-fallback" style="width:100%;height:100%;"><i data-lucide="disc-3"></i></div>`
+                      : `<div class="podcast-art-fallback" style="width:100%;height:100%;"><i data-lucide="podcast"></i></div>`
                   }
                 </div>
                 <span class="pod-cd-hole" aria-hidden="true"></span>
@@ -3354,7 +3354,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
                 ${
                   ep.podcastId
                     ? `<button type="button" class="btn btn-sm btn-ghost pod-interactive-btn" id="btn-ep-open-show">
-                        <i data-lucide="radio"></i>
+                        <i data-lucide="podcast"></i>
                         <span>${ctx.escapeHtml(ep.podcastTitle || "البرنامج")}</span>
                       </button>
                       <button type="button" class="btn btn-sm ${isSub ? "btn-soft" : "btn-primary"} pod-interactive-btn" id="btn-ep-sub-toggle">

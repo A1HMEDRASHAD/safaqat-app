@@ -1851,7 +1851,7 @@ class PodcastPlayerEngine {
             ${
               ep.artwork
                 ? `<img src="${this.ctx.escapeHtml(ep.artwork)}" alt="${this.ctx.escapeHtml(ep.title)}" />`
-                : `<div class="podcast-art-fallback"><i data-lucide="headphones"></i></div>`
+                : `<div class="podcast-art-fallback"><i data-lucide="podcast"></i></div>`
             }
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;max-width:100%;">

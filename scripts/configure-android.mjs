@@ -4450,8 +4450,14 @@ ${[0, 1, 2, 3, 4, 5, 6].map(barCol).join("\n")}
 `;
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_book.xml"),
     vec("M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM9,4h2v6l-1,-0.75L9,10z"), "utf8");
-  fs.writeFileSync(path.join(drawableDir2, "ic_widget_podcast.xml"),
-    vec("M12,11c1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3 1.34,3 3,3zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zm0,18c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z"), "utf8");
+  fs.writeFileSync(path.join(drawableDir2, "ic_widget_podcast.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="@color/widget_accent" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M16.85,18.58a9,9 0,1 0,-9.7 0"/>
+    <path android:fillColor="#00000000" android:strokeColor="@color/widget_accent" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M8,14a5,5 0,1 1,8 0"/>
+    <path android:fillColor="@color/widget_accent" android:pathData="M12,9.9a1.1,1.1 0,1 0,0.01 0z"/>
+    <path android:fillColor="@color/widget_accent" android:pathData="M13,17a1,1 0,1 0,-2 0l0.5,4.5a0.5,0.5 0,1 0,1 0z"/>
+</vector>
+`, "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_play.xml"), vec("M8,5v14l11,-7z", "#FFF8F4"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_pause.xml"), vec("M6,19h4V5H6v14zM14,5v14h4V5h-4z", "#FFF8F4"), "utf8");
   fs.writeFileSync(path.join(drawableDir2, "ic_widget_rewind.xml"),
@@ -7940,7 +7946,10 @@ function writeAndroidResources() {
     "ic_shortcut_continue_podcast.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#9E1B32" android:pathData="M12,2a10,10 0,1 0,0.01 0z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M12,4.5a5.5,5.5 0,0 1,5.5 5.5v3.2c0,0.9 -0.7,1.6 -1.6,1.6h-0.9v-5.1h1.3a4.3,4.3 0,1 0,-8.6 0h1.3v5.1H8.1c-0.9,0 -1.6,-0.7 -1.6,-1.6V10A5.5,5.5 0,0 1,12 4.5zM10.6,15.5h2.8v1.6c0,0.9 -0.6,1.6 -1.4,1.6s-1.4,-0.7 -1.4,-1.6z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M16.85,18.58a9,9 0,1 0,-9.7 0"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M8,14a5,5 0,1 1,8 0"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,9.9a1.1,1.1 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M13,17a1,1 0,1 0,-2 0l0.5,4.5a0.5,0.5 0,1 0,1 0z"/>
 </vector>
 `,
     "ic_shortcut_library.xml": `<?xml version="1.0" encoding="utf-8"?>
@@ -7957,7 +7966,10 @@ function writeAndroidResources() {
 `,
     "ic_stat_saad_podcast.xml": `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFF" android:pathData="M12,3a5,5 0,0 1,5 5v4a5,5 0,0 1,-10 0V8a5,5 0,0 1,5 -5zM12,5a3,3 0,0 0,-3 3v4a3,3 0,0 0,6 0V8a3,3 0,0 0,-3 -3zM5,11h2v5a5,5 0,0 0,10 0v-5h2v5a7,7 0,0 1,-14 0z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M16.85,18.58a9,9 0,1 0,-9.7 0"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M8,14a5,5 0,1 1,8 0"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,9.9a1.1,1.1 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M13,17a1,1 0,1 0,-2 0l0.5,4.5a0.5,0.5 0,1 0,1 0z"/>
 </vector>
 `,
     "ic_media_rewind_15.xml": `<?xml version="1.0" encoding="utf-8"?>
