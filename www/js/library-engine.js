@@ -53,7 +53,7 @@ async function loadJsZip() {
  * ========================================================================== */
 
 const libState = {
-  mode: "subscription", // subscription (#library) | space (#my-space)
+  mode: "cloud", // cloud (#library: كل كتب السحابة) | space (#my-space: الشخصية)
   subFilter: "all", // all | reading | unread | finished
   activeTab: "reading", // reading | saved | local | offline | shelves | marks
   savedSubTab: "favorites", // favorites | read_later
@@ -552,20 +552,22 @@ function openShelfDetailSheet(shelf, allItemsMap, ctx, onChanged) {
 }
 
 /* ============================================================================
- * 4. «مكتبتي» كتب الاشتراك (#library) و«مساحتي» الشخصية (#my-space)
+ * 4. «مكتبتي» كل كتب السحابة (#library) و«مساحتي» الشخصية (#my-space)
  * ========================================================================== */
 
-/* كتب متاحة بالاشتراك (أو مجانية/مؤلف/طاقم عبر canReadBookFull) — بلا ملفات محلية */
+/* كل كتب السحابة بلا ملفات محلية؛ شارة كل كتاب تقول: مجاني/متاح لاشتراكك/يحتاج اشتراكاً/غير متاح للقراءة */
 function renderSubscriptionHtml(books, ctx) {
   const prog = (b) => Number(Store.readingProgress?.[b.id]?.percent || 0);
   const filters = [
     { id: "all", icon: "layers", label: "الكل" },
+    { id: "readable", icon: "book-open-check", label: "متاح لي" },
     { id: "reading", icon: "book-open-check", label: "أقرؤه حالياً" },
     { id: "unread", icon: "sparkles", label: "لم أبدأه" },
     { id: "finished", icon: "check-circle-2", label: "أنهيته" }
   ];
-  const shown = books.filter((b) =>
-    libState.subFilter === "reading" ? prog(b) > 0 && prog(b) < 100
+  const shown = [...books].sort((a,b)=>(canReadBookFull(b)?1:0)-(canReadBookFull(a)?1:0) || prog(b)-prog(a)).filter((b) =>
+    libState.subFilter === "readable" ? canReadBookFull(b)
+    : libState.subFilter === "reading" ? prog(b) > 0 && prog(b) < 100
     : libState.subFilter === "unread" ? prog(b) === 0
     : libState.subFilter === "finished" ? prog(b) >= 100
     : true);
@@ -584,7 +586,7 @@ function renderSubscriptionHtml(books, ctx) {
         <span class="book-card-author"><span>${ctx.escapeHtml(book.authorName)}</span></span>
         ${pct > 0 ? `<div style="margin-top:4px;"><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>` : ""}
         <div class="book-card-meta">
-          <span class="stat-pill readable-state-pill"><i data-lucide="book-open-check"></i><span>${book.isFree ? "مجاني" : "متاح لاشتراكك"}</span></span>
+          <span class="stat-pill readable-state-pill"><i data-lucide="${canReadBookFull(book) ? "book-open-check" : "lock"}"></i><span>${book.isFree ? "مجاني" : canReadBookFull(book) ? "متاح لاشتراكك" : book.hasEbook === false ? "غير متاح للقراءة" : "يحتاج اشتراكاً"}</span></span>
           <span>${ctx.escapeHtml(book.category || "إصدار")}</span>
         </div>
       </div>
@@ -597,8 +599,8 @@ function renderSubscriptionHtml(books, ctx) {
     ${shown.length ? `<div class="books-grid">${cards}</div>` : `
       <div class="empty-state-card glass-surface">
         <div class="empty-state-icon"><i data-lucide="library"></i></div>
-        <h3 class="empty-state-title">${books.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب متاحة باشتراكك بعد"}</h3>
-        <p class="empty-state-desc">${books.length ? "جرّب تصنيفاً آخر من فلاتر مكتبتي." : "فعّل اشتراكك لتظهر هنا كل الكتب المتاحة لك للقراءة."}</p>
+        <h3 class="empty-state-title">${books.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب في السحابة بعد"}</h3>
+        <p class="empty-state-desc">${books.length ? "جرّب تصنيفاً آخر من فلاتر مكتبتي." : "ستظهر هنا كل كتب الدار السحابية فور توفرها."}</p>
         <button type="button" class="btn btn-primary" id="btn-sub-empty-cta">
           <i data-lucide="${books.length ? "compass" : "crown"}"></i>
           <span>${books.length ? "تصفح اكتشف" : "عرض الاشتراكات والباقات"}</span>
@@ -616,7 +618,7 @@ function bindSubscriptionGrid(container, books, ctx, refreshView) {
 
 
 export async function renderLibrary(container, ctx, params) {
-  libState.mode = "subscription";
+  libState.mode = "cloud";
   return renderLibraryMode(container, ctx, params);
 }
 export async function renderMySpace(container, ctx, params) {
@@ -684,7 +686,7 @@ async function renderLibraryMode(container, ctx, params) {
   ).length;
 
   const isSpace = libState.mode === "space";
-  const subscriptionBooks = visibleCloudBooks.filter((b) => canReadBookFull(b));
+  const subscriptionBooks = visibleCloudBooks; // مكتبتي: كل كتب السحابة، لا المحلية ولا البودكاست
   container.innerHTML = `
     <div class="page-stack">
       <section class="greeting-strip">
@@ -693,7 +695,7 @@ async function renderLibraryMode(container, ctx, params) {
             <h1 class="greeting-title">${isSpace ? "مساحتي" : "مكتبتي"}</h1>
             <p class="greeting-subtitle">${isSpace
               ? "تنزيلاتك وملفات جهازك واقتباساتك وتقدمك — أكمل من حيث توقفت"
-              : "الكتب المتاحة لك باشتراكك، جاهزة للقراءة"}</p>
+              : "كل كتب الدار السحابية — المتاح لاشتراكك أولاً"}</p>
           </div>
           ${isSpace ? `<button type="button" class="btn btn-primary btn-lib-import" id="btn-lib-import-top" aria-label="استيراد من Google Drive أو الجهاز" title="استيراد من Google Drive أو الجهاز">
             <i data-lucide="file-plus-2"></i>
