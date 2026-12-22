@@ -203,3 +203,48 @@ export function buildSmartSuggestions(items, rawQuery, { limit = 7 } = {}) {
   for (const s of terms) { if (out.length >= limit) break; if (!out.includes(s)) out.push(s); }
   return out.slice(0, limit).map(({ text, kind }) => ({ text, kind }));
 }
+
+/* فهم نية البحث العميق: «بودكاست فنجان»، «كتب تاريخ مجانية»،
+   «حلقات اليوم»، «ملفاتي أوفلاين» — يستخرج النوع والفلاتر من كلام
+   المستخدم ويبقي موضوع البحث نظيفاً، مع مرادفات عربية/إنجليزية/تركية. */
+const INTENT_TYPES = [
+  ["podcast", ["بودكاست", "برنامج صوتي", "برامج صوتية", "podcast", "podcasts"]],
+  ["episode", ["حلقة", "حلقات", "episode", "episodes", "bolum", "bölüm"]],
+  ["author", ["كاتب", "كاتبة", "مؤلف", "مؤلفة", "author", "yazar"]],
+  ["local", ["ملفي", "ملفاتي", "مستنداتي", "local file", "my files"]],
+  ["book", ["كتاب", "كتب", "رواية", "روايات", "book", "books", "novel", "kitap", "roman"]]
+];
+const INTENT_STOP = new Set(["ابحث", "عن", "في", "من", "اريد", "أريد", "اعرض", "show", "find", "search", "for", "the", "a"]);
+export function parseSearchIntent(rawQuery) {
+  const original = String(rawQuery || "").trim();
+  let norm = ` ${normalizeSearchText(original)} `;
+  const intent = { query: original, type: null, freeOnly: false, offlineOnly: false, time: null, understood: [] };
+  const consume = (phrase, apply, label) => {
+    const p = normalizeSearchText(phrase);
+    if (p && norm.includes(` ${p} `)) {
+      norm = norm.replace(` ${p} `, " ");
+      apply(); intent.understood.push(label);
+      return true;
+    }
+    return false;
+  };
+  for (const [type, words] of INTENT_TYPES) {
+    if (words.some((w) => consume(w, () => { intent.type = type; }, type))) break;
+  }
+  consume("مجاني", () => { intent.freeOnly = true; }, "free");
+  consume("مجانية", () => { intent.freeOnly = true; }, "free");
+  consume("free", () => { intent.freeOnly = true; }, "free");
+  consume("اوفلاين", () => { intent.offlineOnly = true; }, "offline");
+  consume("دون انترنت", () => { intent.offlineOnly = true; }, "offline");
+  consume("محفوظة", () => { intent.offlineOnly = true; }, "offline");
+  consume("offline", () => { intent.offlineOnly = true; }, "offline");
+  consume("اليوم", () => { intent.time = "today"; }, "today");
+  consume("هذا الاسبوع", () => { intent.time = "week"; }, "week");
+  consume("هذا الشهر", () => { intent.time = "month"; }, "month");
+  const rest = norm.split(" ").filter((w) => w && !INTENT_STOP.has(w));
+  // لا نُفرغ البحث: إن كان كله نية («بودكاست» فقط) يبقى موضوعاً فارغاً
+  // فيعرض القسم كاملاً بدل لا شيء.
+  intent.query = rest.join(" ");
+  intent.understood = [...new Set(intent.understood)];
+  return intent;
+}

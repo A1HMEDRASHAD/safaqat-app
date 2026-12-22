@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { parseSearchIntent } from "../www/js/search-engine.js";
+assert.deepEqual(parseSearchIntent("بودكاست فنجان").type, "podcast");
+assert.equal(parseSearchIntent("بودكاست فنجان").query, "فنجان");
+const b = parseSearchIntent("كتب تاريخ مجانية");
+assert.equal(b.type, "book"); assert.equal(b.freeOnly, true); assert.equal(b.query, "تاريخ");
+assert.equal(parseSearchIntent("حلقات اليوم").time, "today");
+assert.equal(parseSearchIntent("ملفاتي أوفلاين").type, "local");
+assert.equal(parseSearchIntent("تشيكارا").type, null);
+const pod = fs.readFileSync("www/js/podcast-engine.js", "utf8");
+assert.ok(!pod.includes("input-pod-search"), "لا محرك بحث ثانٍ في البودكاست");
+assert.ok(pod.includes('ctx.navigate("search?type=podcast")'), "بوابة للبحث الرسمي");
+const app = fs.readFileSync("www/js/app.js", "utf8");
+assert.ok(app.includes("parseSearchIntent(rawQuery)"));
+console.log("unified-deep-search OK");

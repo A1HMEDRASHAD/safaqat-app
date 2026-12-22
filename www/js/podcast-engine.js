@@ -1948,23 +1948,11 @@ export async function renderPodcastHome(container, ctx, params) {
       <!-- الشريط الأفقي «أكمل الاستماع / آخر ما استمعت إليه» -->
       ${renderRecentListeningRailHtml(ctx)}
 
-      <!-- شريط البحث الحي في دليل البودكاست العربي والعالمي -->
-      <form class="podcast-search-bar" id="form-pod-search">
+      <!-- بحث واحد رسمي: البوابة لصفحة بحث SAAD الموحدة -->
+      <button type="button" class="podcast-search-bar" id="btn-pod-unified-search" style="width:100%;text-align:start;cursor:pointer;">
         <i data-lucide="search" style="width:18px;height:18px;color:var(--text-muted);flex-shrink:0;"></i>
-        <input
-          type="search"
-          id="input-pod-search"
-          placeholder="ابحث عن أي بودكاست عربي أو عالمي (فنجان، ثمانية، أسمار)..."
-          value="${ctx.escapeHtml(podState.searchQuery)}"
-          dir="auto"
-        />
-        ${
-          podState.searchQuery
-            ? `<button type="button" class="search-icon-btn" id="btn-pod-search-clear" aria-label="مسح"><i data-lucide="x"></i></button>`
-            : ""
-        }
-        <button type="submit" class="btn btn-primary btn-sm pod-interactive-btn">بحث</button>
-      </form>
+        <span style="flex:1;color:var(--text-muted);">ابحث عن كتاب، كاتب، بودكاست، أو ملف محلي...</span>
+      </button>
 
       <!-- تبويبات عالم البودكاست -->
       <div class="chips-scroll" role="tablist">
@@ -2038,39 +2026,7 @@ export async function renderPodcastHome(container, ctx, params) {
     });
   });
 
-  container.querySelector("#btn-pod-search-clear")?.addEventListener("click", () => {
-    podState.searchQuery = "";
-    podState.searchResults = [];
-    renderPodcastHome(container, ctx);
-  });
-
-  container.querySelector("#form-pod-search")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const q = container.querySelector("#input-pod-search").value.trim();
-    podState.searchQuery = q;
-    if (!q) {
-      podState.searchResults = [];
-      renderPodcastHome(container, ctx);
-      return;
-    }
-    podState.activeTab = "explore";
-    podState.searching = true;
-    renderPodcastTabBody(container.querySelector("#podcast-tab-body"), ctx, offlineEps, offlineIds, partialMetas, partialMap);
-
-    try {
-      const isArabic = /[\u0600-\u06FF]/.test(q);
-      podState.searchResults = await searchPodcastsLive(q, {
-        country: isArabic ? "SA" : "US",
-        limit: 24
-      });
-    } catch (_) {
-      ctx.showToast("تعذر إتمام البحث في دليل البودكاست حالياً.", "danger");
-      podState.searchResults = [];
-    } finally {
-      podState.searching = false;
-      renderPodcastHome(container, ctx);
-    }
-  });
+  container.querySelector("#btn-pod-unified-search")?.addEventListener("click", () => ctx.navigate("search?type=podcast"));
 
   await renderPodcastTabBody(
     container.querySelector("#podcast-tab-body"),

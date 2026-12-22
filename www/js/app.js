@@ -54,7 +54,7 @@ import {
   updatePreferences
 } from "./core-sync.js";
 import { saadShareUrl } from "./deep-link-url.js";
-import { rankSearchItems, normalizeSearchText, buildSmartSuggestions } from "./search-engine.js";
+import { rankSearchItems, normalizeSearchText, buildSmartSuggestions, parseSearchIntent } from "./search-engine.js";
 import {
   haptic,
   Biometrics,
@@ -1872,16 +1872,26 @@ function renderSmartSearchResults() {
 
   if (isTyping && normQ.length >= 2) saveSaadLastSearchQuery(rawQuery);
   const pool = buildSearchPool();
-  const timeWindowMs = { today: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[searchState.time] || 0;
-  const rankedAll = rankSearchItems(pool, rawQuery, { limit: Math.max(pool.length, 500) }).filter(({ item }) => {
-    if (searchState.freeOnly && !(item.type === "book" && item.isFree)) return false;
-    if (searchState.offlineOnly && !item.isOffline) return false;
+  // فهم عميق: النية من كلام المستخدم نفسه، والفلتر الصريح يغلبها
+  const intent = parseSearchIntent(rawQuery);
+  const effQuery = intent.understood.length ? intent.query : rawQuery;
+  const effFilter = searchState.filter !== "all" ? searchState.filter : (intent.type || "all");
+  const effFree = searchState.freeOnly || intent.freeOnly;
+  const effOffline = searchState.offlineOnly || intent.offlineOnly;
+  const effTime = searchState.time !== "all" ? searchState.time : (intent.time || "all");
+  const timeWindowMs = { today: 86400000, week: 7 * 86400000, month: 30 * 86400000 }[effTime] || 0;
+  const rankedBase = effQuery
+    ? rankSearchItems(pool, effQuery, { limit: Math.max(pool.length, 500) })
+    : pool.filter((item) => effFilter === "all" || item.type === effFilter).map((item) => ({ item, score: 1 }));
+  const rankedAll = rankedBase.filter(({ item }) => {
+    if (effFree && !(item.type === "book" && item.isFree)) return false;
+    if (effOffline && !item.isOffline) return false;
     if (timeWindowMs && !(Number(item.dateMs || 0) >= Date.now() - timeWindowMs)) return false;
     return true;
   });
 
-  scheduleGlobalPodSearch(rawQuery);
-  const gp = globalPodLists(rawQuery, timeWindowMs);
+  scheduleGlobalPodSearch(effQuery || rawQuery);
+  const gp = globalPodLists(effQuery || rawQuery, timeWindowMs);
   const counts = { all: rankedAll.length, book: 0, author: 0, podcast: 0, episode: 0, local: 0 };
   for (const { item } of rankedAll) {
     if (counts[item.type] !== undefined) counts[item.type] += 1;
@@ -1890,9 +1900,9 @@ function renderSmartSearchResults() {
   counts.episode += gp.episodes.length;
   counts.all += gp.shows.length + gp.episodes.length;
 
-  let matched = searchState.filter === "all"
+  let matched = effFilter === "all"
     ? [...rankedAll]
-    : rankedAll.filter(({ item }) => item.type === searchState.filter);
+    : rankedAll.filter(({ item }) => item.type === effFilter);
 
   if (searchState.sort === "newest") {
     matched.sort((a, b) => Number(b.item.dateMs || 0) - Number(a.item.dateMs || 0) || b.score - a.score);
@@ -1904,11 +1914,11 @@ function renderSmartSearchResults() {
     matched.sort((a, b) => Number(b.item.popularity || 0) - Number(a.item.popularity || 0) || b.score - a.score);
   }
 
-  const showSubtools = rankedAll.some(({ item }) => item.type === "book" || item.isOffline) || searchState.freeOnly || searchState.offlineOnly;
+  const showSubtools = rankedAll.some(({ item }) => item.type === "book" || item.isOffline) || effFree || effOffline;
   syncSaadSearchControlsUI(counts, showSubtools);
 
   const visibleMatched = matched.slice(0, searchState.limit);
-  const globalCount = (searchState.filter === "podcast" ? gp.shows.length : searchState.filter === "episode" ? gp.episodes.length : searchState.filter === "all" ? gp.shows.length + gp.episodes.length : 0);
+  const globalCount = (effFilter === "podcast" ? gp.shows.length : effFilter === "episode" ? gp.episodes.length : effFilter === "all" ? gp.shows.length + gp.episodes.length : 0);
   if (countEl) {
     countEl.textContent = matched.length > visibleMatched.length
       ? `عرض ${visibleMatched.length + globalCount} من ${matched.length + globalCount} نتيجة`
@@ -1972,7 +1982,7 @@ function renderSmartSearchResults() {
         <button type="button" class="filter-chip" id="btn-empty-reset-search" style="margin-top:10px;"><i data-lucide="rotate-ccw"></i><span>عرض كل النتائج</span></button>
       </div>
     `;
-  } else if (searchState.filter === "all" && searchState.sort === "relevance") {
+  } else if (effFilter === "all" && searchState.sort === "relevance") {
     const authors = visibleMatched.filter(({ item }) => item.type === "author");
     const books = visibleMatched.filter(({ item }) => item.type === "book");
     const rest = visibleMatched.filter(({ item }) => !["author", "book", "podcast", "episode"].includes(item.type));
@@ -1992,24 +2002,24 @@ function renderSmartSearchResults() {
       ${globalPodSectionHtml(gp)}
       ${rest.length ? `<div class="ss-group-label">نتائج أخرى</div>${rest.map(rowHtml).join("")}` : ""}
     `;
-  } else if (searchState.filter === "author") {
+  } else if (effFilter === "author") {
     bodyHtml = `<div class="ss-group-label">المؤلفون</div><div class="ss-authors ss-grid">${visibleMatched.map(({ item }) => `
       <button type="button" class="ss-author-card ss-focusable" data-result-idx="${idxOf(item)}">
         ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-author-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
         <strong class="dir-auto">${escapeHtml(item.title)}</strong>
         <small>مؤلف لدى الدار</small>
       </button>`).join("")}</div>`;
-  } else if (searchState.filter === "book") {
+  } else if (effFilter === "book") {
     bodyHtml = `<div class="ss-group-label">الكتب</div><div class="ss-books ss-grid">${visibleMatched.map(({ item }) => `
       <button type="button" class="ss-book-card ss-focusable" data-result-idx="${idxOf(item)}">
         ${item.thumb ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" />` : `<span class="ss-book-fallback">${escapeHtml((item.title || "ص").charAt(0))}</span>`}
         <strong class="dir-auto">${escapeHtml(item.title)}</strong>
         <small class="dir-auto">${escapeHtml(item.subtitle)}</small>
       </button>`).join("")}</div>`;
-  } else if (searchState.filter === "podcast" || searchState.filter === "episode") {
+  } else if (effFilter === "podcast" || effFilter === "episode") {
     bodyHtml = `${globalPodSectionHtml(gp)}${visibleMatched.length ? `<div class="ss-group-label">من اشتراكاتك ومحفوظاتك</div><div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>` : ""}`;
   } else {
-    bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>${searchState.filter === "all" ? globalPodSectionHtml(gp) : ""}`;
+    bodyHtml = `<div class="ss-rows-list">${visibleMatched.map(rowHtml).join("")}</div>${effFilter === "all" ? globalPodSectionHtml(gp) : ""}`;
   }
   if (!bodyHtml.trim() && gp.loading) bodyHtml = globalPodSectionHtml(gp);
 
