@@ -5646,11 +5646,12 @@ public class SaadNativePlugin extends Plugin {
         if (a == null) { call.resolve(); return; }
         int enabled = Settings.System.getInt(a.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
         if (enabled == 0) { call.resolve(); return; }
-        int constant;
-        if ("success".equals(style)) constant = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
-        else if ("warning".equals(style)) constant = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
-        else if ("impact_light".equals(style)) constant = HapticFeedbackConstants.VIRTUAL_KEY;
-        else constant = HapticFeedbackConstants.CLOCK_TICK;
+        final int constant = "success".equals(style)
+            ? (Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY)
+            : "warning".equals(style)
+            ? (Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS)
+            : "impact_light".equals(style) ? HapticFeedbackConstants.VIRTUAL_KEY
+            : HapticFeedbackConstants.CLOCK_TICK;
         View decor = a.getWindow().getDecorView();
         a.runOnUiThread(() -> decor.performHapticFeedback(constant));
         call.resolve();
@@ -6924,9 +6925,9 @@ public class SaadNativePlugin extends Plugin {
             call.reject("file too large"); return;
         }
         String rawName = call.getString("fileName", "saad-backup.json");
-        String fileName = new File(rawName == null ? "saad-backup.json" : rawName).getName()
+        String sanitizedName = new File(rawName == null ? "saad-backup.json" : rawName).getName()
             .replaceAll("[^A-Za-z0-9._-]", "_");
-        if (fileName.isEmpty()) fileName = "saad-backup.json";
+        final String fileName = sanitizedName.isEmpty() ? "saad-backup.json" : sanitizedName;
         String mime = call.getString("mimeType", "application/json");
         act.runOnUiThread(() -> {
             try {
