@@ -3877,8 +3877,7 @@
     "الخميس": "Thursday",
     "الجمعة": "Friday",
     "السبت": "Saturday",
-    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "No per-book reminders yet. Open any book and tap the bell."
- ,
+    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "No per-book reminders yet. Open any book and tap the bell.",
     "النسخ الاحتياطي وGoogle Drive": "Backup and Google Drive",
     "نسخة خفيفة من تقدمك وملاحظاتك وإحصائياتك فقط — بلا ملفات كتب وبلا روابط سحابية": "A light copy of your progress, notes and stats only — no book files, no cloud links",
     "متصل بـ Google Drive": "Connected to Google Drive",
@@ -3913,8 +3912,7 @@
     "كتب موجودة مسبقاً في مساحتي": "Books already in My Space",
     "ملفات رُفضت لأنها ليست كتباً صالحة": "Files rejected because they are not valid books",
     "متصل بالإنترنت": "Online",
-    "غير متصل بالإنترنت": "Offline"
- ,
+    "غير متصل بالإنترنت": "Offline",
     "أو الجهاز": "or device",
     "النسخ الاحتياطي و": "Backup and",
     "استعادة من": "Restore from",
@@ -3923,6 +3921,19 @@
     "تم فصل": "Disconnected",
     "نسختك في حسابك باقية كما هي": "your backup in your account stays as it is",
     "يحتاج ربط": "Connecting",
-    "موافقتك أولاً": "needs your approval first"
+    "موافقتك أولاً": "needs your approval first",
+    "من نفس الفئة": "From the same category",
+    "بودكاست من نفس الفئة": "Podcasts from the same category",
+    "كتب من نفس الفئة": "Books from the same category",
+    "كتب الدار من نفس الفئة": "House books from the same category",
+    "برامج مشابهة": "Similar shows",
+    "حلقات وبرامج من نفس الفئة": "Episodes and shows from the same category",
+    "أعمال قد تعجبك": "Works you may like",
+    "مجاني": "Free",
+    "متاح لاشتراكك": "Included in your subscription",
+    "يحتاج اشتراكاً": "Needs a subscription",
+    "غير متاح للقراءة": "Not available to read",
+    "بودكاست": "Podcast",
+    "حلقة": "Episode"
   }
 }

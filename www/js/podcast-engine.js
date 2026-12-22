@@ -28,6 +28,12 @@ import { saadShareUrl } from "./deep-link-url.js";
 import { openCastPicker, revealCastButton } from "./modules/auto-cast.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
 import { distributionLinks } from "./modules/podcast-distribution.js";
+import {
+  showAnchorText,
+  episodeAnchorText,
+  renderCategoryRecsHtml,
+  bindCategoryRecs
+} from "./modules/category-recommendations.js";
 import { parseOpmlXml, generateOpmlXml, planOpmlImport, isSafeFeedUrl } from "./modules/opml-manager.js";
 import { searchGlobalViaBridge, trendingViaBridge } from "./modules/global-podcasts.js";
 import { rankSearchItems } from "./search-engine.js";
@@ -2927,10 +2933,24 @@ export async function renderShowDetail(container, ctx, podcastId) {
           </div>
         `
         }
+
+        ${renderCategoryRecsHtml({
+          anchorText: showAnchorText(show),
+          anchorLabel: show.genre || "",
+          booksTitle: "كتب الدار من نفس الفئة",
+          podsTitle: "برامج مشابهة",
+          excludeShowIds: [show.id],
+          includeEpisodes: false,
+          podsFirst: true,
+          bookLimit: 6,
+          podLimit: 6,
+          ctx
+        })}
       </div>
     `;
 
     ctx.refreshIcons(container);
+    bindCategoryRecs(container, ctx);
 
     container.querySelector("#btn-show-sub")?.addEventListener("click", toggleSubHandler);
     container.querySelectorAll("[data-dist]").forEach(b=>b.addEventListener("click",()=>{const l=distributionLinks(show).find(x=>x.id===b.dataset.dist);if(l)window.open(l.url,"_blank","noopener")}));
@@ -3610,10 +3630,24 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
         `
             : ""
         }
+
+        ${renderCategoryRecsHtml({
+          anchorText: episodeAnchorText(ep, (Store.podcastSubscriptions || []).find((p) => String(p.id) === String(ep.podcastId))?.genre || showCache.get(ep.podcastId)?.genre || ""),
+          anchorLabel: ep.genre || ep.category || (Store.podcastSubscriptions || []).find((p) => String(p.id) === String(ep.podcastId))?.genre || "",
+          booksTitle: "كتب من نفس الفئة",
+          podsTitle: "حلقات وبرامج من نفس الفئة",
+          excludeShowIds: ep.podcastId ? [ep.podcastId] : [],
+          excludeEpisodeIds: [ep.id],
+          podsFirst: true,
+          bookLimit: 6,
+          podLimit: 6,
+          ctx
+        })}
       </div>
     `;
 
     ctx.refreshIcons(container);
+    bindCategoryRecs(container, ctx);
 
     const seekInput = container.querySelector("#ep-studio-seek");
     const curEl = container.querySelector("#ep-studio-cur");

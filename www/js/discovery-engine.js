@@ -54,6 +54,14 @@ import { saadShareUrl } from "./deep-link-url.js";
 import { shareContent } from "./modules/file-gateways.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
 import { openBookReminderSheet, getBookReminder } from "./modules/downloads-reminders-storage.js";
+import {
+  categoryTokens as crossTokens,
+  categoryScore as crossScore,
+  bookAnchorText,
+  bookAvailabilityLabel,
+  renderCategoryRecsHtml,
+  bindCategoryRecs
+} from "./modules/category-recommendations.js";
 
 /* ============================================================================
  * حالة التصفية والعرض المحلية داخل قسم الاكتشاف
@@ -601,7 +609,7 @@ function resolveAuthorRouteId(authorId, authorName) {
   return byName?.id || authorId || authorName;
 }
 
-function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true, reason = null } = {}) {
+function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true, reason = null, availabilityBadge = false } = {}) {
   const cover = getBookCoverUrl(book);
   const isFav = Store.favorites.includes(book.id);
   const prog = Store.readingProgress[book.id];
@@ -655,7 +663,7 @@ function renderDiscoveryBookCard(book, ctx, { mode = "grid", showProgress = true
             : ""
         }
         <div class="book-card-meta">
-          <span class="stat-pill ${full ? "" : "neutral"} readable-state-pill"><i data-lucide="${full ? "book-open-check" : "lock"}"></i><span>${full ? "قابل للقراءة" : "غير قابل للقراءة"}</span></span>
+          <span class="stat-pill ${full ? "" : "neutral"} readable-state-pill"><i data-lucide="${full ? "book-open-check" : "lock"}"></i><span>${availabilityBadge ? bookAvailabilityLabel(book) : full ? "قابل للقراءة" : "غير قابل للقراءة"}</span></span>
           <span>${ctx.escapeHtml(book.category || "إصدار")}</span>
           ${
             book.ratingAvg > 0
@@ -835,45 +843,6 @@ function renderDiscoverPodcastHtml(ctx) {
 
 /* توصية متقاطعة من نفس الفئة: تقرأ كتاباً فيُقترح بودكاست فئته،
    وتستمع لبودكاست فتُقترح كتب الدار من فئته — شبكة واحدة مختلطة */
-const CROSS_CATEGORY_GROUPS = [
-  ["تاريخ", "history", "historical"],
-  ["روايات", "رواية", "fiction", "أدب", "literature", "قصص", "القصص القصيرة"],
-  ["دين", "إسلام", "religion", "spirituality", "قرآن", "فقه"],
-  ["أعمال", "business", "اقتصاد", "economy", "مال", "entrepreneurship"],
-  ["تعليم", "education", "تربية", "courses"],
-  ["مجتمع", "ثقافة", "society", "culture", "اجتماع"],
-  ["علوم", "science", "طبيعة", "nature"],
-  ["تقنية", "technology", "تكنولوجيا", "tech"],
-  ["فن", "arts", "فنون", "تصميم", "design"],
-  ["أطفال", "kids", "family", "عائلة"],
-  ["صحة", "health", "fitness", "لياقة", "طب"],
-  ["كوميديا", "comedy", "ضحك"],
-  ["أخبار", "news", "سياسة", "politics"],
-  ["رياضة", "sports", "sport"],
-  ["جريمة", "true crime", "crime", "غموض"],
-  ["تطوير الذات", "self-improvement", "تنمية", "motivation", "تحفيز"],
-  ["فلسفة", "philosophy", "فكر"],
-  ["سيرة", "biography", "تراجم", "مذكرات"],
-  ["شعر", "poetry", "قصائد"],
-  ["لغة", "language", "لغات"]
-];
-function crossTokens(text) {
-  const norm = normalizeArabic(String(text || "").toLowerCase());
-  const tokens = new Set(norm.split(/[^a-z0-9\u0600-\u06FF]+/).filter((t) => t.length >= 3));
-  for (const group of CROSS_CATEGORY_GROUPS) {
-    if (group.some((g) => norm.includes(normalizeArabic(g.toLowerCase())))) {
-      group.forEach((g) => tokens.add(normalizeArabic(g.toLowerCase())));
-    }
-  }
-  return tokens;
-}
-function crossScore(anchorTokens, text) {
-  if (!anchorTokens.size) return 0;
-  const tokens = crossTokens(text);
-  let score = 0;
-  tokens.forEach((t) => { if (anchorTokens.has(t)) score++; });
-  return score;
-}
 function renderCrossRecommendHtml(books, ctx) {
   if (isKidsModeActive()) return "";
   const cards = [];
@@ -1886,18 +1855,29 @@ export async function renderBookDetail(container, ctx, bookId) {
             </div>
           </div>
           <div class="books-rail">
-            ${similarBooks.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: false })).join("")}
+            ${similarBooks.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: false, availabilityBadge: true })).join("")}
           </div>
         </section>
       `
           : ""
       }
+
+      ${renderCategoryRecsHtml({
+        anchorText: bookAnchorText(book),
+        anchorLabel: book.category || "",
+        podsTitle: "بودكاست من نفس الفئة",
+        excludeBookIds: [book.id],
+        bookLimit: 0,
+        podLimit: 6,
+        ctx
+      })}
     </div>
   `;
 
   ctx.refreshIcons(container);
   attach3DBookInteraction(container.querySelector("#book-3d-stage"));
   bindCardDelegates(container, visibleBooks, ctx);
+  bindCategoryRecs(container, ctx);
 
   container.querySelector("#btn-detail-author")?.addEventListener("click", () => {
     ctx.navigate(`author/${encodeURIComponent(authorRouteId)}`);

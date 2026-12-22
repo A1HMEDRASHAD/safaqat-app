@@ -3877,8 +3877,7 @@
     "الخميس": "Perşembe",
     "الجمعة": "Cuma",
     "السبت": "Cumartesi",
-    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "Henüz kitaba özel hatırlatma yok. Bir kitap açıp zile dokunun."
- ,
+    "لا تذكيرات لكتب محددة بعد — افتح أي كتاب واضغط الجرس": "Henüz kitaba özel hatırlatma yok. Bir kitap açıp zile dokunun.",
     "النسخ الاحتياطي وGoogle Drive": "Yedekleme ve Google Drive",
     "نسخة خفيفة من تقدمك وملاحظاتك وإحصائياتك فقط — بلا ملفات كتب وبلا روابط سحابية": "Yalnızca ilerlemenizin, notlarınızın ve istatistiklerinizin hafif bir kopyası — kitap dosyası yok, bulut bağlantısı yok",
     "متصل بـ Google Drive": "Google Drive'a bağlı",
@@ -3913,8 +3912,7 @@
     "كتب موجودة مسبقاً في مساحتي": "Kitaplar zaten Alanımda",
     "ملفات رُفضت لأنها ليست كتباً صالحة": "Geçerli kitap olmadıkları için dosyalar reddedildi",
     "متصل بالإنترنت": "Çevrimiçi",
-    "غير متصل بالإنترنت": "Çevrimdışı"
- ,
+    "غير متصل بالإنترنت": "Çevrimdışı",
     "أو الجهاز": "veya cihaz",
     "النسخ الاحتياطي و": "Yedekleme ve",
     "استعادة من": "Geri yükle:",
@@ -3923,6 +3921,19 @@
     "تم فصل": "Bağlantı kesildi",
     "نسختك في حسابك باقية كما هي": "hesabınızdaki yedeğiniz olduğu gibi kalır",
     "يحتاج ربط": "Bağlamak",
-    "موافقتك أولاً": "önce onayınızı gerektirir"
+    "موافقتك أولاً": "önce onayınızı gerektirir",
+    "من نفس الفئة": "Aynı kategoriden",
+    "بودكاست من نفس الفئة": "Aynı kategoriden podcastler",
+    "كتب من نفس الفئة": "Aynı kategoriden kitaplar",
+    "كتب الدار من نفس الفئة": "Aynı kategoriden yayınevi kitapları",
+    "برامج مشابهة": "Benzer programlar",
+    "حلقات وبرامج من نفس الفئة": "Aynı kategoriden bölümler ve programlar",
+    "أعمال قد تعجبك": "Hoşunuza gidebilecek eserler",
+    "مجاني": "Ücretsiz",
+    "متاح لاشتراكك": "Aboneliğinize dahil",
+    "يحتاج اشتراكاً": "Abonelik gerekli",
+    "غير متاح للقراءة": "Okumaya uygun değil",
+    "بودكاست": "Podcast",
+    "حلقة": "Bölüm"
   }
 }
