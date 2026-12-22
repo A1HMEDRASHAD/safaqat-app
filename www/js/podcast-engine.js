@@ -27,7 +27,7 @@ import { haptic, ShareBridge, NotificationsBridge, isNativeApp } from "./native-
 import { saadShareUrl } from "./deep-link-url.js";
 import { openCastPicker, revealCastButton } from "./modules/auto-cast.js";
 import { PreferencesEngine } from "./modules/preferences-engine.js";
-import { distributionLinks, copyRssLink } from "./modules/podcast-distribution.js";
+import { distributionLinks } from "./modules/podcast-distribution.js";
 import { parseOpmlXml, generateOpmlXml, planOpmlImport, isSafeFeedUrl } from "./modules/opml-manager.js";
 import { searchGlobalViaBridge, trendingViaBridge } from "./modules/global-podcasts.js";
 import { rankSearchItems } from "./search-engine.js";
@@ -2867,7 +2867,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
                     <span>${showCfg.skipIntroSec > 0 || showCfg.speed ? "مخصّص" : "تخصيص"}</span>
                   </button>
                   <span class="stat-pill neutral">${episodes.length} حلقة</span>
-                  ${distributionLinks(show).map(l=>`<button type="button" class="btn btn-ghost btn-sm pod-interactive-btn" data-dist="${l.id}"><i data-lucide="${l.id==="rss"?"rss":"external-link"}"></i><span>${l.label}</span></button>`).join("")}
+                  ${distributionLinks(show).map(l=>`<button type="button" class="btn btn-ghost btn-sm pod-interactive-btn" data-dist="${l.id}"><i data-lucide="external-link"></i><span>${l.label}</span></button>`).join("")}
                 </div>
               </div>
             </div>
@@ -2933,7 +2933,7 @@ export async function renderShowDetail(container, ctx, podcastId) {
     ctx.refreshIcons(container);
 
     container.querySelector("#btn-show-sub")?.addEventListener("click", toggleSubHandler);
-    container.querySelectorAll("[data-dist]").forEach(b=>b.addEventListener("click",async()=>{const l=distributionLinks(show).find(x=>x.id===b.dataset.dist);if(!l)return;if(l.copy){haptic("success");const ok=await copyRssLink(show);ctx.showToast(ok?"تم نسخ رابط RSS.":"تعذر النسخ.",ok?"success":"danger")}else window.open(l.url,"_blank","noopener")}));
+    container.querySelectorAll("[data-dist]").forEach(b=>b.addEventListener("click",()=>{const l=distributionLinks(show).find(x=>x.id===b.dataset.dist);if(l)window.open(l.url,"_blank","noopener")}));
     container.querySelector("#btn-show-settings")?.addEventListener("click", () => openShowSettingsSheet(show, ctx));
 
     const epSearchInput = container.querySelector("#input-show-ep-search");
