@@ -687,16 +687,18 @@ async function renderLibraryMode(container, ctx, params) {
   container.innerHTML = `
     <div class="page-stack">
       <section class="greeting-strip">
-        <div style="min-width:0;">
-          <h1 class="greeting-title">${isSpace ? "مساحتي" : "مكتبتي"}</h1>
-          <p class="greeting-subtitle">${isSpace
-            ? "تنزيلاتك وملفات جهازك واقتباساتك وتقدمك — أكمل من حيث توقفت"
-            : "الكتب المتاحة لك باشتراكك، جاهزة للقراءة"}</p>
+        <div class="space-head">
+          <div style="min-width:0;">
+            <h1 class="greeting-title">${isSpace ? "مساحتي" : "مكتبتي"}</h1>
+            <p class="greeting-subtitle">${isSpace
+              ? "تنزيلاتك وملفات جهازك واقتباساتك وتقدمك — أكمل من حيث توقفت"
+              : "الكتب المتاحة لك باشتراكك، جاهزة للقراءة"}</p>
+          </div>
+          ${isSpace ? `<button type="button" class="btn btn-primary btn-lib-import" id="btn-lib-import-top" aria-label="استيراد كتاب من جهازك" title="استيراد كتاب من جهازك">
+            <i data-lucide="file-plus-2"></i>
+            <span>استيراد</span>
+          </button>` : ""}
         </div>
-        ${isSpace ? `<button type="button" class="btn btn-primary btn-sm" id="btn-lib-import-top">
-          <i data-lucide="file-plus-2"></i>
-          <span>استيراد كتاب</span>
-        </button>` : ""}
         <input type="file" id="input-lib-local-files" accept=".pdf,.epub,.txt,application/pdf,application/epub+zip,text/plain" multiple class="hidden" />
       </section>
       ${isSpace ? "" : renderSubscriptionHtml(subscriptionBooks, ctx)}
