@@ -727,10 +727,10 @@ class PodcastPlayerEngine {
         this.emit("error");
         return;
       }
-      // البث مباشرة عبر ممرّ الجسر السحابي السريع بتصريح CORS كامل (صفر تأخير فحص)
-      srcToPlay = buildBridgeAudioUrl(rawUrl);
+      // أصلياً لا حاجة CORS: الرابط المباشر أسرع من ممرّ الجسر، والجسر احتياط عند الخطأ
+      srcToPlay = this.nativeEngine ? rawUrl : buildBridgeAudioUrl(rawUrl);
       this.isOfflinePlayback = false;
-      this.usingBridgeAudio = true;
+      this.usingBridgeAudio = !this.nativeEngine;
       this.corsEnabledForCurrent = true;
       this.audio.crossOrigin = "anonymous";
     }
@@ -756,7 +756,11 @@ class PodcastPlayerEngine {
       this.currentTime = resumeTime;
       this.lastGoodTime = resumeTime;
       try {
-        await NativePodcastEngine.loadAndPlay(this, episode, srcToPlay, resumeTime, offlineRecord?.blob || null);
+        const nativeState = await NativePodcastEngine.loadAndPlay(this, episode, srcToPlay, resumeTime, offlineRecord?.blob || null);
+        if (!offlineRecord?.blob && (nativeState?.error || this.lastError) && !this.usingBridgeAudio && episode.audioUrl) {
+          this.usingBridgeAudio = true; this.lastError = ""; this.isBuffering = true; this.emit("buffering");
+          await NativePodcastEngine.loadAndPlay(this, episode, buildBridgeAudioUrl(episode.audioUrl), resumeTime, null);
+        }
         if (playGen!==this._playGen) { NativePodcastEngine.pause().catch(()=>{}); return; }
       } catch (_) {
         this.isBuffering = false; this.isPlaying = false;
@@ -1116,7 +1120,7 @@ class PodcastPlayerEngine {
         this.lastPrefetchedByte,
         Math.floor(Math.max(this.bufferedEnd, this.currentTime) * approxBytesPerSec)
       );
-      const lookaheadBytes = profile.tier === "slow" ? 131072 : profile.tier === "medium" ? 262144 : 524288;
+      const lookaheadBytes = profile.tier === "slow" ? 262144 : profile.tier === "medium" ? 524288 : 1048576; // ~30-60s صوت لكل دفعة
       const chunkEnd = estimatedOffset + lookaheadBytes - 1;
       this.lastPrefetchedByte = chunkEnd + 1;
 
@@ -1125,7 +1129,7 @@ class PodcastPlayerEngine {
         mode: "cors",
         priority: "low" // لا ينافس بث التشغيل الحالي على الرابط الضعيف
       }).catch(() => {});
-    }, 10000);
+    }, 4000);
   }
 
   stopLookaheadMonitor() {
@@ -1503,7 +1507,7 @@ class PodcastPlayerEngine {
           aria-label="${this.isPlaying ? "إيقاف مؤقت" : "تشغيل"}"
           title="${this.isPlaying ? "إيقاف مؤقت" : "تشغيل"}"
         >
-          <i data-lucide="${this.isBuffering ? "loader-2" : this.isPlaying ? "pause" : "play"}" class="${this.isBuffering ? "pod-spin-icon" : ""}"></i>
+          <i data-lucide="${(this.isBuffering || this.isPlaying) ? "pause" : "play"}"></i>
         </button>
 
         <button
@@ -1660,7 +1664,7 @@ class PodcastPlayerEngine {
     const subEl = this.bubbleEl.querySelector("#pod-float-sub");
     if (subEl) {
       const timeTxt = st.isBuffering
-        ? "جاري التحميل..."
+        ? (st.duration > 0 ? `${formatAudioTime(st.currentTime)} / ${formatAudioTime(st.duration)}` : formatAudioTime(st.currentTime))
         : st.lastError
         ? "تعذر البث — اضغط لإعادة المحاولة"
         : st.duration > 0
@@ -1671,12 +1675,12 @@ class PodcastPlayerEngine {
 
     const toggleBtn = this.bubbleEl.querySelector("#pod-float-toggle");
     if (toggleBtn) {
-      const iconName = st.isBuffering ? "loader-2" : st.isPlaying ? "pause" : "play";
+      const iconName = (st.isBuffering || st.isPlaying) ? "pause" : "play";
       if (toggleBtn.getAttribute("data-icon-state") !== iconName) {
         toggleBtn.setAttribute("data-icon-state", iconName);
         toggleBtn.setAttribute("aria-label", st.isPlaying ? "إيقاف مؤقت" : "تشغيل");
         toggleBtn.setAttribute("title", st.isPlaying ? "إيقاف مؤقت" : "تشغيل");
-        toggleBtn.innerHTML = `<i data-lucide="${iconName}" class="${st.isBuffering ? "pod-spin-icon" : ""}"></i>`;
+        toggleBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
         this.ctx?.refreshIcons?.(toggleBtn);
       }
     }
@@ -1816,7 +1820,7 @@ class PodcastPlayerEngine {
           </button>
 
           <button type="button" class="pod-drive-play-btn" id="btn-pod-main-toggle" aria-label="تشغيل أو إيقاف">
-            <i data-lucide="${st.isBuffering ? "loader-2" : st.isPlaying ? "pause" : "play"}" class="${st.isBuffering ? "pod-spin-icon" : ""}"></i>
+            <i data-lucide="${(st.isBuffering || st.isPlaying) ? "pause" : "play"}"></i>
           </button>
 
           <button type="button" class="pod-drive-skip-btn" id="btn-pod-fwd-30" aria-label="تقديم">
@@ -1909,7 +1913,7 @@ class PodcastPlayerEngine {
             id="btn-pod-main-toggle"
             aria-label="تشغيل أو إيقاف"
           >
-            <i data-lucide="${st.isBuffering ? "loader-2" : st.isPlaying ? "pause" : "play"}" class="${st.isBuffering ? "pod-spin-icon" : ""}"></i>
+            <i data-lucide="${(st.isBuffering || st.isPlaying) ? "pause" : "play"}"></i>
           </button>
 
           <button type="button" class="pod-transport-btn" id="btn-pod-fwd-30" aria-label="تقديم ${st.skipFwdSec} ثانية">
@@ -2087,10 +2091,10 @@ class PodcastPlayerEngine {
 
       if (mainBtn) {
         mainBtn.classList.toggle("is-buffering", nextState.isBuffering);
-        const iconName = nextState.isBuffering ? "loader-2" : nextState.isPlaying ? "pause" : "play";
+        const iconName = (nextState.isBuffering || nextState.isPlaying) ? "pause" : "play";
         if (mainBtn.getAttribute("data-icon") !== iconName) {
           mainBtn.setAttribute("data-icon", iconName);
-          mainBtn.innerHTML = `<i data-lucide="${iconName}" class="${nextState.isBuffering ? "pod-spin-icon" : ""}"></i>`;
+          mainBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
           this.ctx.refreshIcons(mainBtn);
         }
       }

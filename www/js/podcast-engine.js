@@ -1570,7 +1570,7 @@ function bindLivePlayButtonsSync(container, ctx) {
       if (btn.getAttribute("data-btn-visual") !== nextMode) {
         btn.setAttribute("data-btn-visual", nextMode);
         if (isBuff) {
-          btn.innerHTML = `<i data-lucide="loader-2" class="pod-spin-icon"></i>`;
+          btn.innerHTML = `<i data-lucide="pause"></i>`;
         } else if (isPlay) {
           btn.innerHTML = renderWaveBarsHtml({ size: "sm" });
         } else {
@@ -1685,7 +1685,7 @@ function renderRecentListeningRailHtml(ctx) {
                   >
                     ${
                       isThis && isBuff
-                        ? `<i data-lucide="loader-2" class="pod-spin-icon"></i>`
+                        ? `<i data-lucide="pause"></i>`
                         : isThis && isPlaying
                         ? renderWaveBarsHtml({ size: "sm" })
                         : `<i data-lucide="play"></i>`
@@ -1806,7 +1806,7 @@ function renderEpisodeRowHtml(
       >
         ${
           isBuff
-            ? `<i data-lucide="loader-2" class="pod-spin-icon"></i>`
+            ? `<i data-lucide="pause"></i>`
             : isPlay
             ? renderWaveBarsHtml({ size: "sm" })
             : `<i data-lucide="play"></i>`
@@ -3223,7 +3223,7 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
       },
       {
         id: "play",
-        icon: buff ? "loader-2" : playing ? "pause" : "play",
+        icon: (buff || playing) ? "pause" : "play",
         label: buff ? "جاري التحميل..." : playing ? "إيقاف مؤقت" : cur > 2 ? "استكمال" : "تشغيل",
         showLabel: true,
         tone: "primary",
@@ -3434,9 +3434,9 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
               class="pod-studio-play-btn"
               id="btn-ep-play-main"
               aria-label="${isPlayingThis ? "إيقاف مؤقت" : "تشغيل الحلقة"}"
-              data-icon="${isBuff ? "loader-2" : isPlayingThis ? "pause" : "play"}"
+              data-icon="${(isBuff || isPlayingThis) ? "pause" : "play"}"
             >
-              <i data-lucide="${isBuff ? "loader-2" : isPlayingThis ? "pause" : "play"}" class="${isBuff ? "pod-spin-icon" : ""}"></i>
+              <i data-lucide="${(isBuff || isPlayingThis) ? "pause" : "play"}"></i>
             </button>
 
             <button type="button" class="pod-studio-btn" id="btn-ep-skip-fwd" aria-label="تقديم ${fwdSec} ثانية" title="تقديم ${fwdSec} ثانية">
@@ -3764,11 +3764,11 @@ export async function renderEpisodeDetail(container, ctx, episodeId, params) {
         }
       }
       if (mainBtn) {
-        const iconName = buff ? "loader-2" : play ? "pause" : "play";
+        const iconName = (buff || play) ? "pause" : "play";
         if (mainBtn.getAttribute("data-icon") !== iconName) {
           mainBtn.setAttribute("data-icon", iconName);
           mainBtn.setAttribute("aria-label", play ? "إيقاف مؤقت" : "تشغيل الحلقة");
-          mainBtn.innerHTML = `<i data-lucide="${iconName}" class="${buff ? "pod-spin-icon" : ""}"></i>`;
+          mainBtn.innerHTML = `<i data-lucide="${iconName}"></i>`;
           ctx.refreshIcons(mainBtn);
         }
       }

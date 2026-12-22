@@ -48,8 +48,12 @@ function applyState(state, { progressOnly = false } = {}) {
   const p = playerRef;
   if (state.episodeId && p.currentEpisode && String(state.episodeId) !== String(p.currentEpisode.id)) return;
   const wasPlaying = p.isPlaying;
-  p.isPlaying = Boolean(state.isPlaying);
-  p.isBuffering = state.playbackState === "buffering";
+  const prevPos = Number(p.currentTime || 0);
+  const newPos = Number(state.positionMs) >= 0 ? Number(state.positionMs) / 1000 : prevPos;
+  const advancing = newPos > prevPos + 0.25;
+  p.isPlaying = Boolean(state.isPlaying) || advancing;
+  // لا دوّار عالق: إن كان الموضع يتقدم فالصوت يعمل فعلاً
+  p.isBuffering = state.playbackState === "buffering" && !advancing && !state.isPlaying;
   if (Number(state.positionMs) >= 0) {
     p.currentTime = Number(state.positionMs) / 1000;
     if (p.currentTime > 0.5) p.lastGoodTime = p.currentTime;
