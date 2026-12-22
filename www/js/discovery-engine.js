@@ -57,6 +57,10 @@ import { openBookReminderSheet, getBookReminder } from "./modules/downloads-remi
 import {
   categoryTokens as crossTokens,
   categoryScore as crossScore,
+  pickCategoryMatches,
+  bookMatchText,
+  showMatchText,
+  episodeMatchText,
   bookAnchorText,
   bookAvailabilityLabel,
   renderCategoryRecsHtml,
@@ -843,10 +847,12 @@ function renderDiscoverPodcastHtml(ctx) {
 
 /* توصية متقاطعة من نفس الفئة: تقرأ كتاباً فيُقترح بودكاست فئته،
    وتستمع لبودكاست فتُقترح كتب الدار من فئته — شبكة واحدة مختلطة */
-function renderCrossRecommendHtml(books, ctx) {
+function renderCrossRecommendHtml(books, ctx, used = null, anchorCategory = "") {
   if (isKidsModeActive()) return "";
   const cards = [];
   let anchorLabel = "";
+  const fresh = (set, id) => !used || !set.has(String(id));
+  const mark = (set, id) => { if (used) set.add(String(id)); };
 
   /* تقرأ الآن ← بودكاست من فئة كتابك */
   const readAnchorId = getReadOrActiveBookIds()[0];
@@ -856,10 +862,11 @@ function renderCrossRecommendHtml(books, ctx) {
     const podMatches = [
       ...(Store.podcastSubscriptions || []).map((show) => ({ item: show, kind: "show", score: crossScore(tokens, `${show.genre || ""} ${show.title || ""} ${show.author || ""}`) })),
       ...(Store.podcastInbox || []).map((ep) => ({ item: ep, kind: "episode", score: crossScore(tokens, `${ep.genre || ""} ${ep.podcastTitle || ""} ${ep.title || ""}`) }))
-    ].filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 4);
+    ].filter((x) => x.score > 0 && fresh(x.kind === "show" ? used?.shows : used?.eps, x.item.id))
+      .sort((a, b) => b.score - a.score).slice(0, 4);
     if (podMatches.length) {
       anchorLabel = readBook.category || readBook.title;
-      podMatches.forEach((x) => cards.push(discoverPodCardHtml(x.item, x.kind, ctx)));
+      podMatches.forEach((x) => { mark(x.kind === "show" ? used?.shows : used?.eps, x.item.id); cards.push(discoverPodCardHtml(x.item, x.kind, ctx)); });
     }
   }
 
@@ -873,18 +880,34 @@ function renderCrossRecommendHtml(books, ctx) {
   if (listenShow || listenProg) {
     const tokens = crossTokens(`${listenShow?.genre || ""} ${listenShow?.title || listenProg?.podcastTitle || ""}`);
     const bookMatches = books
-      .filter((b) => String(b.id) !== String(readAnchorId))
+      .filter((b) => String(b.id) !== String(readAnchorId) && fresh(used?.books, b.id))
       .map((b) => ({ book: b, score: crossScore(tokens, `${b.category || ""} ${Array.isArray(b.tags) ? b.tags.join(" ") : (b.tags || "")} ${b.title || ""}`) }))
       .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 4);
     if (bookMatches.length) {
       if (!anchorLabel) anchorLabel = listenShow?.genre || listenProg?.podcastTitle || "";
-      bookMatches.forEach((x) => cards.push(renderDiscoveryBookCard(x.book, ctx, { mode: "grid", showProgress: true })));
+      bookMatches.forEach((x) => { mark(used?.books, x.book.id); cards.push(renderDiscoveryBookCard(x.book, ctx, { mode: "grid", showProgress: true })); });
+    }
+  }
+
+  if (anchorCategory && cards.length < 6) {
+    const mixBooks = pickCategoryMatches(books, { anchorText: anchorCategory, textOf: bookMatchText, excludeIds: [...(used?.books || [])], limit: 3 });
+    const mixShows = pickCategoryMatches(Store.podcastSubscriptions || [], { anchorText: anchorCategory, textOf: showMatchText, excludeIds: [...(used?.shows || [])], limit: 3 });
+    const mixEps = pickCategoryMatches(Store.podcastInbox || [], { anchorText: anchorCategory, textOf: episodeMatchText, excludeIds: [...(used?.eps || [])], limit: 3 });
+    const mix = [];
+    for (let i = 0; i < 3; i++) {
+      if (mixBooks[i]) mix.push({ html: renderDiscoveryBookCard(mixBooks[i], ctx, { mode: "grid", showProgress: true }), mark: () => mark(used?.books, mixBooks[i].id) });
+      if (mixShows[i]) mix.push({ html: discoverPodCardHtml(mixShows[i], "show", ctx), mark: () => mark(used?.shows, mixShows[i].id) });
+      if (mixEps[i]) mix.push({ html: discoverPodCardHtml(mixEps[i], "episode", ctx), mark: () => mark(used?.eps, mixEps[i].id) });
+    }
+    if (mix.length && (mixBooks.length || cards.length)) {
+      if (!anchorLabel) anchorLabel = anchorCategory;
+      mix.slice(0, 6 - cards.length).forEach((x) => { x.mark(); cards.push(x.html); });
     }
   }
 
   if (!cards.length) return "";
   return `
-    <section id="discover-cross-section">
+    <section class="discover-cross-section">
       <div class="section-head">
         <div class="section-title-group">
           <i data-lucide="sparkles" class="section-title-icon"></i>
@@ -896,6 +919,113 @@ function renderCrossRecommendHtml(books, ctx) {
     </section>`;
 }
 
+
+
+/* خليط اكتشف (أحمد 2026-12-22): رفوف متناوبة لا كتب كلها فوق وبودكاست
+   تحت — رف كتب، رف كتب فئة أخرى، رف بودكاست شبكي، رف بودكاست آخر،
+   رف مختلط من نفس الفئة (كتاب وبودكاست معاً)، ثم كتب وبودكاست…
+   التصنيف طريقه الكبسولات فوق الخليط، ومكتبتي/بودكاست/مساحتي لا تتغير.
+   بلا رف فارغ وبلا تكرار عنصر بين الرفوف قدر الإمكان. */
+function renderMixedShelvesHtml(books, smartRows, ctx) {
+  const used = { books: new Set(), shows: new Set(), eps: new Set() };
+  const kids = isKidsModeActive();
+  const engagement = (b) => Number(b.readsCount || 0) * 3 + Number(b.favoritesCount || 0) * 4 +
+    Number(b.ratingAvg || 0) * 8 + Number(b.viewsCount || 0) * 0.4;
+
+  const bookShelf = (title, icon, pool, subtitle = "", reasons = null) => {
+    const items = pool.filter((b) => !used.books.has(String(b.id))).slice(0, 5);
+    if (items.length < 2) return "";
+    items.forEach((b) => used.books.add(String(b.id)));
+    return `
+      <section class="discover-mixed-shelf" data-shelf-kind="books">
+        <div class="section-head"><div class="section-title-group">
+          <i data-lucide="${icon}" class="section-title-icon"></i>
+          <h2 class="section-title">${ctx.escapeHtml(title)}</h2>
+          ${subtitle ? `<span class="stat-pill neutral" style="font-size:0.7rem;padding:2px 8px;">${ctx.escapeHtml(subtitle)}</span>` : ""}
+        </div></div>
+        <div class="books-rail">${items.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true, reason: reasons?.get(b.id) || null })).join("")}</div>
+      </section>`;
+  };
+
+  const podShelf = (title, entries) => {
+    const items = entries.filter((x) => !(x.kind === "show" ? used.shows : used.eps).has(String(x.item.id))).slice(0, 6);
+    if (!items.length) return "";
+    items.forEach((x) => (x.kind === "show" ? used.shows : used.eps).add(String(x.item.id)));
+    return `
+      <section class="discover-mixed-shelf" data-shelf-kind="podcast">
+        <div class="section-head"><div class="section-title-group">
+          <i data-lucide="podcast" class="section-title-icon"></i>
+          <h2 class="section-title">${ctx.escapeHtml(title)}</h2>
+        </div>
+        <button type="button" class="section-action-btn" data-discover-podcast-all>
+          <span>عرض الكل</span><i data-lucide="arrow-left"></i>
+        </button></div>
+        <div class="discover-mixed-grid">${items.map((x) => discoverPodCardHtml(x.item, x.kind, ctx)).join("")}</div>
+      </section>`;
+  };
+
+  /* طابور رفوف الكتب: الذوق أولاً ثم فئة بعد فئة (تدوير يومي للتنويع) */
+  const taste = PreferencesEngine.getActiveTasteProfile(books);
+  const rankedBooks = PreferencesEngine.rankBooksWithDiversity(books, taste, {
+    readingProgress: Store.readingProgress, limit: books.length, exploreEvery: 5
+  }).map((x) => x.book);
+  const byCategory = new Map();
+  rankedBooks.forEach((b) => {
+    const cat = String(b.category || "").trim();
+    if (!cat) return;
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat).push(b);
+  });
+  const categories = [...byCategory.entries()]
+    .filter(([, list]) => list.length >= 2)
+    .sort((a, b) => b[1].length - a[1].length || engagement(b[1][0]) - engagement(a[1][0]))
+    .map(([cat]) => cat);
+  const dayRotate = categories.length ? Math.floor(Date.now() / 86400000) % categories.length : 0;
+  const rotatedCats = [...categories.slice(dayRotate), ...categories.slice(0, dayRotate)];
+
+  const bookQueue = [
+    ...smartRows.map((row) => () => bookShelf(row.title, row.icon, row.books, row.subtitle || "", row.reasons || null)),
+    ...rotatedCats.map((cat) => () => bookShelf(cat, "library-big", byCategory.get(cat)))
+  ];
+
+  /* طابور رفوف البودكاست: برامج، حلقات، ثم فئات بودكاست مختلفة */
+  const shows = kids ? [] : (Store.podcastSubscriptions || []);
+  const eps = kids ? [] : (Store.podcastInbox || []);
+  const podQueue = kids ? [] : [
+    () => podShelf("بودكاست", shows.map((item) => ({ item, kind: "show" }))),
+    () => podShelf("حلقات بودكاست", eps.map((item) => ({ item, kind: "episode" }))),
+    ...rotatedCats.slice(0, 3).map((cat) => () => podShelf("بودكاست", [
+      ...pickCategoryMatches(shows, { anchorText: cat, textOf: showMatchText, limit: 6 }).map((item) => ({ item, kind: "show" })),
+      ...pickCategoryMatches(eps, { anchorText: cat, textOf: episodeMatchText, limit: 6 }).map((item) => ({ item, kind: "episode" }))
+    ])),
+    () => podShelf("بودكاست", [
+      ...shows.map((item) => ({ item, kind: "show" })),
+      ...eps.map((item) => ({ item, kind: "episode" }))
+    ])
+  ];
+
+  /* رف مختلط نفس الفئة: مرساة القراءة/الاستماع أولاً ثم فئات متنوعة */
+  const mixedQueue = kids ? [] : [
+    () => renderCrossRecommendHtml(books, ctx, used),
+    ...rotatedCats.slice(0, 3).map((cat) => () => renderCrossRecommendHtml(books, ctx, used, cat))
+  ];
+
+  const queues = { book: bookQueue, pod: podQueue, mixed: mixedQueue };
+  const pattern = kids
+    ? ["book", "book", "book", "book", "book", "book"]
+    : ["book", "book", "pod", "pod", "mixed", "book", "pod", "book", "mixed", "pod", "book", "pod"];
+  const shelves = [];
+  for (const kind of pattern) {
+    let html = "";
+    while (!html && queues[kind].length) html = queues[kind].shift()();
+    if (html) shelves.push(html);
+  }
+  /* لا بودكاست أصلاً: دعوة واحدة في موضعها من التسلسل، لا رف فارغ */
+  if (!kids && !shows.length && !eps.length && shelves.length > 1) {
+    shelves.splice(2, 0, renderDiscoverPodcastHtml(ctx));
+  }
+  return shelves.join("");
+}
 
 function renderResumeHeroHtml(books, ctx) {
   const unfinished = Object.values(Store.readingProgress || {})
@@ -1166,9 +1296,9 @@ export async function renderDiscover(container, ctx, params) {
         !Store.coreLoaded && books.length === 0
           ? ctx.renderSkeletonGrid(4)
           : `
-        ${smartRows
-          .map(
-            (row) => `
+        ${!isFiltered
+          ? renderMixedShelvesHtml(books, smartRows, ctx)
+          : smartRows.map((row) => `
           <section>
             <div class="section-head">
               <div class="section-title-group">
@@ -1184,12 +1314,7 @@ export async function renderDiscover(container, ctx, params) {
             <div class="books-rail">
               ${row.books.map((b) => renderDiscoveryBookCard(b, ctx, { mode: "grid", showProgress: true, reason: row.reasons?.get(b.id) || null })).join("")}
             </div>
-          </section>
-        `
-          )
-          .join("")}
-
-        ${!isFiltered && discoverState.contentType === "all" ? renderCrossRecommendHtml(books, ctx) : ""}
+          </section>`).join("")}
 
         <section id="discover-catalog-section" ${discoverState.contentType === "podcast" ? "hidden" : ""}>
           <div class="toolbar-row" style="margin-bottom:14px;">
@@ -1245,7 +1370,7 @@ export async function renderDiscover(container, ctx, params) {
           }
         </section>
 
-        ${discoverState.contentType === "all" || discoverState.contentType === "podcast" ? renderDiscoverPodcastHtml(ctx) : ""}
+        ${discoverState.contentType === "podcast" ? renderDiscoverPodcastHtml(ctx) : ""}
 
         ${!isFiltered ? renderAuthorsPulseHtml(ctx) : ""}
       `
